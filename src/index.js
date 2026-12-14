@@ -23,6 +23,20 @@ const connectionState = {
 
 startStatusServer(() => connectionState);
 
+// Garde le service éveillé sur Render (plan Free) en pinguant /health toutes les 10 min
+const externalUrl = process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL || '';
+if (externalUrl) {
+  const healthUrl = `${externalUrl.replace(/\/$/, '')}/health`;
+  setInterval(() => {
+    fetch(healthUrl).catch(() => {});
+  }, 10 * 60 * 1000);
+  console.log(`💓 Keep-alive activé sur ${healthUrl} (toutes les 10 min)`);
+}
+
+process.on('unhandledRejection', (reason) => {
+  console.error('⚠️ Rejet de promesse non géré (intercepté) :', reason);
+});
+
 // Garde en mémoire les IDs des messages envoyés par le bot pour éviter de s'auto-déclencher
 // tout en permettant au propriétaire du numéro de tester les commandes (!quiz, !top, etc.)
 const sentBotMessageIds = new Set();
@@ -130,9 +144,12 @@ async function startBot() {
         setTimeout(() => startBot(), 3000);
       } else {
         connectionState.qr = null;
-        console.log(
-          '⚠️ Session déconnectée. Supprime le dossier de session puis relance le bot pour rescanner.'
-        );
+        console.log('⚠️ Session WhatsApp expirée/déconnectée. Réinitialisation pour nouveau QR code…');
+        if (useRemoteAuth && typeof auth.clearState === 'function') {
+          auth.clearState()
+            .then(() => setTimeout(() => startBot(), 3000))
+            .catch((err) => console.error('Erreur clearState:', err.message));
+        }
       }
     } else if (connection === 'open') {
       connectionState.connected = true;

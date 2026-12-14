@@ -32,8 +32,8 @@ function buildHelpMessage() {
     `*❌⭕ MORPION 1v1*\n` +
     `• \`${p}morpion @ami\` — Défier un membre du groupe\n` +
     `• \`${p}morpion\` — Jouer en solo contre le bot\n\n` +
-    `*🔥 VÉRITÉ OU ACTION*\n` +
-    `• \`${p}verite [@ami]\` | \`${p}action [@ami]\` | \`${p}voa [@ami]\`\n\n` +
+    `*🔥 ACTION OU VÉRITÉ (Hot — 110+ questions)*\n` +
+    `• \`${p}voa\` — Ouvrir les inscriptions (min 2 joueurs, tape \`moi\` puis \`prêt\`)\n\n` +
     `*⚙️ CONTRÔLES & SCORES*\n` +
     `• \`${p}regles <jeu>\` — Lire les règles d'un jeu\n` +
     `• \`prêt\` / \`go\` — Démarrer après avoir lu les règles\n` +
@@ -161,38 +161,18 @@ export async function handleIncomingMessage({
 
       case 'verite':
       case 'vérité':
-      case 'truth': {
-        const targetJid = mentionedJids[0] || senderJid;
-        await sendMessage(
-          chatJid,
-          `💬 *VÉRITÉ pour ${mentionTag(targetJid)} :*\n\n_${pickRandom(TRUTHS)}_`,
-          [targetJid]
-        );
-        return;
-      }
-
       case 'action':
-      case 'dare': {
-        const targetJid = mentionedJids[0] || senderJid;
-        await sendMessage(
-          chatJid,
-          `🔥 *ACTION pour ${mentionTag(targetJid)} :*\n\n_${pickRandom(DARES)}_`,
-          [targetJid]
-        );
+      case 'voa':
+      case 'actionverite':
+      case 'cap': {
+        await gameManager.startTruthOrDare(chatJid, groupName, senderJid, senderName);
         return;
       }
 
-      case 'voa':
-      case 'cap': {
-        const targetJid = mentionedJids[0] || senderJid;
-        const isTruth = Math.random() < 0.5;
-        const label = isTruth ? '💬 *VÉRITÉ*' : '🔥 *ACTION*';
-        const prompt = isTruth ? pickRandom(TRUTHS) : pickRandom(DARES);
-        await sendMessage(
-          chatJid,
-          `🎲 ${label} pour ${mentionTag(targetJid)} :\n\n_${prompt}_`,
-          [targetJid]
-        );
+      case 'moi':
+      case 'rejoindre':
+      case 'join': {
+        await gameManager.joinTruthOrDare(chatJid, senderJid, senderName);
         return;
       }
 

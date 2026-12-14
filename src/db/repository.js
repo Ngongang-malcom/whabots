@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { config } from '../config.js';
+import { DARES, TRUTHS } from '../data/truthOrDare.js';
 
 /**
  * Couche de persistance : utilise Supabase si configuré dans .env,
@@ -294,6 +295,42 @@ class ScoreRepository {
       ...data,
       display_name: data.players?.display_name || playerJid.split('@')[0],
     };
+  }
+
+  /**
+   * Tire une question Action ou Vérité (hot) depuis la table Supabase `voa_prompts`
+   * en évitant les questions déjà posées dans ce groupe.
+   */
+  async getVoaPrompt(type, excludeIds = new Set()) {
+    const safeType = type === 'action' ? 'action' : 'verite';
+
+    if (this.useSupabase) {
+      const { data, error } = await this.supabase
+        .from('voa_prompts')
+        .select('id, type, prompt')
+        .eq('type', safeType);
+
+      if (!error && Array.isArray(data) && data.length > 0) {
+        const unseen = data.filter((row) => !excludeIds.has(`voa-${row.id}`));
+        const pool = unseen.length > 0 ? unseen : data;
+        const chosen = pool[Math.floor(Math.random() * pool.length)];
+        return { id: `voa-${chosen.id}`, type: chosen.type, prompt: chosen.prompt };
+      }
+      if (error) {
+        console.error('Erreur Supabase (getVoaPrompt):', error.message);
+      }
+    }
+
+    // Fallback local (tests unitaires / mode mémoire)
+    const fallbackList = safeType === 'action' ? DARES : TRUTHS;
+    const mapped = fallbackList.map((prompt, idx) => ({
+      id: `voa-local-${safeType}-${idx}`,
+      type: safeType,
+      prompt,
+    }));
+    const unseen = mapped.filter((row) => !excludeIds.has(row.id));
+    const pool = unseen.length > 0 ? unseen : mapped;
+    return pool[Math.floor(Math.random() * pool.length)];
   }
 }
 

@@ -202,26 +202,94 @@ test('Anagramme & Calcul mental : réponses exactes créditent le joueur', async
   await gameManager.stopGame(groupJid);
 });
 
-test('Morpion 1v1 et Vérité ou Action fonctionnent', async () => {
+test('Action ou Vérité : impose au moins 2 joueurs inscrits avant de lancer', async () => {
   const sent = [];
   const sendMessage = async (jid, text) => sent.push({ jid, text });
   const gameManager = new GameManager(sendMessage);
-  const groupJid = 'ttt-test@g.us';
+  const groupJid = 'voa-test@g.us';
   const p1 = '33600000010@s.whatsapp.net';
   const p2 = '33600000020@s.whatsapp.net';
 
-  // Vérité ou Action
   await handleIncomingMessage({
     chatJid: groupJid,
     groupName: 'Test',
     senderJid: p1,
     senderName: 'P1',
     text: '!voa',
-    mentionedJids: [p2],
     gameManager,
     sendMessage,
   });
-  assert.ok(sent.some((m) => m.text.includes('VÉRITÉ') || m.text.includes('ACTION')));
+
+  // Tentative de démarrer avec 1 seul joueur -> doit refuser
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: p1,
+    senderName: 'P1',
+    text: 'prêt',
+    gameManager,
+    sendMessage,
+  });
+  assert.equal(gameManager.sessions.get(groupJid).status, 'waiting_ready');
+  assert.ok(sent.some((m) => m.text.includes('au moins 2 joueurs')));
+
+  // Le 2e joueur s'inscrit avec "moi"
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: p2,
+    senderName: 'P2',
+    text: 'moi',
+    gameManager,
+    sendMessage,
+  });
+  assert.equal(gameManager.sessions.get(groupJid).participants.length, 2);
+
+  // Maintenant "prêt" lance la partie
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: p1,
+    senderName: 'P1',
+    text: 'prêt',
+    gameManager,
+    sendMessage,
+  });
+  const session = gameManager.sessions.get(groupJid);
+  assert.equal(session.status, 'active');
+
+  const activePlayer = session.participants[session.turnIndex];
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: activePlayer.jid,
+    senderName: activePlayer.name,
+    text: 'vérité',
+    gameManager,
+    sendMessage,
+  });
+  assert.ok(sent.some((m) => m.text.includes('VÉRITÉ HOT')));
+
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: activePlayer.jid,
+    senderName: activePlayer.name,
+    text: 'suivant',
+    gameManager,
+    sendMessage,
+  });
+  assert.equal(session.turnNumber, 2);
+  await gameManager.stopGame(groupJid);
+});
+
+test('Morpion 1v1 fonctionne après confirmation prêt', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'ttt-test@g.us';
+  const p1 = '33600000010@s.whatsapp.net';
+  const p2 = '33600000020@s.whatsapp.net';
 
   // Morpion 1v1 : P1 gagne avec 1, 2, 3
   await handleIncomingMessage({

@@ -8,6 +8,8 @@ import { scoreRepository } from '../db/repository.js';
 import { isAnswerMatch, normalizeText, shuffle } from '../utils/normalize.js';
 
 const READY_KEYWORDS = new Set(['pret', 'prete', 'prets', 'pretes', 'go', 'ready', 'ok', 'oui', 'commencer', 'demarrer', 'start']);
+const JOIN_KEYWORDS = new Set(['moi', 'je joue', 'present', 'presente', 'in', 'rejoindre', 'participe', 'je participe']);
+const VOA_NEXT_KEYWORDS = new Set(['suivant', 'fait', 'next', 'ok', 'valide', 'termine', 'done', 'tour suivant']);
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -528,6 +530,185 @@ export class GameManager {
     );
   }
 
+  // =========================================================================
+  // 7. ACTION OU VÉRITÉ (MULTI-JOUEURS HOT — MIN 2 JOUEURS)
+  // =========================================================================
+  async startTruthOrDare(groupJid, groupName, hostJid, hostName) {
+    if (!(await this.ensureNoActiveGame(groupJid))) return;
+
+    const session = {
+      type: 'voa',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      participants: [{ jid: hostJid, name: hostName }],
+      turnIndex: 0,
+      turnNumber: 1,
+      awaitingChoice: true, // true = attend "verite"/"action", false = attend "suivant"/"fait"
+      scores: new Map(),
+      currentIndex: 1,
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    this.sessions.set(groupJid, session);
+    this.clearTimers(session);
+
+    const rulesBlock = formatRulesMessage('voa') || '';
+
+    await this.sendMessage(
+      groupJid,
+      `🔥 *ACTION OU VÉRITÉ — INSCRIPTIONS OUVERTES !*\n\n` +
+        `${rulesBlock}\n\n` +
+        `👥 *Joueurs inscrits (1/2 min) :*\n` +
+        `1. ${mentionTag(hostJid)}\n\n` +
+        `━━━━━━━━━━━━━━━━━━\n` +
+        `✋ *Tape \`moi\` (ou \`je joue\`) pour t’inscrire !*\n` +
+        `🚀 *Une fois au moins 2 joueurs inscrits, tape \`prêt\` (ou \`go\`) pour lancer !*`,
+      [hostJid]
+    );
+
+    session.roundTimer = setTimeout(async () => {
+      const current = this.sessions.get(groupJid);
+      if (!current || current.status !== 'waiting_ready') return;
+      this.sessions.delete(groupJid);
+      await this.sendMessage(
+        groupJid,
+        `⏰ Partie d'Action ou Vérité annulée : pas assez de joueurs ou démarrage non confirmé.`
+      );
+    }, 180 * 1000);
+  }
+
+  async joinTruthOrDare(groupJid, playerJid, playerName) {
+    const session = this.sessions.get(groupJid);
+    if (!session || session.type !== 'voa') {
+      await this.sendMessage(groupJid, `ℹ️ Aucune partie d'Action ou Vérité en cours. Lance *${config.prefix}voa* !`);
+      return false;
+    }
+
+    if (session.participants.some((p) => p.jid === playerJid)) {
+      await this.sendMessage(
+        groupJid,
+        `ℹ️ ${mentionTag(playerJid)}, tu es déjà inscrit(e) dans la partie ! (${session.participants.length} joueur${session.participants.length > 1 ? 's' : ''})`,
+        [playerJid]
+      );
+      return true;
+    }
+
+    session.participants.push({ jid: playerJid, name: playerName });
+    const count = session.participants.length;
+    const readyHint =
+      count >= 2
+        ? `\n🚀 Vous êtes *${count} joueurs* — tapez *\`prêt\`* (ou *\`go\`*) quand vous voulez commencer !`
+        : `\n⏳ Encore *1 joueur* minimum requis.`;
+
+    const list = session.participants
+      .map((p, idx) => `${idx + 1}. ${mentionTag(p.jid)}`)
+      .join('\n');
+
+    await this.sendMessage(
+      groupJid,
+      `✅ ${mentionTag(playerJid)} a rejoint Action ou Vérité !\n\n` +
+        `👥 *Inscrits (${count}) :*\n${list}` +
+        (session.status === 'waiting_ready' ? readyHint : ''),
+      session.participants.map((p) => p.jid)
+    );
+    return true;
+  }
+
+  async promptCurrentVoaPlayer(session) {
+    session.awaitingChoice = true;
+    this.resetInactivityTimer(session, 180);
+
+    const player = session.participants[session.turnIndex % session.participants.length];
+    await this.sendMessage(
+      session.groupJid,
+      `🔥 *Tour ${session.turnNumber} — C’est à ${mentionTag(player.jid)} !*\n\n` +
+        `👉 Choisis : tape *vérité*, *action* ou *hasard* !`,
+      [player.jid]
+    );
+  }
+
+  async handleTruthOrDareMove(session, playerJid, playerName, text) {
+    const norm = normalizeText(text);
+
+    // Permet à de nouveaux joueurs de rejoindre même en cours de partie
+    if (JOIN_KEYWORDS.has(norm)) {
+      return this.joinTruthOrDare(session.groupJid, playerJid, playerName);
+    }
+
+    const currentPlayer = session.participants[session.turnIndex % session.participants.length];
+
+    if (session.awaitingChoice) {
+      let chosenType = null;
+      if (norm === 'verite' || norm === 'v' || norm === 'truth') chosenType = 'verite';
+      else if (norm === 'action' || norm === 'a' || norm === 'dare') chosenType = 'action';
+      else if (norm === 'hasard' || norm === 'random' || norm === 'aleatoire') {
+        chosenType = Math.random() < 0.5 ? 'verite' : 'action';
+      }
+
+      if (!chosenType) return false;
+      if (playerJid !== currentPlayer.jid) {
+        await this.sendMessage(
+          session.groupJid,
+          `⏳ C'est au tour de ${mentionTag(currentPlayer.jid)} de choisir !`,
+          [currentPlayer.jid]
+        );
+        return true;
+      }
+
+      session.awaitingChoice = false;
+      this.resetInactivityTimer(session, 180);
+
+      const recentIds = this.getRecentIds(session.groupJid);
+      const picked = await scoreRepository.getVoaPrompt(chosenType, recentIds);
+      this.rememberQuestionId(session.groupJid, picked.id);
+
+      // Crédite +5 pts de participation
+      const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
+      prev.name = playerName;
+      prev.points += 5;
+      prev.correct += 1;
+      session.scores.set(playerJid, prev);
+
+      await scoreRepository.recordCorrectAnswer({
+        groupJid: session.groupJid,
+        groupName: session.groupName,
+        playerJid,
+        playerName,
+        gameType: 'voa',
+        points: 5,
+      });
+
+      const header =
+        picked.type === 'verite'
+          ? `💬 *VÉRITÉ HOT pour ${mentionTag(currentPlayer.jid)} :*`
+          : `🔥 *ACTION HOT pour ${mentionTag(currentPlayer.jid)} :*`;
+
+      await this.sendMessage(
+        session.groupJid,
+        `${header}\n\n_${picked.prompt}_\n\n` +
+          `_Quand c'est fait/répondu, tape *\`suivant\`* (ou *\`fait\`*) pour passer au joueur suivant !_`,
+        [currentPlayer.jid]
+      );
+      return true;
+    }
+
+    // Attente de "suivant" / "fait" pour passer au joueur suivant
+    if (VOA_NEXT_KEYWORDS.has(norm)) {
+      session.turnIndex = (session.turnIndex + 1) % session.participants.length;
+      session.turnNumber += 1;
+      session.currentIndex = session.turnNumber;
+      await this.promptCurrentVoaPlayer(session);
+      return true;
+    }
+
+    return false;
+  }
+
   /**
    * Place le jeu en salle d'attente : affiche les règles et attend que le joueur dise "prêt" (ou "go").
    */
@@ -565,9 +746,36 @@ export class GameManager {
     const session = this.sessions.get(groupJid);
     if (!session || session.status !== 'waiting_ready') return false;
 
+    if (session.type === 'voa' && session.participants.length < 2) {
+      await this.sendMessage(
+        groupJid,
+        `⚠️ Il faut *au moins 2 joueurs* inscrits pour lancer Action ou Vérité !\n` +
+          `Actuellement : *${session.participants.length} joueur* inscrit. Tapez *\`moi\`* pour rejoindre !`
+      );
+      return false;
+    }
+
     this.clearTimers(session);
     session.status = 'active';
     session.startedAt = new Date();
+
+    if (session.type === 'voa') {
+      session.roundActive = true;
+      session.participants = shuffle(session.participants);
+      session.turnIndex = 0;
+      session.turnNumber = 1;
+      const orderText = session.participants
+        .map((p, i) => `${i + 1}. ${mentionTag(p.jid)}`)
+        .join('\n');
+      await this.sendMessage(
+        groupJid,
+        `🚀 *ACTION OU VÉRITÉ LANCÉ !* 🔥\n\n` +
+          `🎲 *Ordre des joueurs :*\n${orderText}`,
+        session.participants.map((p) => p.jid)
+      );
+      await this.promptCurrentVoaPlayer(session);
+      return true;
+    }
 
     if (session.type === 'pendu') {
       session.roundActive = true;
@@ -694,6 +902,9 @@ export class GameManager {
 
     if (session.status === 'waiting_ready') {
       const norm = normalizeText(text);
+      if (session.type === 'voa' && JOIN_KEYWORDS.has(norm)) {
+        return this.joinTruthOrDare(groupJid, playerJid, playerName);
+      }
       if (READY_KEYWORDS.has(norm)) {
         return this.confirmReady(groupJid);
       }
@@ -701,6 +912,10 @@ export class GameManager {
     }
 
     if (!session.roundActive) return false;
+
+    if (session.type === 'voa') {
+      return this.handleTruthOrDareMove(session, playerJid, playerName, text);
+    }
 
     if (session.type === 'pendu') {
       return this.handleHangmanMove(session, playerJid, playerName, text);
@@ -1090,6 +1305,14 @@ export class GameManager {
     if (session.type === 'pendu') {
       await this.sendMessage(groupJid, `⏭️ Pendu annulé ! Le mot était : *${session.displayWord}*`);
       await this.finishGame(groupJid, true);
+      return;
+    }
+
+    if (session.type === 'voa') {
+      session.turnIndex = (session.turnIndex + 1) % session.participants.length;
+      session.turnNumber += 1;
+      session.currentIndex = session.turnNumber;
+      await this.promptCurrentVoaPlayer(session);
       return;
     }
 

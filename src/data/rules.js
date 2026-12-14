@@ -60,10 +60,13 @@ export const GAME_RULES = {
     ],
   },
   voa: {
-    title: '🔥 VÉRITÉ OU ACTION',
+    title: '🔥 ACTION OU VÉRITÉ (Édition Hot)',
     rules: [
-      `Tape *${p}verite* pour une question, *${p}action* pour un défi, ou *${p}voa* pour laisser le hasard choisir.`,
-      `Mentionne un ami (ex: *${p}voa @ami*) pour lui imposer la vérité ou le défi !`,
+      'Il faut *au moins 2 joueurs* inscrits avant de lancer la partie.',
+      `Pour t’inscrire, tape simplement *moi* (ou *je joue* / *${p}rejoindre*).`,
+      'Une fois tous les joueurs inscrits, tape *prêt* (ou *go*) pour commencer !',
+      'À ton tour, choisis entre *vérité*, *action* ou *hasard* (110+ questions hot en base de données !).',
+      `Une fois le défi fait ou la vérité avouée, tape *suivant* (ou *fait*) pour passer au joueur suivant, ou *${p}stop* pour arrêter.`,
     ],
   },
 };

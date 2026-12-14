@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: whabots
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: BOT_PREFIX
+        value: "!"
+      - key: BOT_NAME
+        value: "WhaGames Bot"
+      - key: ALLOW_PRIVATE_CHAT
+        value: "true"
+      - key: SUPABASE_URL
+        value: "https://wtsvvlvlpesgqulcpgfx.supabase.co"
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false

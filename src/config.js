@@ -1,0 +1,14 @@
+import 'dotenv/config';
+
+export const config = {
+  prefix: process.env.BOT_PREFIX || '!',
+  botName: process.env.BOT_NAME || 'WhaGames Bot',
+  port: Number(process.env.PORT) || 3000,
+  authDir: process.env.AUTH_DIR || 'auth_info_baileys',
+  allowPrivateChat: (process.env.ALLOW_PRIVATE_CHAT || 'true').toLowerCase() === 'true',
+  pairingPhoneNumber: (process.env.PAIRING_PHONE_NUMBER || '').replace(/\D/g, ''),
+  supabaseUrl: process.env.SUPABASE_URL || '',
+  supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+  quizRoundSeconds: Math.max(10, Number(process.env.QUIZ_ROUND_SECONDS) || 30),
+  riddleRoundSeconds: Math.max(15, Number(process.env.RIDDLE_ROUND_SECONDS) || 45),
+};

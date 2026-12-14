@@ -1,0 +1,300 @@
+import { createClient } from '@supabase/supabase-js';
+import { config } from '../config.js';
+
+/**
+ * Couche de persistance : utilise Supabase si configuré dans .env,
+ * sinon bascule automatiquement sur un stockage en mémoire pour permettre
+ * de tester le bot immédiatement sans blocage.
+ */
+class ScoreRepository {
+  constructor() {
+    this.useSupabase = Boolean(config.supabaseUrl && config.supabaseServiceRoleKey);
+    this.supabase = null;
+
+    // Fallback mémoire si Supabase n'est pas encore configuré
+    this.memoryGroups = new Map();
+    this.memoryPlayers = new Map();
+    this.memoryScores = new Map(); // key: `${groupJid}::${playerJid}`
+
+    if (this.useSupabase) {
+      this.supabase = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+        },
+      });
+      console.log('✅ Stockage configuré : Supabase (PostgreSQL)');
+    } else {
+      console.warn(
+        '⚠️  SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY manquant dans .env — mode mémoire activé (les scores ne seront pas sauvegardés après redémarrage).'
+      );
+    }
+  }
+
+  getMode() {
+    return this.useSupabase ? 'supabase' : 'memory';
+  }
+
+  async ensureGroupAndPlayer(groupJid, groupName, playerJid, playerName) {
+    const safeGroupName = groupName || 'Groupe WhatsApp';
+    const safePlayerName = playerName || playerJid.split('@')[0];
+
+    if (!this.useSupabase) {
+      this.memoryGroups.set(groupJid, { jid: groupJid, name: safeGroupName });
+      this.memoryPlayers.set(playerJid, { jid: playerJid, display_name: safePlayerName });
+      return;
+    }
+
+    const [{ error: groupError }, { error: playerError }] = await Promise.all([
+      this.supabase
+        .from('groups')
+        .upsert({ jid: groupJid, name: safeGroupName }, { onConflict: 'jid' }),
+      this.supabase
+        .from('players')
+        .upsert({ jid: playerJid, display_name: safePlayerName }, { onConflict: 'jid' }),
+    ]);
+
+    if (groupError) console.error('Erreur Supabase (groups upsert):', groupError.message);
+    if (playerError) console.error('Erreur Supabase (players upsert):', playerError.message);
+  }
+
+  /**
+   * Enregistre une bonne réponse et met à jour les points + streak du joueur dans le groupe.
+   */
+  async recordCorrectAnswer({ groupJid, groupName, playerJid, playerName, gameType, points }) {
+    await this.ensureGroupAndPlayer(groupJid, groupName, playerJid, playerName);
+
+    const isQuiz = gameType === 'quiz';
+    const isRiddle = gameType === 'devinette';
+
+    if (!this.useSupabase) {
+      const key = `${groupJid}::${playerJid}`;
+      const existing = this.memoryScores.get(key) || {
+        group_jid: groupJid,
+        player_jid: playerJid,
+        points: 0,
+        quiz_correct: 0,
+        riddle_correct: 0,
+        games_won: 0,
+        current_streak: 0,
+        best_streak: 0,
+      };
+
+      const nextStreak = existing.current_streak + 1;
+      const updated = {
+        ...existing,
+        points: existing.points + points,
+        quiz_correct: existing.quiz_correct + (isQuiz ? 1 : 0),
+        riddle_correct: existing.riddle_correct + (isRiddle ? 1 : 0),
+        current_streak: nextStreak,
+        best_streak: Math.max(existing.best_streak, nextStreak),
+      };
+      this.memoryScores.set(key, updated);
+      return updated;
+    }
+
+    const { data: existing, error: fetchError } = await this.supabase
+      .from('group_scores')
+      .select('*')
+      .eq('group_jid', groupJid)
+      .eq('player_jid', playerJid)
+      .maybeSingle();
+
+    if (fetchError) {
+      console.error('Erreur Supabase (fetch group_scores):', fetchError.message);
+      return null;
+    }
+
+    const currentStreak = (existing?.current_streak || 0) + 1;
+    const payload = {
+      group_jid: groupJid,
+      player_jid: playerJid,
+      points: (existing?.points || 0) + points,
+      quiz_correct: (existing?.quiz_correct || 0) + (isQuiz ? 1 : 0),
+      riddle_correct: (existing?.riddle_correct || 0) + (isRiddle ? 1 : 0),
+      games_won: existing?.games_won || 0,
+      current_streak: currentStreak,
+      best_streak: Math.max(existing?.best_streak || 0, currentStreak),
+    };
+
+    const { data, error: upsertError } = await this.supabase
+      .from('group_scores')
+      .upsert(payload, { onConflict: 'group_jid,player_jid' })
+      .select()
+      .single();
+
+    if (upsertError) {
+      console.error('Erreur Supabase (upsert group_scores):', upsertError.message);
+      return null;
+    }
+
+    return data;
+  }
+
+  /**
+   * Enregistre la fin d'une partie et crédite une victoire au gagnant.
+   */
+  async recordGameFinished({
+    groupJid,
+    groupName,
+    gameType,
+    winnerJid,
+    winnerName,
+    totalRounds,
+    topScore,
+    startedAt,
+  }) {
+    if (winnerJid) {
+      await this.ensureGroupAndPlayer(groupJid, groupName, winnerJid, winnerName);
+    }
+
+    if (!this.useSupabase) {
+      if (winnerJid) {
+        const key = `${groupJid}::${winnerJid}`;
+        const existing = this.memoryScores.get(key);
+        if (existing) {
+          existing.games_won += 1;
+          this.memoryScores.set(key, existing);
+        }
+      }
+      return;
+    }
+
+    if (winnerJid) {
+      const { data: existing } = await this.supabase
+        .from('group_scores')
+        .select('games_won')
+        .eq('group_jid', groupJid)
+        .eq('player_jid', winnerJid)
+        .maybeSingle();
+
+      if (existing) {
+        await this.supabase
+          .from('group_scores')
+          .update({ games_won: existing.games_won + 1 })
+          .eq('group_jid', groupJid)
+          .eq('player_jid', winnerJid);
+      }
+    }
+
+    const { error } = await this.supabase.from('game_history').insert({
+      group_jid: groupJid,
+      game_type: gameType,
+      winner_jid: winnerJid || null,
+      total_rounds: totalRounds,
+      top_score: topScore,
+      started_at: startedAt.toISOString(),
+      ended_at: new Date().toISOString(),
+    });
+
+    if (error) {
+      console.error('Erreur Supabase (insert game_history):', error.message);
+    }
+  }
+
+  async getGroupLeaderboard(groupJid, limit = 10) {
+    if (!this.useSupabase) {
+      return [...this.memoryScores.values()]
+        .filter((s) => s.group_jid === groupJid)
+        .sort((a, b) => b.points - a.points)
+        .slice(0, limit)
+        .map((s) => ({
+          ...s,
+          display_name: this.memoryPlayers.get(s.player_jid)?.display_name || s.player_jid.split('@')[0],
+        }));
+    }
+
+    const { data, error } = await this.supabase
+      .from('group_scores')
+      .select('player_jid, points, quiz_correct, riddle_correct, games_won, best_streak, players(display_name)')
+      .eq('group_jid', groupJid)
+      .order('points', { ascending: false })
+      .limit(limit);
+
+    if (error) {
+      console.error('Erreur Supabase (getGroupLeaderboard):', error.message);
+      return [];
+    }
+
+    return (data || []).map((row) => ({
+      player_jid: row.player_jid,
+      display_name: row.players?.display_name || row.player_jid.split('@')[0],
+      points: row.points,
+      quiz_correct: row.quiz_correct,
+      riddle_correct: row.riddle_correct,
+      games_won: row.games_won,
+      best_streak: row.best_streak,
+    }));
+  }
+
+  async getGlobalLeaderboard(limit = 10) {
+    if (!this.useSupabase) {
+      const totals = new Map();
+      for (const score of this.memoryScores.values()) {
+        const prev = totals.get(score.player_jid) || {
+          player_jid: score.player_jid,
+          display_name: this.memoryPlayers.get(score.player_jid)?.display_name || score.player_jid.split('@')[0],
+          total_points: 0,
+          total_quiz_correct: 0,
+          total_riddle_correct: 0,
+          total_games_won: 0,
+          best_streak: 0,
+        };
+        prev.total_points += score.points;
+        prev.total_quiz_correct += score.quiz_correct;
+        prev.total_riddle_correct += score.riddle_correct;
+        prev.total_games_won += score.games_won;
+        prev.best_streak = Math.max(prev.best_streak, score.best_streak);
+        totals.set(score.player_jid, prev);
+      }
+      return [...totals.values()]
+        .sort((a, b) => b.total_points - a.total_points)
+        .slice(0, limit);
+    }
+
+    const { data, error } = await this.supabase
+      .from('global_leaderboard')
+      .select('*')
+      .order('total_points', { ascending: false })
+      .limit(limit);
+
+    if (error) {
+      console.error('Erreur Supabase (getGlobalLeaderboard):', error.message);
+      return [];
+    }
+
+    return data || [];
+  }
+
+  async getPlayerProfile(groupJid, playerJid) {
+    if (!this.useSupabase) {
+      const key = `${groupJid}::${playerJid}`;
+      const score = this.memoryScores.get(key);
+      if (!score) return null;
+      return {
+        ...score,
+        display_name: this.memoryPlayers.get(playerJid)?.display_name || playerJid.split('@')[0],
+      };
+    }
+
+    const { data, error } = await this.supabase
+      .from('group_scores')
+      .select('*, players(display_name)')
+      .eq('group_jid', groupJid)
+      .eq('player_jid', playerJid)
+      .maybeSingle();
+
+    if (error) {
+      console.error('Erreur Supabase (getPlayerProfile):', error.message);
+      return null;
+    }
+
+    if (!data) return null;
+    return {
+      ...data,
+      display_name: data.players?.display_name || playerJid.split('@')[0],
+    };
+  }
+}
+
+export const scoreRepository = new ScoreRepository();

@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { scoreRepository } from '../db/repository.js';
+import { DARES, TRUTHS } from '../data/truthOrDare.js';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
 
@@ -7,28 +8,33 @@ function mentionTag(jid) {
   return `@${jid.split('@')[0]}`;
 }
 
+function pickRandom(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
 function buildHelpMessage() {
   const p = config.prefix;
   return (
-    `🎮 *${config.botName} — Menu des Jeux*\n\n` +
-    `*🎯 QUIZ & CULTURE GÉNÉRALE (milliers de questions)*\n` +
-    `• \`${p}quiz\` — Lancer un quiz varié de 5 questions\n` +
-    `• \`${p}quiz 10\` — Choisir le nombre de questions (1 à 20)\n` +
-    `• \`${p}quiz musique 5\` — Quiz sur un thème précis\n` +
-    `• \`${p}quiz difficile 5\` — Choisir la difficulté (facile/normal/difficile)\n` +
-    `• \`${p}quiz categories\` — Voir les 11 thèmes disponibles\n\n` +
+    `🎮 *${config.botName} — Menu des 7 Jeux*\n\n` +
+    `*🎯 QUIZ (milliers de questions)*\n` +
+    `• \`${p}quiz [nb|thème|niveau]\` — ex: \`${p}quiz musique 10\`\n` +
+    `• \`${p}quiz categories\` — Voir les 11 thèmes\n\n` +
     `*🧩 DEVINETTES*\n` +
-    `• \`${p}devinette\` — Lancer 3 devinettes\n` +
-    `• \`${p}devinette 5\` — Choisir le nombre (1 à 10)\n\n` +
-    `*⚙️ CONTRÔLES EN PARTIE*\n` +
-    `• \`${p}indice\` — Obtenir un indice\n` +
-    `• \`${p}skip\` — Passer la manche actuelle\n` +
-    `• \`${p}stop\` — Arrêter la partie en cours\n\n` +
-    `*🏆 SCORES & CLASSEMENT*\n` +
-    `• \`${p}top\` — Classement du groupe\n` +
-    `• \`${p}top global\` — Classement général tous groupes\n` +
-    `• \`${p}profil\` — Tes statistiques dans ce groupe\n\n` +
-    `_Astuce : Pendant une manche, tape simplement ta réponse (ou A/B/C/D) sans préfixe !_`
+    `• \`${p}devinette [nb]\` — Énigmes avec indices progressifs\n\n` +
+    `*🪢 LE PENDU*\n` +
+    `• \`${p}pendu\` — Deviner un mot mystère lettre par lettre\n\n` +
+    `*🔤 ANAGRAMMES EXPRESS*\n` +
+    `• \`${p}anagramme [nb]\` — Remettre les lettres dans l'ordre\n\n` +
+    `*🧮 CALCUL MENTAL*\n` +
+    `• \`${p}calcul [nb|facile|difficile]\` — Course de maths rapide\n\n` +
+    `*❌⭕ MORPION 1v1*\n` +
+    `• \`${p}morpion @ami\` — Défier un membre du groupe\n` +
+    `• \`${p}morpion\` — Jouer en solo contre le bot\n\n` +
+    `*🔥 VÉRITÉ OU ACTION*\n` +
+    `• \`${p}verite [@ami]\` | \`${p}action [@ami]\` | \`${p}voa [@ami]\`\n\n` +
+    `*⚙️ CONTRÔLES & SCORES*\n` +
+    `• \`${p}indice\` • \`${p}skip\` • \`${p}stop\`\n` +
+    `• \`${p}top\` • \`${p}top global\` • \`${p}profil\``
   );
 }
 
@@ -41,6 +47,7 @@ export async function handleIncomingMessage({
   senderJid,
   senderName,
   text,
+  mentionedJids = [],
   gameManager,
   sendMessage,
 }) {
@@ -49,7 +56,6 @@ export async function handleIncomingMessage({
 
   const p = config.prefix;
 
-  // 1. Si c'est une commande (commence par le préfixe)
   if (trimmed.startsWith(p)) {
     const withoutPrefix = trimmed.slice(p.length).trim();
     if (!withoutPrefix) return;
@@ -75,6 +81,68 @@ export async function handleIncomingMessage({
       case 'enigme':
         await gameManager.startRiddle(chatJid, groupName, args);
         return;
+
+      case 'pendu':
+      case 'hangman':
+        await gameManager.startHangman(chatJid, groupName);
+        return;
+
+      case 'anagramme':
+      case 'anagrammes':
+      case 'mot':
+        await gameManager.startAnagram(chatJid, groupName, args);
+        return;
+
+      case 'calcul':
+      case 'maths':
+      case 'math':
+        await gameManager.startMath(chatJid, groupName, args);
+        return;
+
+      case 'morpion':
+      case 'tictactoe':
+      case 'ttt': {
+        const opponentJid = mentionedJids.find((j) => j !== senderJid) || null;
+        await gameManager.startTicTacToe(chatJid, groupName, senderJid, senderName, opponentJid);
+        return;
+      }
+
+      case 'verite':
+      case 'vérité':
+      case 'truth': {
+        const targetJid = mentionedJids[0] || senderJid;
+        await sendMessage(
+          chatJid,
+          `💬 *VÉRITÉ pour ${mentionTag(targetJid)} :*\n\n_${pickRandom(TRUTHS)}_`,
+          [targetJid]
+        );
+        return;
+      }
+
+      case 'action':
+      case 'dare': {
+        const targetJid = mentionedJids[0] || senderJid;
+        await sendMessage(
+          chatJid,
+          `🔥 *ACTION pour ${mentionTag(targetJid)} :*\n\n_${pickRandom(DARES)}_`,
+          [targetJid]
+        );
+        return;
+      }
+
+      case 'voa':
+      case 'cap': {
+        const targetJid = mentionedJids[0] || senderJid;
+        const isTruth = Math.random() < 0.5;
+        const label = isTruth ? '💬 *VÉRITÉ*' : '🔥 *ACTION*';
+        const prompt = isTruth ? pickRandom(TRUTHS) : pickRandom(DARES);
+        await sendMessage(
+          chatJid,
+          `🎲 ${label} pour ${mentionTag(targetJid)} :\n\n_${prompt}_`,
+          [targetJid]
+        );
+        return;
+      }
 
       case 'indice':
       case 'hint':
@@ -114,7 +182,7 @@ export async function handleIncomingMessage({
         if (rows.length === 0) {
           await sendMessage(
             chatJid,
-            `🏆 Aucun score dans ce groupe pour le moment.\nLance une partie avec *${p}quiz* ou *${p}devinette* !`
+            `🏆 Aucun score dans ce groupe pour le moment.\nLance une partie avec *${p}quiz*, *${p}pendu* ou *${p}morpion* !`
           );
           return;
         }
@@ -123,7 +191,7 @@ export async function handleIncomingMessage({
         const lines = rows.map((row, idx) => {
           mentions.push(row.player_jid);
           const medal = MEDALS[idx] || `${idx + 1}.`;
-          return `${medal} ${mentionTag(row.player_jid)} — *${row.points} pts* (🎯 ${row.quiz_correct} | 🧩 ${row.riddle_correct})`;
+          return `${medal} ${mentionTag(row.player_jid)} — *${row.points} pts* (🏆 ${row.games_won} victoire${row.games_won > 1 ? 's' : ''})`;
         });
         await sendMessage(
           chatJid,
@@ -140,7 +208,7 @@ export async function handleIncomingMessage({
         if (!profile) {
           await sendMessage(
             chatJid,
-            `📊 ${mentionTag(senderJid)}, tu n'as pas encore de points dans ce groupe. Participe à un *${p}quiz* ou une *${p}devinette* !`,
+            `📊 ${mentionTag(senderJid)}, tu n'as pas encore de points dans ce groupe. Lance *${p}aide* pour jouer !`,
             [senderJid]
           );
           return;
@@ -164,7 +232,6 @@ export async function handleIncomingMessage({
     }
   }
 
-  // 2. Sinon, si une partie est active dans ce groupe, on teste si c'est la bonne réponse
   if (gameManager.hasActiveGame(chatJid)) {
     await gameManager.handleAnswerAttempt({
       groupJid: chatJid,

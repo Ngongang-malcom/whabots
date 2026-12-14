@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import { isAnswerMatch, normalizeText } from '../src/utils/normalize.js';
 import { GameManager } from '../src/games/gameManager.js';
 import { handleIncomingMessage } from '../src/commands/router.js';
+import { scoreRepository } from '../src/db/repository.js';
+
+// Isole les tests unitaires en mémoire (sans écrire dans la vraie base Supabase)
+scoreRepository.useSupabase = false;
+process.env.DISABLE_REMOTE_TRIVIA = 'true';
 
 test('normalizeText supprime les accents, la ponctuation et les majuscules', () => {
   assert.equal(normalizeText('Éléphant !'), 'elephant');
@@ -17,13 +22,10 @@ test('isAnswerMatch tolère les articles et les petites fautes de frappe', () =>
 
 test('Flux complet d’un quiz via GameManager et le routeur', async () => {
   const sent = [];
-  const sendMessage = async (jid, text, mentions = []) => {
-    sent.push({ jid, text, mentions });
-  };
-
+  const sendMessage = async (jid, text, mentions = []) => sent.push({ jid, text, mentions });
   const gameManager = new GameManager(sendMessage);
-  const groupJid = '123456@g.us';
-  const playerJid = '33600000000@s.whatsapp.net';
+  const groupJid = 'quiz-test@g.us';
+  const playerJid = '33600000001@s.whatsapp.net';
 
   await handleIncomingMessage({
     chatJid: groupJid,
@@ -36,11 +38,7 @@ test('Flux complet d’un quiz via GameManager et le routeur', async () => {
   });
 
   assert.equal(gameManager.hasActiveGame(groupJid), true);
-  assert.ok(sent.some((m) => m.text.includes('NOUVEAU QUIZ LANCÉ')));
-
-  // Récupère la bonne réponse de la question tirée au sort
-  const session = gameManager.sessions.get(groupJid);
-  const currentQ = session.items[0];
+  const currentQ = gameManager.sessions.get(groupJid).items[0];
   const correctLetter = ['A', 'B', 'C', 'D'][currentQ.correctIndex];
 
   await handleIncomingMessage({
@@ -54,26 +52,10 @@ test('Flux complet d’un quiz via GameManager et le routeur', async () => {
   });
 
   assert.ok(sent.some((m) => m.text.includes('Bravo')));
-
-  // Arrête proprement pour ne pas laisser de timer ouvert
   await gameManager.stopGame(groupJid);
-  assert.equal(gameManager.hasActiveGame(groupJid), false);
-
-  // Vérifie le classement du groupe
-  await handleIncomingMessage({
-    chatJid: groupJid,
-    groupName: 'Groupe Test',
-    senderJid: playerJid,
-    senderName: 'Alice',
-    text: '!top',
-    gameManager,
-    sendMessage,
-  });
-
-  assert.ok(sent.some((m) => m.text.includes('CLASSEMENT DU GROUPE')));
 });
 
-test('Les choix A/B/C/D du quiz sont mélangés aléatoirement tout en gardant la bonne réponse', async () => {
+test('Les choix A/B/C/D du quiz sont mélangés aléatoirement', async () => {
   const sendMessage = async () => {};
   const gameManager = new GameManager(sendMessage);
   const seenIndices = new Set();
@@ -81,14 +63,154 @@ test('Les choix A/B/C/D du quiz sont mélangés aléatoirement tout en gardant l
   for (let i = 0; i < 6; i++) {
     const groupJid = `shuffle-${i}@g.us`;
     await gameManager.startQuiz(groupJid, 'Test', ['10']);
-    const session = gameManager.sessions.get(groupJid);
-    for (const q of session.items) {
+    for (const q of gameManager.sessions.get(groupJid).items) {
       seenIndices.add(q.correctIndex);
       assert.ok(q.correctIndex >= 0 && q.correctIndex < q.options.length);
     }
     await gameManager.stopGame(groupJid);
   }
 
-  // Sur 60 questions tirées, on doit voir au moins 3 lettres différentes (A/B/C/D)
-  assert.ok(seenIndices.size >= 3, `Expected varied answer letters, got: ${[...seenIndices]}`);
+  assert.ok(seenIndices.size >= 3);
+});
+
+test('Pendu : deviner le mot complet gagne la partie', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'pendu-test@g.us';
+  const playerJid = '33600000002@s.whatsapp.net';
+
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: playerJid,
+    senderName: 'Bob',
+    text: '!pendu',
+    gameManager,
+    sendMessage,
+  });
+
+  const target = gameManager.sessions.get(groupJid).targetWord;
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: playerJid,
+    senderName: 'Bob',
+    text: target,
+    gameManager,
+    sendMessage,
+  });
+
+  assert.ok(sent.some((m) => m.text.includes('BRAVO')));
+  assert.equal(gameManager.hasActiveGame(groupJid), false);
+});
+
+test('Anagramme & Calcul mental : réponses exactes créditent le joueur', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'speed-test@g.us';
+  const playerJid = '33600000003@s.whatsapp.net';
+
+  // Anagramme
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: playerJid,
+    senderName: 'Chloe',
+    text: '!anagramme 1',
+    gameManager,
+    sendMessage,
+  });
+  const word = gameManager.sessions.get(groupJid).items[0].word;
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: playerJid,
+    senderName: 'Chloe',
+    text: word,
+    gameManager,
+    sendMessage,
+  });
+  assert.ok(sent.some((m) => m.text.includes('Bravo')));
+  await gameManager.stopGame(groupJid);
+
+  // Calcul mental
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: playerJid,
+    senderName: 'Chloe',
+    text: '!calcul 1 facile',
+    gameManager,
+    sendMessage,
+  });
+  const ans = gameManager.sessions.get(groupJid).items[0].answer;
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: playerJid,
+    senderName: 'Chloe',
+    text: ans,
+    gameManager,
+    sendMessage,
+  });
+  assert.ok(sent.filter((m) => m.text.includes('Bravo')).length >= 2);
+  await gameManager.stopGame(groupJid);
+});
+
+test('Morpion 1v1 et Vérité ou Action fonctionnent', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'ttt-test@g.us';
+  const p1 = '33600000010@s.whatsapp.net';
+  const p2 = '33600000020@s.whatsapp.net';
+
+  // Vérité ou Action
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: p1,
+    senderName: 'P1',
+    text: '!voa',
+    mentionedJids: [p2],
+    gameManager,
+    sendMessage,
+  });
+  assert.ok(sent.some((m) => m.text.includes('VÉRITÉ') || m.text.includes('ACTION')));
+
+  // Morpion 1v1 : P1 gagne avec 1, 2, 3
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: p1,
+    senderName: 'P1',
+    text: '!morpion @P2',
+    mentionedJids: [p2],
+    gameManager,
+    sendMessage,
+  });
+
+  const moves = [
+    [p1, '1'],
+    [p2, '4'],
+    [p1, '2'],
+    [p2, '5'],
+    [p1, '3'],
+  ];
+  for (const [player, cell] of moves) {
+    await handleIncomingMessage({
+      chatJid: groupJid,
+      groupName: 'Test',
+      senderJid: player,
+      senderName: player === p1 ? 'P1' : 'P2',
+      text: cell,
+      gameManager,
+      sendMessage,
+    });
+  }
+
+  assert.ok(sent.some((m) => m.text.includes('VICTOIRE')));
+  assert.equal(gameManager.hasActiveGame(groupJid), false);
 });

@@ -2,15 +2,128 @@ import { config } from '../config.js';
 import { QUIZ_CATEGORIES } from '../data/quiz.js';
 import { fetchQuizQuestions } from '../data/triviaApi.js';
 import { RIDDLES } from '../data/riddles.js';
+import { WORD_BANK } from '../data/words.js';
 import { scoreRepository } from '../db/repository.js';
 import { isAnswerMatch, normalizeText, shuffle } from '../utils/normalize.js';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 const MEDALS = ['🥇', '🥈', '🥉'];
 const MAX_RECENT_IDS = 300;
+const NUMBER_EMOJIS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣'];
+const TTT_WIN_LINES = [
+  [0, 1, 2],
+  [3, 4, 5],
+  [6, 7, 8],
+  [0, 3, 6],
+  [1, 4, 7],
+  [2, 5, 8],
+  [0, 4, 8],
+  [2, 4, 6],
+];
 
 function mentionTag(jid) {
   return `@${jid.split('@')[0]}`;
+}
+
+function randomInt(min, max) {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+function scrambleWord(word) {
+  const clean = normalizeText(word).toUpperCase().replace(/\s+/g, '');
+  const chars = clean.split('');
+  let scrambled = clean;
+  for (let attempt = 0; attempt < 10 && scrambled === clean; attempt++) {
+    scrambled = shuffle(chars).join('');
+  }
+  return scrambled.split('').join(' ');
+}
+
+function generateMathProblem(difficulty = 'normal') {
+  if (difficulty === 'facile') {
+    const isAdd = Math.random() < 0.6;
+    const a = randomInt(8, 45);
+    const b = randomInt(5, 35);
+    if (isAdd) return { expression: `${a} + ${b}`, answer: a + b };
+    const hi = Math.max(a, b);
+    const lo = Math.min(a, b);
+    return { expression: `${hi} - ${lo}`, answer: hi - lo };
+  }
+
+  if (difficulty === 'difficile') {
+    const mode = randomInt(1, 3);
+    if (mode === 1) {
+      const a = randomInt(11, 24);
+      const b = randomInt(6, 15);
+      return { expression: `${a} × ${b}`, answer: a * b };
+    }
+    if (mode === 2) {
+      const a = randomInt(6, 15);
+      const b = randomInt(4, 12);
+      const c = randomInt(10, 45);
+      return { expression: `${a} × ${b} + ${c}`, answer: a * b + c };
+    }
+    const a = randomInt(12, 35);
+    const b = randomInt(8, 25);
+    const c = randomInt(2, 6);
+    return { expression: `(${a} + ${b}) × ${c}`, answer: (a + b) * c };
+  }
+
+  // normal
+  const mode = randomInt(1, 3);
+  if (mode === 1) {
+    const a = randomInt(25, 95);
+    const b = randomInt(15, 85);
+    return { expression: `${a} + ${b}`, answer: a + b };
+  }
+  if (mode === 2) {
+    const a = randomInt(40, 120);
+    const b = randomInt(15, a - 5);
+    return { expression: `${a} - ${b}`, answer: a - b };
+  }
+  const a = randomInt(4, 14);
+  const b = randomInt(3, 12);
+  return { expression: `${a} × ${b}`, answer: a * b };
+}
+
+function renderTicTacToeBoard(board) {
+  const cell = (i) => (board[i] === 'X' ? '❌' : board[i] === 'O' ? '⭕' : NUMBER_EMOJIS[i]);
+  return (
+    `${cell(0)}${cell(1)}${cell(2)}\n` +
+    `${cell(3)}${cell(4)}${cell(5)}\n` +
+    `${cell(6)}${cell(7)}${cell(8)}`
+  );
+}
+
+function checkTicTacToeWinner(board) {
+  for (const [a, b, c] of TTT_WIN_LINES) {
+    if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+      return board[a];
+    }
+  }
+  if (board.every((cell) => cell !== null)) return 'DRAW';
+  return null;
+}
+
+function pickBotTicTacToeMove(board) {
+  const empty = board.map((v, i) => (v === null ? i : -1)).filter((i) => i !== -1);
+  // 1. Gagner si possible
+  for (const idx of empty) {
+    const copy = [...board];
+    copy[idx] = 'O';
+    if (checkTicTacToeWinner(copy) === 'O') return idx;
+  }
+  // 2. Bloquer l'adversaire
+  for (const idx of empty) {
+    const copy = [...board];
+    copy[idx] = 'X';
+    if (checkTicTacToeWinner(copy) === 'X') return idx;
+  }
+  // 3. Centre, puis coins, puis reste
+  if (board[4] === null) return 4;
+  const corners = [0, 2, 6, 8].filter((i) => board[i] === null);
+  if (corners.length > 0) return corners[randomInt(0, corners.length - 1)];
+  return empty[randomInt(0, empty.length - 1)];
 }
 
 /**
@@ -33,17 +146,8 @@ function buildDynamicQuizHint(item) {
 
 export class GameManager {
   constructor(sendMessage) {
-    /**
-     * sendMessage(jid, text, mentions = []) => Promise<void>
-     */
     this.sendMessage = sendMessage;
-    /**
-     * Map<groupJid, Session>
-     */
     this.sessions = new Map();
-    /**
-     * Mémoire anti-répétition par groupe : Map<groupJid, Set<string>>
-     */
     this.recentIdsByGroup = new Map();
   }
 
@@ -83,17 +187,22 @@ export class GameManager {
     }
   }
 
-  /**
-   * Lance une partie de Quiz (1 à 15 questions, catégorie optionnelle).
-   */
-  async startQuiz(groupJid, groupName, args = []) {
+  async ensureNoActiveGame(groupJid) {
     if (this.sessions.has(groupJid)) {
       await this.sendMessage(
         groupJid,
         `⚠️ Une partie est déjà en cours dans ce groupe !\nTape *${config.prefix}stop* pour l'arrêter.`
       );
-      return;
+      return false;
     }
+    return true;
+  }
+
+  // =========================================================================
+  // 1. QUIZ & CULTURE GÉNÉRALE
+  // =========================================================================
+  async startQuiz(groupJid, groupName, args = []) {
+    if (!(await this.ensureNoActiveGame(groupJid))) return;
 
     let roundCount = 5;
     let categoryFilter = null;
@@ -150,7 +259,7 @@ export class GameManager {
       difficultyLabel: difficultyFilter || 'Variée',
       items: questions,
       currentIndex: 0,
-      scores: new Map(), // playerJid -> { name, points, correct }
+      scores: new Map(),
       hintsUsedThisRound: 0,
       roundStartedAt: null,
       roundActive: false,
@@ -174,17 +283,11 @@ export class GameManager {
     await this.sendCurrentRound(session);
   }
 
-  /**
-   * Lance une partie de Devinettes (1 à 10 manches).
-   */
+  // =========================================================================
+  // 2. DEVINETTES
+  // =========================================================================
   async startRiddle(groupJid, groupName, args = []) {
-    if (this.sessions.has(groupJid)) {
-      await this.sendMessage(
-        groupJid,
-        `⚠️ Une partie est déjà en cours dans ce groupe !\nTape *${config.prefix}stop* pour l'arrêter.`
-      );
-      return;
-    }
+    if (!(await this.ensureNoActiveGame(groupJid))) return;
 
     let roundCount = 3;
     if (args[0] && /^\d+$/.test(args[0])) {
@@ -199,6 +302,7 @@ export class GameManager {
     for (const r of riddles) {
       this.rememberQuestionId(groupJid, r.id);
     }
+
     const session = {
       type: 'devinette',
       groupJid,
@@ -220,8 +324,7 @@ export class GameManager {
     await this.sendMessage(
       groupJid,
       `🧩 *SESSION DEVINETTES LANCÉE !*\n` +
-        `🔢 Manches : *${riddles.length}*\n` +
-        `⏱️ Temps par devinette : *${config.riddleRoundSeconds}s*\n\n` +
+        `🔢 Manches : *${riddles.length}* | ⏱️ Temps : *${config.riddleRoundSeconds}s*\n\n` +
         `_Écris ta réponse directement dans le groupe !_\n` +
         `_Commandes utiles : *${config.prefix}indice*, *${config.prefix}skip*, *${config.prefix}stop*_`
     );
@@ -229,6 +332,236 @@ export class GameManager {
     await this.sendCurrentRound(session);
   }
 
+  // =========================================================================
+  // 3. ANAGRAMMES (MOTS MÉLANGÉS)
+  // =========================================================================
+  async startAnagram(groupJid, groupName, args = []) {
+    if (!(await this.ensureNoActiveGame(groupJid))) return;
+
+    let roundCount = 5;
+    if (args[0] && /^\d+$/.test(args[0])) {
+      roundCount = Math.min(15, Math.max(1, Number(args[0])));
+    }
+
+    const recentIds = this.getRecentIds(groupJid);
+    const unseen = shuffle(WORD_BANK.filter((w) => !recentIds.has(`ana-${w.word}`)));
+    const fallback = shuffle(WORD_BANK.filter((w) => recentIds.has(`ana-${w.word}`)));
+    const words = [...unseen, ...fallback].slice(0, Math.min(roundCount, WORD_BANK.length));
+
+    const items = words.map((entry) => {
+      this.rememberQuestionId(groupJid, `ana-${entry.word}`);
+      return {
+        word: entry.word,
+        theme: entry.theme,
+        scrambled: scrambleWord(entry.word),
+        answers: [entry.word],
+      };
+    });
+
+    const session = {
+      type: 'anagramme',
+      groupJid,
+      groupName,
+      items,
+      currentIndex: 0,
+      scores: new Map(),
+      hintsUsedThisRound: 0,
+      roundStartedAt: null,
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    this.sessions.set(groupJid, session);
+
+    await this.sendMessage(
+      groupJid,
+      `🔤 *ANAGRAMMES EXPRESS !*\n` +
+        `🔢 Manches : *${items.length}* | ⏱️ Temps : *30s*\n\n` +
+        `_Remets les lettres dans l'ordre et envoie le mot !_\n` +
+        `_Commandes utiles : *${config.prefix}indice*, *${config.prefix}skip*, *${config.prefix}stop*_`
+    );
+
+    await this.sendCurrentRound(session);
+  }
+
+  // =========================================================================
+  // 4. CALCUL MENTAL EXPRESS
+  // =========================================================================
+  async startMath(groupJid, groupName, args = []) {
+    if (!(await this.ensureNoActiveGame(groupJid))) return;
+
+    let roundCount = 5;
+    let difficulty = 'normal';
+
+    for (const arg of args) {
+      const clean = normalizeText(arg);
+      if (/^\d+$/.test(clean)) {
+        roundCount = Math.min(15, Math.max(1, Number(clean)));
+      } else if (['facile', 'normal', 'moyen', 'difficile'].includes(clean)) {
+        difficulty = clean === 'moyen' ? 'normal' : clean;
+      }
+    }
+
+    const items = Array.from({ length: roundCount }, () => {
+      const prob = generateMathProblem(difficulty);
+      return {
+        expression: prob.expression,
+        answer: String(prob.answer),
+        answers: [String(prob.answer)],
+      };
+    });
+
+    const session = {
+      type: 'calcul',
+      groupJid,
+      groupName,
+      difficultyLabel: difficulty,
+      items,
+      currentIndex: 0,
+      scores: new Map(),
+      hintsUsedThisRound: 0,
+      roundStartedAt: null,
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    this.sessions.set(groupJid, session);
+
+    await this.sendMessage(
+      groupJid,
+      `🧮 *CALCUL MENTAL EXPRESS !*\n` +
+        `🎚️ Niveau : *${difficulty}* | 🔢 Manches : *${roundCount}* | ⏱️ Temps : *20s*\n\n` +
+        `_Le plus rapide à taper le bon résultat gagne la manche !_`
+    );
+
+    await this.sendCurrentRound(session);
+  }
+
+  // =========================================================================
+  // 5. LE PENDU (HANGMAN)
+  // =========================================================================
+  async startHangman(groupJid, groupName) {
+    if (!(await this.ensureNoActiveGame(groupJid))) return;
+
+    const recentIds = this.getRecentIds(groupJid);
+    const unseen = shuffle(WORD_BANK.filter((w) => !recentIds.has(`pen-${w.word}`)));
+    const fallback = shuffle(WORD_BANK.filter((w) => recentIds.has(`pen-${w.word}`)));
+    const chosen = (unseen[0] || fallback[0]);
+    this.rememberQuestionId(groupJid, `pen-${chosen.word}`);
+
+    const cleanTarget = normalizeText(chosen.word).toUpperCase().replace(/\s+/g, '');
+
+    const session = {
+      type: 'pendu',
+      groupJid,
+      groupName,
+      displayWord: chosen.word,
+      targetWord: cleanTarget,
+      theme: chosen.theme,
+      guessedLetters: new Set(),
+      wrongLetters: new Set(),
+      maxLives: 6,
+      lives: 6,
+      scores: new Map(),
+      currentIndex: 1,
+      roundActive: true,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    this.sessions.set(groupJid, session);
+    this.resetInactivityTimer(session, 120);
+
+    await this.sendMessage(groupJid, this.formatHangmanState(session, '🪢 *NOUVEAU PENDU LANCÉ !*'));
+  }
+
+  formatHangmanState(session, header) {
+    const masked = session.targetWord
+      .split('')
+      .map((ch) => (session.guessedLetters.has(ch) ? ch : '_'))
+      .join(' ');
+    const hearts = '❤️'.repeat(session.lives) + '🖤'.repeat(session.maxLives - session.lives);
+    const wrong = session.wrongLetters.size > 0 ? [...session.wrongLetters].join(', ') : 'Aucune';
+
+    return (
+      `${header}\n\n` +
+      `📂 Thème : *${session.theme}*\n` +
+      `🔤 Mot : \`${masked}\` (${session.targetWord.length} lettres)\n` +
+      `❤️ Vies : ${hearts} (${session.lives}/${session.maxLives})\n` +
+      `❌ Erreurs : ${wrong}\n\n` +
+      `_Propose *une lettre* (ex: A) ou le *mot complet* directement dans le chat !_`
+    );
+  }
+
+  // =========================================================================
+  // 6. MORPION 1v1 (TIC-TAC-TOE)
+  // =========================================================================
+  async startTicTacToe(groupJid, groupName, challengerJid, challengerName, opponentJid = null) {
+    if (!(await this.ensureNoActiveGame(groupJid))) return;
+
+    const vsBot = !opponentJid || opponentJid === challengerJid;
+    const playerO = vsBot ? 'BOT' : opponentJid;
+
+    const session = {
+      type: 'morpion',
+      groupJid,
+      groupName,
+      board: Array(9).fill(null),
+      players: {
+        X: { jid: challengerJid, name: challengerName },
+        O: { jid: playerO, name: vsBot ? config.botName : playerO.split('@')[0] },
+      },
+      vsBot,
+      turn: 'X',
+      scores: new Map(),
+      currentIndex: 1,
+      roundActive: true,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    this.sessions.set(groupJid, session);
+    this.resetInactivityTimer(session, 90);
+
+    const mentions = vsBot ? [challengerJid] : [challengerJid, playerO];
+    const versusLine = vsBot
+      ? `❌ ${mentionTag(challengerJid)}  🆚  ⭕ *${config.botName}*`
+      : `❌ ${mentionTag(challengerJid)}  🆚  ⭕ ${mentionTag(playerO)}`;
+
+    await this.sendMessage(
+      groupJid,
+      `❌⭕ *MORPION LANCÉ !*\n${versusLine}\n\n` +
+        `${renderTicTacToeBoard(session.board)}\n\n` +
+        `👉 C'est au tour de ❌ ${mentionTag(challengerJid)} — tape un chiffre de *1 à 9* !`,
+      mentions
+    );
+  }
+
+  resetInactivityTimer(session, seconds) {
+    this.clearTimers(session);
+    session.roundTimer = setTimeout(async () => {
+      if (!this.sessions.has(session.groupJid)) return;
+      await this.sendMessage(
+        session.groupJid,
+        `⏰ Partie terminée pour inactivité (${seconds}s sans coup).`
+      );
+      await this.finishGame(session.groupJid, true);
+    }, seconds * 1000);
+  }
+
+  // =========================================================================
+  // ENVOI DES MANCHES (QUIZ / DEVINETTE / ANAGRAMME / CALCUL)
+  // =========================================================================
   async sendCurrentRound(session) {
     this.clearTimers(session);
     const item = session.items[session.currentIndex];
@@ -244,7 +577,7 @@ export class GameManager {
     const roundLabel = `${session.currentIndex + 1}/${session.items.length}`;
 
     if (session.type === 'quiz') {
-      const catName = QUIZ_CATEGORIES[item.category] || 'Culture générale';
+      const catName = item.categoryLabel || QUIZ_CATEGORIES[item.category] || 'Culture générale';
       const optionsBlock = item.options
         ? '\n\n' + item.options.map((opt, idx) => `*${OPTION_LETTERS[idx]}.* ${opt}`).join('\n')
         : '';
@@ -256,11 +589,13 @@ export class GameManager {
           `⏳ Vous avez *${config.quizRoundSeconds} secondes* !`
       );
 
-      const durationMs = config.quizRoundSeconds * 1000;
       session.roundTimer = setTimeout(() => {
         this.handleTimeout(session.groupJid);
-      }, durationMs);
-    } else {
+      }, config.quizRoundSeconds * 1000);
+      return;
+    }
+
+    if (session.type === 'devinette') {
       await this.sendMessage(
         session.groupJid,
         `🧩 *Devinette ${roundLabel}*\n\n` +
@@ -268,26 +603,62 @@ export class GameManager {
           `⏳ Vous avez *${config.riddleRoundSeconds} secondes* ! Tape *${config.prefix}indice* si vous bloquez.`
       );
 
-      const durationMs = config.riddleRoundSeconds * 1000;
       session.roundTimer = setTimeout(() => {
         this.handleTimeout(session.groupJid);
-      }, durationMs);
+      }, config.riddleRoundSeconds * 1000);
+      return;
+    }
+
+    if (session.type === 'anagramme') {
+      await this.sendMessage(
+        session.groupJid,
+        `🔤 *Anagramme ${roundLabel}* — _Thème : ${item.theme}_\n\n` +
+          `👉 \`${item.scrambled}\`\n\n` +
+          `⏳ Vous avez *30 secondes* pour retrouver le mot !`
+      );
+
+      session.roundTimer = setTimeout(() => {
+        this.handleTimeout(session.groupJid);
+      }, 30 * 1000);
+      return;
+    }
+
+    if (session.type === 'calcul') {
+      await this.sendMessage(
+        session.groupJid,
+        `🧮 *Calcul ${roundLabel}*\n\n` +
+          `👉 *${item.expression} = ?*\n\n` +
+          `⏳ Vous avez *20 secondes* !`
+      );
+
+      session.roundTimer = setTimeout(() => {
+        this.handleTimeout(session.groupJid);
+      }, 20 * 1000);
     }
   }
 
-  /**
-   * Vérifie si un message libre dans le groupe est la bonne réponse à la manche en cours.
-   * Retourne true si le message a été consommé par une victoire de manche.
-   */
+  // =========================================================================
+  // GESTION DES RÉPONSES & COUPS DANS LE CHAT
+  // =========================================================================
   async handleAnswerAttempt({ groupJid, playerJid, playerName, text }) {
     const session = this.sessions.get(groupJid);
     if (!session || !session.roundActive) return false;
+
+    if (session.type === 'pendu') {
+      return this.handleHangmanMove(session, playerJid, playerName, text);
+    }
+
+    if (session.type === 'morpion') {
+      return this.handleTicTacToeMove(session, playerJid, playerName, text);
+    }
 
     const item = session.items[session.currentIndex];
     if (!item) return false;
 
     let isCorrect = false;
     let displayAnswer = '';
+    let maxSec = config.quizRoundSeconds;
+    let basePoints = 10;
 
     if (session.type === 'quiz') {
       const correctLetter = item.options ? OPTION_LETTERS[item.correctIndex] : null;
@@ -302,20 +673,29 @@ export class GameManager {
         if (correctOptionText) allAccepted.push(correctOptionText);
         isCorrect = isAnswerMatch(text, allAccepted);
       }
-    } else {
+    } else if (session.type === 'devinette') {
+      maxSec = config.riddleRoundSeconds;
+      basePoints = 15;
       displayAnswer = item.answers[0];
       isCorrect = isAnswerMatch(text, item.answers);
+    } else if (session.type === 'anagramme') {
+      maxSec = 30;
+      basePoints = 12;
+      displayAnswer = item.word;
+      isCorrect = isAnswerMatch(text, item.answers);
+    } else if (session.type === 'calcul') {
+      maxSec = 20;
+      basePoints = 10;
+      displayAnswer = item.answer;
+      isCorrect = text.trim() === item.answer;
     }
 
     if (!isCorrect) return false;
 
-    // Manche gagnée !
     session.roundActive = false;
     this.clearTimers(session);
 
     const elapsedSec = Math.max(0.5, (Date.now() - session.roundStartedAt) / 1000);
-    const maxSec = session.type === 'quiz' ? config.quizRoundSeconds : config.riddleRoundSeconds;
-    const basePoints = session.type === 'quiz' ? 10 : 15;
     const speedBonus = Math.max(0, Math.round(((maxSec - elapsedSec) / maxSec) * 5));
     const hintPenalty = session.hintsUsedThisRound * 3;
     const pointsEarned = Math.max(5, basePoints + speedBonus - hintPenalty);
@@ -350,10 +730,260 @@ export class GameManager {
     return true;
   }
 
+  async handleHangmanMove(session, playerJid, playerName, text) {
+    const clean = normalizeText(text).toUpperCase().replace(/\s+/g, '');
+    if (!clean || !/^[A-Z]+$/.test(clean)) return false;
+
+    // 1. Tentative du mot complet
+    if (clean.length > 1) {
+      if (clean !== session.targetWord) {
+        if (clean.length === session.targetWord.length) {
+          session.lives -= 1;
+          this.resetInactivityTimer(session, 120);
+          if (session.lives <= 0) {
+            session.roundActive = false;
+            this.clearTimers(session);
+            await this.sendMessage(
+              session.groupJid,
+              `💀 *PENDU !* Plus de vies !\n💡 Le mot était : *${session.displayWord}*`
+            );
+            await this.finishGame(session.groupJid);
+            return true;
+          }
+          await this.sendMessage(
+            session.groupJid,
+            this.formatHangmanState(session, `❌ Ce n'est pas *${clean}* ! (-1 vie)`)
+          );
+          return true;
+        }
+        return false; // Ignore les phrases normales du chat
+      }
+
+      // Mot complet trouvé !
+      session.roundActive = false;
+      this.clearTimers(session);
+      const bonus = 20;
+      const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
+      prev.name = playerName;
+      prev.points += bonus;
+      prev.correct += 1;
+      session.scores.set(playerJid, prev);
+
+      await scoreRepository.recordCorrectAnswer({
+        groupJid: session.groupJid,
+        groupName: session.groupName,
+        playerJid,
+        playerName,
+        gameType: 'pendu',
+        points: bonus,
+      });
+
+      await this.sendMessage(
+        session.groupJid,
+        `🎉 *BRAVO ${mentionTag(playerJid)} !* Tu as trouvé le mot *${session.displayWord}* ! (*+${bonus} pts*)`,
+        [playerJid]
+      );
+      await this.finishGame(session.groupJid);
+      return true;
+    }
+
+    // 2. Tentative d'une seule lettre
+    const letter = clean;
+    if (session.guessedLetters.has(letter) || session.wrongLetters.has(letter)) {
+      await this.sendMessage(session.groupJid, `ℹ️ La lettre *${letter}* a déjà été essayée.`);
+      return true;
+    }
+
+    this.resetInactivityTimer(session, 120);
+
+    if (session.targetWord.includes(letter)) {
+      session.guessedLetters.add(letter);
+
+      const solved = session.targetWord.split('').every((ch) => session.guessedLetters.has(ch));
+      const pts = solved ? 15 : 3;
+      const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
+      prev.name = playerName;
+      prev.points += pts;
+      prev.correct += 1;
+      session.scores.set(playerJid, prev);
+
+      await scoreRepository.recordCorrectAnswer({
+        groupJid: session.groupJid,
+        groupName: session.groupName,
+        playerJid,
+        playerName,
+        gameType: 'pendu',
+        points: pts,
+      });
+
+      if (solved) {
+        session.roundActive = false;
+        this.clearTimers(session);
+        await this.sendMessage(
+          session.groupJid,
+          `🎉 *MOT TROUVÉ par ${mentionTag(playerJid)} !*\n💡 Le mot était : *${session.displayWord}* (*+${pts} pts*)`,
+          [playerJid]
+        );
+        await this.finishGame(session.groupJid);
+        return true;
+      }
+
+      await this.sendMessage(
+        session.groupJid,
+        this.formatHangmanState(session, `✅ Bien joué ! La lettre *${letter}* est dans le mot (+${pts} pts)`)
+      );
+      return true;
+    }
+
+    // Mauvaise lettre
+    session.wrongLetters.add(letter);
+    session.lives -= 1;
+
+    if (session.lives <= 0) {
+      session.roundActive = false;
+      this.clearTimers(session);
+      await this.sendMessage(
+        session.groupJid,
+        `💀 *PENDU !* La lettre *${letter}* n'était pas dans le mot.\n💡 Le mot secret était : *${session.displayWord}*`
+      );
+      await this.finishGame(session.groupJid);
+      return true;
+    }
+
+    await this.sendMessage(
+      session.groupJid,
+      this.formatHangmanState(session, `❌ Non ! Pas de *${letter}* dans le mot.`)
+    );
+    return true;
+  }
+
+  async handleTicTacToeMove(session, playerJid, playerName, text) {
+    const trimmed = text.trim();
+    if (!/^[1-9]$/.test(trimmed)) return false;
+
+    const currentPlayer = session.players[session.turn];
+    if (currentPlayer.jid !== playerJid) return false;
+
+    const idx = Number(trimmed) - 1;
+    if (session.board[idx] !== null) {
+      await this.sendMessage(session.groupJid, `⚠️ La case *${trimmed}* est déjà prise ! Choisis un autre chiffre.`);
+      return true;
+    }
+
+    currentPlayer.name = playerName;
+    session.board[idx] = session.turn;
+    this.resetInactivityTimer(session, 90);
+
+    let outcome = checkTicTacToeWinner(session.board);
+    if (outcome) {
+      return this.concludeTicTacToe(session, outcome);
+    }
+
+    // Si c'est contre le Bot IA, le bot joue tout de suite !
+    if (session.vsBot) {
+      const botMove = pickBotTicTacToeMove(session.board);
+      session.board[botMove] = 'O';
+      outcome = checkTicTacToeWinner(session.board);
+      if (outcome) {
+        return this.concludeTicTacToe(session, outcome);
+      }
+
+      await this.sendMessage(
+        session.groupJid,
+        `🤖 *${config.botName}* joue en case *${botMove + 1}* !\n\n` +
+          `${renderTicTacToeBoard(session.board)}\n\n` +
+          `👉 À toi ❌ ${mentionTag(session.players.X.jid)} (1-9) :`,
+        [session.players.X.jid]
+      );
+      return true;
+    }
+
+    // Sinon on passe au joueur suivant (1v1)
+    session.turn = session.turn === 'X' ? 'O' : 'X';
+    const nextPlayer = session.players[session.turn];
+    const nextSymbol = session.turn === 'X' ? '❌' : '⭕';
+
+    await this.sendMessage(
+      session.groupJid,
+      `${renderTicTacToeBoard(session.board)}\n\n` +
+        `👉 C'est au tour de ${nextSymbol} ${mentionTag(nextPlayer.jid)} — tape un chiffre de *1 à 9* !`,
+      [nextPlayer.jid]
+    );
+    return true;
+  }
+
+  async concludeTicTacToe(session, outcome) {
+    session.roundActive = false;
+    this.clearTimers(session);
+
+    const boardStr = renderTicTacToeBoard(session.board);
+
+    if (outcome === 'DRAW') {
+      await this.sendMessage(
+        session.groupJid,
+        `${boardStr}\n\n🤝 *MATCH NUL !* Belle partie !`
+      );
+      this.sessions.delete(session.groupJid);
+      return true;
+    }
+
+    const winner = session.players[outcome];
+    if (winner.jid === 'BOT') {
+      await this.sendMessage(
+        session.groupJid,
+        `${boardStr}\n\n🤖 *${config.botName} gagne la partie !* Retente ta chance avec *${config.prefix}morpion* !`
+      );
+      this.sessions.delete(session.groupJid);
+      return true;
+    }
+
+    const pts = 25;
+    session.scores.set(winner.jid, { name: winner.name, points: pts, correct: 1 });
+    await scoreRepository.recordCorrectAnswer({
+      groupJid: session.groupJid,
+      groupName: session.groupName,
+      playerJid: winner.jid,
+      playerName: winner.name,
+      gameType: 'morpion',
+      points: pts,
+    });
+
+    await this.sendMessage(
+      session.groupJid,
+      `${boardStr}\n\n🏆 *VICTOIRE de ${mentionTag(winner.jid)} !* (*+${pts} pts*)`,
+      [winner.jid]
+    );
+
+    await this.finishGame(session.groupJid);
+    return true;
+  }
+
+  // =========================================================================
+  // INDICES, SKIP, TIMEOUT, FIN DE PARTIE
+  // =========================================================================
   async requestHint(groupJid) {
     const session = this.sessions.get(groupJid);
     if (!session || !session.roundActive) {
       await this.sendMessage(groupJid, 'ℹ️ Aucune manche active en ce moment.');
+      return;
+    }
+
+    if (session.type === 'pendu') {
+      const remaining = session.targetWord
+        .split('')
+        .filter((ch) => !session.guessedLetters.has(ch));
+      if (remaining.length === 0) return;
+      const revealed = remaining[0];
+      session.guessedLetters.add(revealed);
+      await this.sendMessage(
+        session.groupJid,
+        this.formatHangmanState(session, `💡 *Indice !* La lettre *${revealed}* a été révélée.`)
+      );
+      return;
+    }
+
+    if (session.type === 'morpion' || session.type === 'calcul') {
+      await this.sendMessage(groupJid, 'ℹ️ Pas d’indice disponible pour ce jeu !');
       return;
     }
 
@@ -365,10 +995,22 @@ export class GameManager {
       }
       session.hintsUsedThisRound = 1;
       await this.sendMessage(groupJid, `💡 *Indice :* ${buildDynamicQuizHint(item)}`);
+    } else if (session.type === 'anagramme') {
+      if (session.hintsUsedThisRound >= 1) {
+        await this.sendMessage(groupJid, '💡 L’indice de cet anagramme a déjà été donné.');
+        return;
+      }
+      session.hintsUsedThisRound = 1;
+      const first = item.word[0];
+      const last = item.word[item.word.length - 1];
+      await this.sendMessage(
+        groupJid,
+        `💡 *Indice :* Le mot commence par *${first}* et se termine par *${last}* (${item.word.length} lettres).`
+      );
     } else {
       const hints = item.hints || [];
       if (session.hintsUsedThisRound >= hints.length) {
-        await this.sendMessage(groupJid, '💡 Tous les indices ont déjà été révélés pour cette devinette.');
+        await this.sendMessage(groupJid, '💡 Tous les indices ont déjà été révélés.');
         return;
       }
       const hintText = hints[session.hintsUsedThisRound];
@@ -387,17 +1029,34 @@ export class GameManager {
       return;
     }
 
+    if (session.type === 'pendu') {
+      await this.sendMessage(groupJid, `⏭️ Pendu annulé ! Le mot était : *${session.displayWord}*`);
+      await this.finishGame(groupJid, true);
+      return;
+    }
+
+    if (session.type === 'morpion') {
+      await this.stopGame(groupJid);
+      return;
+    }
+
     session.roundActive = false;
     this.clearTimers(session);
 
     const item = session.items[session.currentIndex];
-    const answerText =
-      session.type === 'quiz' && item.options
-        ? `${OPTION_LETTERS[item.correctIndex]}. ${item.options[item.correctIndex]}`
-        : item.answers[0];
+    const answerText = this.getItemDisplayAnswer(session.type, item);
 
     await this.sendMessage(groupJid, `⏭️ Manche passée ! La réponse était : *${answerText}*`);
     this.scheduleNextRound(session);
+  }
+
+  getItemDisplayAnswer(type, item) {
+    if (type === 'quiz' && item.options) {
+      return `${OPTION_LETTERS[item.correctIndex]}. ${item.options[item.correctIndex]}`;
+    }
+    if (type === 'anagramme') return item.word;
+    if (type === 'calcul') return item.answer;
+    return item.answers[0];
   }
 
   async handleTimeout(groupJid) {
@@ -408,10 +1067,7 @@ export class GameManager {
     this.clearTimers(session);
 
     const item = session.items[session.currentIndex];
-    const answerText =
-      session.type === 'quiz' && item.options
-        ? `${OPTION_LETTERS[item.correctIndex]}. ${item.options[item.correctIndex]}`
-        : item.answers[0];
+    const answerText = this.getItemDisplayAnswer(session.type, item);
 
     await this.sendMessage(
       groupJid,
@@ -456,7 +1112,7 @@ export class GameManager {
     if (ranked.length === 0) {
       await this.sendMessage(
         groupJid,
-        `${title}\n\nAucun point marqué cette fois-ci. Retentez avec *${config.prefix}quiz* ou *${config.prefix}devinette* !`
+        `${title}\n\nAucun point marqué cette fois-ci. Tape *${config.prefix}aide* pour choisir un autre jeu !`
       );
       return;
     }
@@ -469,10 +1125,13 @@ export class GameManager {
       gameType: session.type,
       winnerJid,
       winnerName: winnerStats.name,
-      totalRounds: session.currentIndex || 1,
+      totalRounds: Math.max(1, session.currentIndex || 1),
       topScore: winnerStats.points,
       startedAt: session.startedAt,
     });
+
+    // Pour le Morpion, on a déjà annoncé la victoire juste avant
+    if (session.type === 'morpion' && !stoppedManually) return;
 
     const mentions = [];
     const lines = ranked.map(([jid, stats], idx) => {

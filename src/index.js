@@ -173,12 +173,17 @@ async function startBot() {
         const senderName = msg.pushName || normalizedSenderJid.split('@')[0];
         const groupName = await resolveGroupName(sock, chatJid);
 
+        const mentionedJids = (
+          msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || []
+        ).map((j) => j.replace(/:\d+@/, '@'));
+
         await handleIncomingMessage({
           chatJid,
           groupName,
           senderJid: normalizedSenderJid,
           senderName,
           text,
+          mentionedJids,
           gameManager,
           sendMessage,
         });

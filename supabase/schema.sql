@@ -74,7 +74,15 @@ from public.group_scores gs
 join public.players p on p.jid = gs.player_jid
 group by p.jid, p.display_name;
 
--- 5. Session d'authentification WhatsApp (Baileys) — permet d'héberger le bot sans disque persistant
+-- 5. Sessions multi-appareils WhatsApp (Baileys)
+create table if not exists public.whatsapp_sessions (
+  id text primary key,
+  label text not null default 'Appareil WhatsApp',
+  pairing_phone text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create table if not exists public.whatsapp_auth (
   key text primary key,
   value jsonb not null,

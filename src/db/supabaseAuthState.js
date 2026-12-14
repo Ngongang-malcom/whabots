@@ -2,21 +2,70 @@ import { BufferJSON, initAuthCreds, proto } from '@whiskeysockets/baileys';
 import { createClient } from '@supabase/supabase-js';
 import { config } from '../config.js';
 
-/**
- * Stocke la session Baileys (creds + keys) directement dans Supabase (`public.whatsapp_auth`).
- * Cela permet d'héberger le bot sur n'importe quel hébergeur gratuit (Koyeb, Render, Fly.io...)
- * SANS avoir besoin d'un disque/volume persistant : la session WhatsApp survit aux redéploiements.
- */
-export async function useSupabaseAuthState() {
-  const supabase = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
+function getSupabaseClient() {
+  if (!config.supabaseUrl || !config.supabaseServiceRoleKey) return null;
+  return createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
+}
+
+/**
+ * Liste les appareils WhatsApp enregistrés dans Supabase.
+ */
+export async function listSavedSessions() {
+  const supabase = getSupabaseClient();
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from('whatsapp_sessions')
+    .select('id, label, pairing_phone, created_at')
+    .order('created_at', { ascending: true });
+
+  if (error) {
+    console.error('Erreur Supabase (listSavedSessions):', error.message);
+    return [];
+  }
+  return data || [];
+}
+
+export async function saveSessionRecord({ id, label, pairingPhone = null }) {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+
+  const { error } = await supabase
+    .from('whatsapp_sessions')
+    .upsert(
+      { id, label: label || id, pairing_phone: pairingPhone || null },
+      { onConflict: 'id' }
+    );
+  if (error) {
+    console.error('Erreur Supabase (saveSessionRecord):', error.message);
+  }
+}
+
+export async function deleteSessionRecord(id) {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+
+  await Promise.all([
+    supabase.from('whatsapp_auth').delete().like('key', `${id}::%`),
+    supabase.from('whatsapp_sessions').delete().eq('id', id),
+  ]);
+}
+
+/**
+ * Stocke la session Baileys (creds + keys) dans Supabase (`public.whatsapp_auth`)
+ * avec un préfixe `${sessionId}::` pour supporter plusieurs appareils simultanés.
+ */
+export async function useSupabaseAuthState(sessionId = 'default') {
+  const supabase = getSupabaseClient();
+  const prefix = `${sessionId}::`;
 
   const readData = async (key) => {
     const { data, error } = await supabase
       .from('whatsapp_auth')
       .select('value')
-      .eq('key', key)
+      .eq('key', `${prefix}${key}`)
       .maybeSingle();
 
     if (error || !data) return null;
@@ -27,17 +76,17 @@ export async function useSupabaseAuthState() {
     const serialized = JSON.parse(JSON.stringify(value, BufferJSON.replacer));
     const { error } = await supabase
       .from('whatsapp_auth')
-      .upsert({ key, value: serialized }, { onConflict: 'key' });
+      .upsert({ key: `${prefix}${key}`, value: serialized }, { onConflict: 'key' });
 
     if (error) {
-      console.error(`Erreur Supabase (writeData ${key}):`, error.message);
+      console.error(`Erreur Supabase (writeData ${prefix}${key}):`, error.message);
     }
   };
 
   const removeData = async (key) => {
-    const { error } = await supabase.from('whatsapp_auth').delete().eq('key', key);
+    const { error } = await supabase.from('whatsapp_auth').delete().eq('key', `${prefix}${key}`);
     if (error) {
-      console.error(`Erreur Supabase (removeData ${key}):`, error.message);
+      console.error(`Erreur Supabase (removeData ${prefix}${key}):`, error.message);
     }
   };
 
@@ -77,7 +126,7 @@ export async function useSupabaseAuthState() {
       await writeData('creds', creds);
     },
     clearState: async () => {
-      await supabase.from('whatsapp_auth').delete().neq('key', '');
+      await supabase.from('whatsapp_auth').delete().like('key', `${prefix}%`);
     },
   };
 }

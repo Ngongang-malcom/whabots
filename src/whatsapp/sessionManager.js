@@ -1,0 +1,311 @@
+import path from 'node:path';
+import fs from 'node:fs/promises';
+import makeWASocket, {
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  useMultiFileAuthState,
+} from '@whiskeysockets/baileys';
+import { Boom } from '@hapi/boom';
+import pino from 'pino';
+import qrcode from 'qrcode-terminal';
+import { config } from '../config.js';
+import { GameManager } from '../games/gameManager.js';
+import { handleIncomingMessage } from '../commands/router.js';
+import {
+  deleteSessionRecord,
+  listSavedSessions,
+  saveSessionRecord,
+  useSupabaseAuthState,
+} from '../db/supabaseAuthState.js';
+
+const MAX_SESSIONS = 5;
+
+function extractMessageText(message) {
+  if (!message) return '';
+  if (message.conversation) return message.conversation;
+  if (message.extendedTextMessage?.text) return message.extendedTextMessage.text;
+  if (message.imageMessage?.caption) return message.imageMessage.caption;
+  if (message.videoMessage?.caption) return message.videoMessage.caption;
+  if (message.ephemeralMessage?.message) {
+    return extractMessageText(message.ephemeralMessage.message);
+  }
+  if (message.viewOnceMessage?.message) {
+    return extractMessageText(message.viewOnceMessage.message);
+  }
+  return '';
+}
+
+export class SessionManager {
+  constructor() {
+    /**
+     * Map<sessionId, { id, label, pairingPhone, connected, qr, pairingCode, phoneNumber, sock, clearState, stopped }>
+     */
+    this.sessions = new Map();
+    this.useRemoteAuth = Boolean(config.supabaseUrl && config.supabaseServiceRoleKey);
+  }
+
+  getSessionsStatus() {
+    return [...this.sessions.values()].map((s) => ({
+      id: s.id,
+      label: s.label,
+      connected: s.connected,
+      qr: s.qr,
+      pairingCode: s.pairingCode,
+      phoneNumber: s.phoneNumber,
+    }));
+  }
+
+  async initAllSessions() {
+    if (this.useRemoteAuth) {
+      const saved = await listSavedSessions();
+      if (saved.length > 0) {
+        console.log(`📱 Restauration de ${saved.length} appareil(s) WhatsApp depuis Supabase…`);
+        for (const row of saved) {
+          await this.startSession({
+            id: row.id,
+            label: row.label,
+            pairingPhone: row.pairing_phone || '',
+          });
+        }
+        return;
+      }
+    }
+
+    // Crée un premier appareil par défaut s'il n'y en a aucun
+    await this.createSession({
+      id: 'default',
+      label: 'Appareil 1',
+      pairingPhone: config.pairingPhoneNumber || '',
+    });
+  }
+
+  async createSession({ id = null, label = '', pairingPhone = '' } = {}) {
+    if (this.sessions.size >= MAX_SESSIONS) {
+      throw new Error(`Limite de ${MAX_SESSIONS} appareils simultanés atteinte.`);
+    }
+
+    const sessionId = id || `dev-${Date.now().toString(36)}`;
+    const cleanPhone = String(pairingPhone || '').replace(/\D/g, '');
+    const cleanLabel = (label || '').trim() || `Appareil ${this.sessions.size + 1}`;
+
+    if (this.useRemoteAuth) {
+      await saveSessionRecord({ id: sessionId, label: cleanLabel, pairingPhone: cleanPhone });
+    }
+
+    await this.startSession({ id: sessionId, label: cleanLabel, pairingPhone: cleanPhone });
+    return sessionId;
+  }
+
+  async startSession({ id, label, pairingPhone = '' }) {
+    const runtime = this.sessions.get(id) || {
+      id,
+      label: label || id,
+      pairingPhone,
+      connected: false,
+      qr: null,
+      pairingCode: null,
+      phoneNumber: null,
+      sock: null,
+      clearState: null,
+      stopped: false,
+      sentBotMessageIds: new Set(),
+      groupNameCache: new Map(),
+    };
+    runtime.stopped = false;
+    runtime.label = label || runtime.label;
+    runtime.pairingPhone = pairingPhone || '';
+    this.sessions.set(id, runtime);
+
+    const auth = this.useRemoteAuth
+      ? await useSupabaseAuthState(id)
+      : await useMultiFileAuthState(path.join(config.authDir, id));
+
+    runtime.clearState =
+      typeof auth.clearState === 'function'
+        ? auth.clearState
+        : async () => {
+            await fs.rm(path.join(config.authDir, id), { recursive: true, force: true });
+          };
+
+    const { state, saveCreds } = auth;
+    const { version } = await fetchLatestBaileysVersion();
+
+    const sock = makeWASocket({
+      version,
+      auth: state,
+      logger: pino({ level: 'silent' }),
+      printQRInTerminal: false,
+      browser: [`${config.botName} (${runtime.label})`, 'Chrome', '1.0.0'],
+    });
+    runtime.sock = sock;
+
+    if (runtime.pairingPhone && !sock.authState.creds.registered) {
+      setTimeout(async () => {
+        if (runtime.stopped || runtime.connected) return;
+        try {
+          const code = await sock.requestPairingCode(runtime.pairingPhone);
+          runtime.pairingCode = code;
+          console.log(`\n🔐 [${runtime.label}] Code d'appairage WhatsApp : ${code}\n`);
+        } catch (err) {
+          console.error(`[${runtime.label}] Erreur code d'appairage :`, err.message);
+        }
+      }, 3000);
+    }
+
+    const sendMessage = async (jid, text, mentions = []) => {
+      const sent = await sock.sendMessage(jid, {
+        text,
+        ...(mentions.length > 0 ? { mentions } : {}),
+      });
+      if (sent?.key?.id) {
+        runtime.sentBotMessageIds.add(sent.key.id);
+        if (runtime.sentBotMessageIds.size > 500) {
+          const first = runtime.sentBotMessageIds.values().next().value;
+          runtime.sentBotMessageIds.delete(first);
+        }
+      }
+    };
+
+    const resolveGroupName = async (chatJid) => {
+      if (!chatJid.endsWith('@g.us')) return 'Discussion privée';
+      if (runtime.groupNameCache.has(chatJid)) return runtime.groupNameCache.get(chatJid);
+      try {
+        const metadata = await sock.groupMetadata(chatJid);
+        const subject = metadata?.subject || 'Groupe WhatsApp';
+        runtime.groupNameCache.set(chatJid, subject);
+        return subject;
+      } catch {
+        return 'Groupe WhatsApp';
+      }
+    };
+
+    const gameManager = new GameManager(sendMessage);
+
+    sock.ev.on('creds.update', saveCreds);
+
+    sock.ev.on('connection.update', (update) => {
+      if (runtime.stopped) return;
+      const { connection, lastDisconnect, qr } = update;
+
+      if (qr && !runtime.pairingPhone) {
+        runtime.qr = qr;
+        runtime.connected = false;
+        console.log(`\n📱 [${runtime.label}] Scanne ce QR code avec WhatsApp :\n`);
+        qrcode.generate(qr, { small: true });
+      }
+
+      if (connection === 'close') {
+        runtime.connected = false;
+        const statusCode = new Boom(lastDisconnect?.error)?.output?.statusCode;
+        const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+        console.log(
+          `🔌 [${runtime.label}] Connexion fermée (code ${statusCode ?? 'inconnu'}). Reconnexion : ${shouldReconnect ? 'oui' : 'non'}`
+        );
+        if (shouldReconnect) {
+          setTimeout(() => {
+            if (!runtime.stopped) this.startSession({ id: runtime.id, label: runtime.label, pairingPhone: runtime.pairingPhone });
+          }, 3000);
+        } else {
+          runtime.qr = null;
+          runtime.phoneNumber = null;
+          console.log(`⚠️ [${runtime.label}] Session expirée. Réinitialisation pour nouveau QR…`);
+          runtime.clearState?.()
+            .then(() => {
+              if (!runtime.stopped) {
+                setTimeout(() => this.startSession({ id: runtime.id, label: runtime.label, pairingPhone: runtime.pairingPhone }), 3000);
+              }
+            })
+            .catch((err) => console.error(`[${runtime.label}] Erreur clearState:`, err.message));
+        }
+      } else if (connection === 'open') {
+        runtime.connected = true;
+        runtime.qr = null;
+        runtime.pairingCode = null;
+        runtime.phoneNumber = sock.user?.id?.split(':')[0]?.split('@')[0] || null;
+        console.log(`🚀 [${runtime.label}] Connecté à WhatsApp (${runtime.phoneNumber || 'OK'}) !`);
+      }
+    });
+
+    sock.ev.on('messages.upsert', async ({ messages, type }) => {
+      if (type !== 'notify' || runtime.stopped) return;
+
+      for (const msg of messages) {
+        try {
+          if (!msg.message) continue;
+          if (msg.key.remoteJid === 'status@broadcast') continue;
+          if (msg.key.id && runtime.sentBotMessageIds.has(msg.key.id)) continue;
+
+          const chatJid = msg.key.remoteJid;
+          const isGroup = chatJid.endsWith('@g.us');
+          if (!isGroup && !config.allowPrivateChat) continue;
+
+          const text = extractMessageText(msg.message);
+          if (!text) continue;
+
+          const senderJid = isGroup
+            ? msg.key.participant || sock.user?.id
+            : msg.key.fromMe
+              ? sock.user?.id
+              : chatJid;
+
+          const normalizedSenderJid = (senderJid || '').replace(/:\d+@/, '@');
+          const senderName = msg.pushName || normalizedSenderJid.split('@')[0];
+          const groupName = await resolveGroupName(chatJid);
+          const mentionedJids = (
+            msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || []
+          ).map((j) => j.replace(/:\d+@/, '@'));
+
+          await handleIncomingMessage({
+            chatJid,
+            groupName,
+            senderJid: normalizedSenderJid,
+            senderName,
+            text,
+            mentionedJids,
+            gameManager,
+            sendMessage,
+          });
+        } catch (err) {
+          console.error(`[${runtime.label}] Erreur traitement message :`, err);
+        }
+      }
+    });
+  }
+
+  async resetSession(id) {
+    const runtime = this.sessions.get(id);
+    if (!runtime) return;
+
+    runtime.stopped = true;
+    runtime.connected = false;
+    runtime.qr = null;
+    runtime.pairingCode = null;
+    runtime.phoneNumber = null;
+
+    try {
+      runtime.sock?.ev?.removeAllListeners();
+      runtime.sock?.end(undefined);
+    } catch {}
+
+    await runtime.clearState?.();
+    setTimeout(() => {
+      this.startSession({ id: runtime.id, label: runtime.label, pairingPhone: runtime.pairingPhone });
+    }, 1500);
+  }
+
+  async deleteSession(id) {
+    const runtime = this.sessions.get(id);
+    if (runtime) {
+      runtime.stopped = true;
+      try {
+        runtime.sock?.ev?.removeAllListeners();
+        runtime.sock?.end(undefined);
+      } catch {}
+      await runtime.clearState?.();
+      this.sessions.delete(id);
+    }
+    if (this.useRemoteAuth) {
+      await deleteSessionRecord(id);
+    }
+  }
+}

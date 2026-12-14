@@ -72,3 +72,23 @@ test('Flux complet d’un quiz via GameManager et le routeur', async () => {
 
   assert.ok(sent.some((m) => m.text.includes('CLASSEMENT DU GROUPE')));
 });
+
+test('Les choix A/B/C/D du quiz sont mélangés aléatoirement tout en gardant la bonne réponse', async () => {
+  const sendMessage = async () => {};
+  const gameManager = new GameManager(sendMessage);
+  const seenIndices = new Set();
+
+  for (let i = 0; i < 6; i++) {
+    const groupJid = `shuffle-${i}@g.us`;
+    await gameManager.startQuiz(groupJid, 'Test', ['10']);
+    const session = gameManager.sessions.get(groupJid);
+    for (const q of session.items) {
+      seenIndices.add(q.correctIndex);
+      assert.ok(q.correctIndex >= 0 && q.correctIndex < q.options.length);
+    }
+    await gameManager.stopGame(groupJid);
+  }
+
+  // Sur 60 questions tirées, on doit voir au moins 3 lettres différentes (A/B/C/D)
+  assert.ok(seenIndices.size >= 3, `Expected varied answer letters, got: ${[...seenIndices]}`);
+});

@@ -11,6 +11,26 @@ function mentionTag(jid) {
   return `@${jid.split('@')[0]}`;
 }
 
+/**
+ * Mélange aléatoirement les 4 choix (A/B/C/D) d'une question QCM
+ * tout en mettant à jour `correctIndex` sur la bonne réponse.
+ */
+function prepareQuizQuestion(question) {
+  if (!question.options || question.options.length === 0) {
+    return { ...question };
+  }
+  const tagged = question.options.map((text, idx) => ({
+    text,
+    isCorrect: idx === question.correctIndex,
+  }));
+  const mixed = shuffle(tagged);
+  return {
+    ...question,
+    options: mixed.map((entry) => entry.text),
+    correctIndex: mixed.findIndex((entry) => entry.isCorrect),
+  };
+}
+
 export class GameManager {
   constructor(sendMessage) {
     /**
@@ -84,7 +104,9 @@ export class GameManager {
       return;
     }
 
-    const questions = shuffle(pool).slice(0, Math.min(roundCount, pool.length));
+    const questions = shuffle(pool)
+      .slice(0, Math.min(roundCount, pool.length))
+      .map(prepareQuizQuestion);
     const session = {
       type: 'quiz',
       groupJid,

@@ -21,7 +21,27 @@ const connectionState = {
   pairingCode: null,
 };
 
-startStatusServer(() => connectionState);
+let activeSock = null;
+let activeClearState = null;
+
+async function resetSession() {
+  connectionState.connected = false;
+  connectionState.qr = null;
+  connectionState.pairingCode = null;
+  try {
+    if (activeSock) {
+      activeSock.ev.removeAllListeners();
+      activeSock.end(undefined);
+      activeSock = null;
+    }
+  } catch {}
+  if (typeof activeClearState === 'function') {
+    await activeClearState();
+  }
+  setTimeout(() => startBot(), 1500);
+}
+
+startStatusServer(() => connectionState, resetSession);
 
 // Garde le service éveillé sur Render (plan Free) en pinguant /health toutes les 10 min
 const externalUrl = process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL || '';
@@ -81,6 +101,7 @@ async function startBot() {
     console.log('🔐 Session WhatsApp persistée dans Supabase (table whatsapp_auth)');
   }
 
+  activeClearState = typeof auth.clearState === 'function' ? auth.clearState : null;
   const { state, saveCreds } = auth;
   const { version } = await fetchLatestBaileysVersion();
 
@@ -91,6 +112,7 @@ async function startBot() {
     printQRInTerminal: false,
     browser: [config.botName, 'Chrome', '1.0.0'],
   });
+  activeSock = sock;
 
   // Connexion par code d'appairage si PAIRING_PHONE_NUMBER est défini et pas encore enregistré
   if (config.pairingPhoneNumber && !sock.authState.creds.registered) {

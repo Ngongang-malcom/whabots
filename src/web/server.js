@@ -8,9 +8,18 @@ import { scoreRepository } from '../db/repository.js';
  * - GET /health : healthcheck JSON
  * - GET /       : affiche l'état du bot et le QR Code scannable dans le navigateur
  */
-export function startStatusServer(getStatus) {
+export function startStatusServer(getStatus, onResetSession) {
   const server = http.createServer(async (req, res) => {
     const state = getStatus();
+
+    if (req.url === '/reset' && req.method === 'POST') {
+      if (typeof onResetSession === 'function') {
+        await onResetSession();
+      }
+      res.writeHead(303, { Location: '/' });
+      res.end();
+      return;
+    }
 
     if (req.url === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -33,6 +42,9 @@ export function startStatusServer(getStatus) {
           <div class="badge ok">✅ Connecté à WhatsApp</div>
           <p><strong>${config.botName}</strong> est en ligne 24h/24.</p>
           <p class="muted">Ajoute le numéro du bot dans un groupe WhatsApp et tape <code>${config.prefix}aide</code> ou <code>${config.prefix}quiz</code> !</p>
+          <form method="POST" action="/reset" onsubmit="return confirm('Déconnecter cet appareil pour en connecter un nouveau ?')">
+            <button type="submit" class="btn">🔄 Connecter un nouvel appareil</button>
+          </form>
         `;
       } else if (state.pairingCode) {
         bodyHtml = `
@@ -92,6 +104,11 @@ export function startStatusServer(getStatus) {
     }
     .muted { color: #8696a0; font-size: 0.9rem; }
     code { background: #202c33; padding: 2px 6px; border-radius: 6px; }
+    .btn {
+      margin-top: 16px; background: #202c33; color: #e9edef; border: 1px solid #374852;
+      padding: 10px 16px; border-radius: 10px; cursor: pointer; font-size: 0.9rem; font-weight: 600;
+    }
+    .btn:hover { background: #2a3942; }
     .footer { margin-top: 20px; padding-top: 14px; border-top: 1px solid #222e35; font-size: 0.8rem; color: #8696a0; }
   </style>
 </head>

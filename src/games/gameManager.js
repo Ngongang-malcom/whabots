@@ -3,8 +3,11 @@ import { QUIZ_CATEGORIES } from '../data/quiz.js';
 import { fetchQuizQuestions } from '../data/triviaApi.js';
 import { RIDDLES } from '../data/riddles.js';
 import { WORD_BANK } from '../data/words.js';
+import { formatRulesMessage } from '../data/rules.js';
 import { scoreRepository } from '../db/repository.js';
 import { isAnswerMatch, normalizeText, shuffle } from '../utils/normalize.js';
+
+const READY_KEYWORDS = new Set(['pret', 'prete', 'prets', 'pretes', 'go', 'ready', 'ok', 'oui', 'commencer', 'demarrer', 'start']);
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -253,6 +256,7 @@ export class GameManager {
 
     const session = {
       type: 'quiz',
+      status: 'waiting_ready',
       groupJid,
       groupName,
       categoryLabel: categoryFilter ? QUIZ_CATEGORIES[categoryFilter] : 'Toutes catégories',
@@ -269,18 +273,12 @@ export class GameManager {
       nextRoundTimer: null,
     };
 
-    this.sessions.set(groupJid, session);
-
-    await this.sendMessage(
-      groupJid,
-      `🎯 *NOUVEAU QUIZ LANCÉ !*\n` +
+    await this.enterReadyLobby(
+      session,
+      `🎯 *NOUVEAU QUIZ PRÉPARÉ !*\n` +
         `📂 Thème : *${session.categoryLabel}* | 🎚️ Niveau : *${session.difficultyLabel}*\n` +
-        `🔢 Manches : *${questions.length}* | ⏱️ Temps : *${config.quizRoundSeconds}s*\n\n` +
-        `_Réponds directement dans le chat (A, B, C, D ou la réponse complète)._\n` +
-        `_Commandes utiles : *${config.prefix}indice* (50/50), *${config.prefix}skip*, *${config.prefix}stop*_`
+        `🔢 Manches : *${questions.length}* | ⏱️ Temps : *${config.quizRoundSeconds}s*`
     );
-
-    await this.sendCurrentRound(session);
   }
 
   // =========================================================================
@@ -305,6 +303,7 @@ export class GameManager {
 
     const session = {
       type: 'devinette',
+      status: 'waiting_ready',
       groupJid,
       groupName,
       items: riddles,
@@ -319,17 +318,11 @@ export class GameManager {
       nextRoundTimer: null,
     };
 
-    this.sessions.set(groupJid, session);
-
-    await this.sendMessage(
-      groupJid,
-      `🧩 *SESSION DEVINETTES LANCÉE !*\n` +
-        `🔢 Manches : *${riddles.length}* | ⏱️ Temps : *${config.riddleRoundSeconds}s*\n\n` +
-        `_Écris ta réponse directement dans le groupe !_\n` +
-        `_Commandes utiles : *${config.prefix}indice*, *${config.prefix}skip*, *${config.prefix}stop*_`
+    await this.enterReadyLobby(
+      session,
+      `🧩 *SESSION DEVINETTES PRÉPARÉE !*\n` +
+        `🔢 Manches : *${riddles.length}* | ⏱️ Temps : *${config.riddleRoundSeconds}s*`
     );
-
-    await this.sendCurrentRound(session);
   }
 
   // =========================================================================
@@ -360,6 +353,7 @@ export class GameManager {
 
     const session = {
       type: 'anagramme',
+      status: 'waiting_ready',
       groupJid,
       groupName,
       items,
@@ -374,17 +368,11 @@ export class GameManager {
       nextRoundTimer: null,
     };
 
-    this.sessions.set(groupJid, session);
-
-    await this.sendMessage(
-      groupJid,
-      `🔤 *ANAGRAMMES EXPRESS !*\n` +
-        `🔢 Manches : *${items.length}* | ⏱️ Temps : *30s*\n\n` +
-        `_Remets les lettres dans l'ordre et envoie le mot !_\n` +
-        `_Commandes utiles : *${config.prefix}indice*, *${config.prefix}skip*, *${config.prefix}stop*_`
+    await this.enterReadyLobby(
+      session,
+      `🔤 *ANAGRAMMES EXPRESS PRÉPARÉS !*\n` +
+        `🔢 Manches : *${items.length}* | ⏱️ Temps : *30s*`
     );
-
-    await this.sendCurrentRound(session);
   }
 
   // =========================================================================
@@ -416,6 +404,7 @@ export class GameManager {
 
     const session = {
       type: 'calcul',
+      status: 'waiting_ready',
       groupJid,
       groupName,
       difficultyLabel: difficulty,
@@ -431,16 +420,11 @@ export class GameManager {
       nextRoundTimer: null,
     };
 
-    this.sessions.set(groupJid, session);
-
-    await this.sendMessage(
-      groupJid,
-      `🧮 *CALCUL MENTAL EXPRESS !*\n` +
-        `🎚️ Niveau : *${difficulty}* | 🔢 Manches : *${roundCount}* | ⏱️ Temps : *20s*\n\n` +
-        `_Le plus rapide à taper le bon résultat gagne la manche !_`
+    await this.enterReadyLobby(
+      session,
+      `🧮 *CALCUL MENTAL EXPRESS PRÉPARÉ !*\n` +
+        `🎚️ Niveau : *${difficulty}* | 🔢 Manches : *${roundCount}* | ⏱️ Temps : *20s*`
     );
-
-    await this.sendCurrentRound(session);
   }
 
   // =========================================================================
@@ -459,6 +443,7 @@ export class GameManager {
 
     const session = {
       type: 'pendu',
+      status: 'waiting_ready',
       groupJid,
       groupName,
       displayWord: chosen.word,
@@ -470,17 +455,17 @@ export class GameManager {
       lives: 6,
       scores: new Map(),
       currentIndex: 1,
-      roundActive: true,
+      roundActive: false,
       startedAt: new Date(),
       roundTimer: null,
       hintTimer: null,
       nextRoundTimer: null,
     };
 
-    this.sessions.set(groupJid, session);
-    this.resetInactivityTimer(session, 120);
-
-    await this.sendMessage(groupJid, this.formatHangmanState(session, '🪢 *NOUVEAU PENDU LANCÉ !*'));
+    await this.enterReadyLobby(
+      session,
+      `🪢 *NOUVEAU PENDU PRÉPARÉ !*\n📂 Thème : *${session.theme}* | 🔤 *${session.targetWord.length} lettres* | ❤️ *6 vies*`
+    );
   }
 
   formatHangmanState(session, header) {
@@ -512,6 +497,7 @@ export class GameManager {
 
     const session = {
       type: 'morpion',
+      status: 'waiting_ready',
       groupJid,
       groupName,
       board: Array(9).fill(null),
@@ -523,28 +509,90 @@ export class GameManager {
       turn: 'X',
       scores: new Map(),
       currentIndex: 1,
-      roundActive: true,
+      roundActive: false,
       startedAt: new Date(),
       roundTimer: null,
       hintTimer: null,
       nextRoundTimer: null,
     };
 
-    this.sessions.set(groupJid, session);
-    this.resetInactivityTimer(session, 90);
-
     const mentions = vsBot ? [challengerJid] : [challengerJid, playerO];
     const versusLine = vsBot
       ? `❌ ${mentionTag(challengerJid)}  🆚  ⭕ *${config.botName}*`
       : `❌ ${mentionTag(challengerJid)}  🆚  ⭕ ${mentionTag(playerO)}`;
 
-    await this.sendMessage(
-      groupJid,
-      `❌⭕ *MORPION LANCÉ !*\n${versusLine}\n\n` +
-        `${renderTicTacToeBoard(session.board)}\n\n` +
-        `👉 C'est au tour de ❌ ${mentionTag(challengerJid)} — tape un chiffre de *1 à 9* !`,
+    await this.enterReadyLobby(
+      session,
+      `❌⭕ *MORPION PRÉPARÉ !*\n${versusLine}`,
       mentions
     );
+  }
+
+  /**
+   * Place le jeu en salle d'attente : affiche les règles et attend que le joueur dise "prêt" (ou "go").
+   */
+  async enterReadyLobby(session, header, mentions = []) {
+    this.sessions.set(session.groupJid, session);
+    this.clearTimers(session);
+
+    const rulesBlock = formatRulesMessage(session.type) || '';
+
+    await this.sendMessage(
+      session.groupJid,
+      `${header}\n\n${rulesBlock}\n\n` +
+        `━━━━━━━━━━━━━━━━━━\n` +
+        `✅ *Lis les règles ci-dessus, puis tape \`prêt\` (ou \`go\`) pour démarrer !*\n` +
+        `_Tape *${config.prefix}stop* pour annuler._`,
+      mentions
+    );
+
+    // Annulation automatique après 2 minutes si personne ne confirme
+    session.roundTimer = setTimeout(async () => {
+      const current = this.sessions.get(session.groupJid);
+      if (!current || current.status !== 'waiting_ready') return;
+      this.sessions.delete(session.groupJid);
+      await this.sendMessage(
+        session.groupJid,
+        `⏰ Partie annulée : personne n'a confirmé être prêt. Relance quand tu veux !`
+      );
+    }, 120 * 1000);
+  }
+
+  /**
+   * Démarre effectivement la partie une fois qu'un joueur confirme être prêt.
+   */
+  async confirmReady(groupJid) {
+    const session = this.sessions.get(groupJid);
+    if (!session || session.status !== 'waiting_ready') return false;
+
+    this.clearTimers(session);
+    session.status = 'active';
+    session.startedAt = new Date();
+
+    if (session.type === 'pendu') {
+      session.roundActive = true;
+      this.resetInactivityTimer(session, 120);
+      await this.sendMessage(groupJid, this.formatHangmanState(session, '🚀 *C’EST PARTI — LE PENDU !*'));
+      return true;
+    }
+
+    if (session.type === 'morpion') {
+      session.roundActive = true;
+      this.resetInactivityTimer(session, 90);
+      const mentions = session.vsBot ? [session.players.X.jid] : [session.players.X.jid, session.players.O.jid];
+      await this.sendMessage(
+        groupJid,
+        `🚀 *C’EST PARTI — MORPION !*\n\n` +
+          `${renderTicTacToeBoard(session.board)}\n\n` +
+          `👉 C'est au tour de ❌ ${mentionTag(session.players.X.jid)} — tape un chiffre de *1 à 9* !`,
+        mentions
+      );
+      return true;
+    }
+
+    await this.sendMessage(groupJid, '🚀 *C’est parti ! Bonne chance à tous !*');
+    await this.sendCurrentRound(session);
+    return true;
   }
 
   resetInactivityTimer(session, seconds) {
@@ -642,7 +690,17 @@ export class GameManager {
   // =========================================================================
   async handleAnswerAttempt({ groupJid, playerJid, playerName, text }) {
     const session = this.sessions.get(groupJid);
-    if (!session || !session.roundActive) return false;
+    if (!session) return false;
+
+    if (session.status === 'waiting_ready') {
+      const norm = normalizeText(text);
+      if (READY_KEYWORDS.has(norm)) {
+        return this.confirmReady(groupJid);
+      }
+      return false;
+    }
+
+    if (!session.roundActive) return false;
 
     if (session.type === 'pendu') {
       return this.handleHangmanMove(session, playerJid, playerName, text);

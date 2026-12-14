@@ -38,6 +38,21 @@ test('Flux complet d’un quiz via GameManager et le routeur', async () => {
   });
 
   assert.equal(gameManager.hasActiveGame(groupJid), true);
+  assert.equal(gameManager.sessions.get(groupJid).status, 'waiting_ready');
+  assert.ok(sent.some((m) => m.text.includes('Règles') && m.text.includes('prêt')));
+
+  // Le joueur confirme qu'il est prêt
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Groupe Test',
+    senderJid: playerJid,
+    senderName: 'Alice',
+    text: 'prêt',
+    gameManager,
+    sendMessage,
+  });
+
+  assert.equal(gameManager.sessions.get(groupJid).status, 'active');
   const currentQ = gameManager.sessions.get(groupJid).items[0];
   const correctLetter = ['A', 'B', 'C', 'D'][currentQ.correctIndex];
 
@@ -96,6 +111,16 @@ test('Pendu : deviner le mot complet gagne la partie', async () => {
     groupName: 'Test',
     senderJid: playerJid,
     senderName: 'Bob',
+    text: 'go',
+    gameManager,
+    sendMessage,
+  });
+
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: playerJid,
+    senderName: 'Bob',
     text: target,
     gameManager,
     sendMessage,
@@ -128,6 +153,15 @@ test('Anagramme & Calcul mental : réponses exactes créditent le joueur', async
     groupName: 'Test',
     senderJid: playerJid,
     senderName: 'Chloe',
+    text: 'prêt',
+    gameManager,
+    sendMessage,
+  });
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: playerJid,
+    senderName: 'Chloe',
     text: word,
     gameManager,
     sendMessage,
@@ -146,6 +180,15 @@ test('Anagramme & Calcul mental : réponses exactes créditent le joueur', async
     sendMessage,
   });
   const ans = gameManager.sessions.get(groupJid).items[0].answer;
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: playerJid,
+    senderName: 'Chloe',
+    text: 'go',
+    gameManager,
+    sendMessage,
+  });
   await handleIncomingMessage({
     chatJid: groupJid,
     groupName: 'Test',
@@ -188,6 +231,16 @@ test('Morpion 1v1 et Vérité ou Action fonctionnent', async () => {
     senderName: 'P1',
     text: '!morpion @P2',
     mentionedJids: [p2],
+    gameManager,
+    sendMessage,
+  });
+
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: p1,
+    senderName: 'P1',
+    text: 'prêt',
     gameManager,
     sendMessage,
   });

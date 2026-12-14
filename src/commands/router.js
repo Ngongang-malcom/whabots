@@ -1,6 +1,8 @@
 import { config } from '../config.js';
 import { scoreRepository } from '../db/repository.js';
 import { DARES, TRUTHS } from '../data/truthOrDare.js';
+import { GAME_RULES, formatRulesMessage } from '../data/rules.js';
+import { normalizeText } from '../utils/normalize.js';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
 
@@ -33,6 +35,8 @@ function buildHelpMessage() {
     `*🔥 VÉRITÉ OU ACTION*\n` +
     `• \`${p}verite [@ami]\` | \`${p}action [@ami]\` | \`${p}voa [@ami]\`\n\n` +
     `*⚙️ CONTRÔLES & SCORES*\n` +
+    `• \`${p}regles <jeu>\` — Lire les règles d'un jeu\n` +
+    `• \`prêt\` / \`go\` — Démarrer après avoir lu les règles\n` +
     `• \`${p}indice\` • \`${p}skip\` • \`${p}stop\`\n` +
     `• \`${p}top\` • \`${p}top global\` • \`${p}profil\``
   );
@@ -70,6 +74,54 @@ export async function handleIncomingMessage({
       case 'jeux':
         await sendMessage(chatJid, buildHelpMessage());
         return;
+
+      case 'regles':
+      case 'règles':
+      case 'rules': {
+        const key = normalizeText(args[0] || '');
+        const aliasMap = {
+          quiz: 'quiz',
+          quizz: 'quiz',
+          devinette: 'devinette',
+          devinettes: 'devinette',
+          pendu: 'pendu',
+          hangman: 'pendu',
+          anagramme: 'anagramme',
+          anagrammes: 'anagramme',
+          calcul: 'calcul',
+          math: 'calcul',
+          maths: 'calcul',
+          morpion: 'morpion',
+          ttt: 'morpion',
+          voa: 'voa',
+          verite: 'voa',
+          action: 'voa',
+        };
+        const resolved = aliasMap[key];
+        if (!resolved) {
+          const list = Object.keys(GAME_RULES)
+            .map((k) => `\`${p}regles ${k}\``)
+            .join(' • ');
+          await sendMessage(
+            chatJid,
+            `📖 *Règles disponibles :*\n${list}\n\n_Note : les règles s'affichent aussi automatiquement quand tu lances un jeu !_`
+          );
+          return;
+        }
+        await sendMessage(chatJid, formatRulesMessage(resolved));
+        return;
+      }
+
+      case 'go':
+      case 'pret':
+      case 'prêt':
+      case 'ready': {
+        const started = await gameManager.confirmReady(chatJid);
+        if (!started) {
+          await sendMessage(chatJid, `ℹ️ Aucune partie en attente de confirmation. Lance un jeu avec *${p}aide* !`);
+        }
+        return;
+      }
 
       case 'quiz':
       case 'quizz':

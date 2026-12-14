@@ -1,34 +1,34 @@
 import { config } from '../config.js';
-import { QUIZ_CATEGORIES, QUIZ_QUESTIONS } from '../data/quiz.js';
+import { QUIZ_CATEGORIES } from '../data/quiz.js';
+import { fetchQuizQuestions } from '../data/triviaApi.js';
 import { RIDDLES } from '../data/riddles.js';
 import { scoreRepository } from '../db/repository.js';
 import { isAnswerMatch, normalizeText, shuffle } from '../utils/normalize.js';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 const MEDALS = ['🥇', '🥈', '🥉'];
+const MAX_RECENT_IDS = 300;
 
 function mentionTag(jid) {
   return `@${jid.split('@')[0]}`;
 }
 
 /**
- * Mélange aléatoirement les 4 choix (A/B/C/D) d'une question QCM
- * tout en mettant à jour `correctIndex` sur la bonne réponse.
+ * Construit un indice 50/50 intelligent pour les questions API sans indice rédigé.
  */
-function prepareQuizQuestion(question) {
-  if (!question.options || question.options.length === 0) {
-    return { ...question };
+function buildDynamicQuizHint(item) {
+  if (item.hint) return item.hint;
+  if (item.options && item.options.length >= 4) {
+    const wrongIndices = [0, 1, 2, 3].filter((i) => i !== item.correctIndex);
+    const keptWrong = shuffle(wrongIndices)[0];
+    const remaining = [item.correctIndex, keptWrong].sort((a, b) => a - b);
+    return (
+      `Joker 50/50 ! Il ne reste que deux choix possibles :\n` +
+      remaining.map((idx) => `• *${OPTION_LETTERS[idx]}.* ${item.options[idx]}`).join('\n')
+    );
   }
-  const tagged = question.options.map((text, idx) => ({
-    text,
-    isCorrect: idx === question.correctIndex,
-  }));
-  const mixed = shuffle(tagged);
-  return {
-    ...question,
-    options: mixed.map((entry) => entry.text),
-    correctIndex: mixed.findIndex((entry) => entry.isCorrect),
-  };
+  const ans = item.answers?.[0] || '';
+  return `La réponse commence par "${ans.charAt(0).toUpperCase()}" (${ans.length} caractères).`;
 }
 
 export class GameManager {
@@ -41,6 +41,27 @@ export class GameManager {
      * Map<groupJid, Session>
      */
     this.sessions = new Map();
+    /**
+     * Mémoire anti-répétition par groupe : Map<groupJid, Set<string>>
+     */
+    this.recentIdsByGroup = new Map();
+  }
+
+  getRecentIds(groupJid) {
+    if (!this.recentIdsByGroup.has(groupJid)) {
+      this.recentIdsByGroup.set(groupJid, new Set());
+    }
+    return this.recentIdsByGroup.get(groupJid);
+  }
+
+  rememberQuestionId(groupJid, id) {
+    if (!id) return;
+    const recent = this.getRecentIds(groupJid);
+    recent.add(id);
+    if (recent.size > MAX_RECENT_IDS) {
+      const oldest = recent.values().next().value;
+      recent.delete(oldest);
+    }
   }
 
   hasActiveGame(groupJid) {
@@ -76,42 +97,57 @@ export class GameManager {
 
     let roundCount = 5;
     let categoryFilter = null;
+    let difficultyFilter = null;
 
     for (const arg of args) {
       const clean = normalizeText(arg);
       if (/^\d+$/.test(clean)) {
-        roundCount = Math.min(15, Math.max(1, Number(clean)));
+        roundCount = Math.min(20, Math.max(1, Number(clean)));
       } else if (QUIZ_CATEGORIES[clean]) {
         categoryFilter = clean;
+      } else if (clean === 'pop') {
+        categoryFilter = 'cinema';
+      } else if (clean === 'tech') {
+        categoryFilter = 'gaming';
+      } else if (['facile', 'normal', 'moyen', 'difficile'].includes(clean)) {
+        difficultyFilter = clean === 'moyen' ? 'normal' : clean;
       } else if (clean === 'categories' || clean === 'themes') {
         const list = Object.entries(QUIZ_CATEGORIES)
           .map(([key, label]) => `• \`${key}\` — ${label}`)
           .join('\n');
         await this.sendMessage(
           groupJid,
-          `📚 *Catégories de Quiz disponibles :*\n\n${list}\n\nExemple : *${config.prefix}quiz science 5*`
+          `📚 *Catégories de Quiz disponibles (milliers de questions !) :*\n\n${list}\n\n` +
+            `🎚️ Difficultés : \`facile\`, \`normal\`, \`difficile\`\n` +
+            `Exemples : *${config.prefix}quiz musique 10* ou *${config.prefix}quiz difficile 5*`
         );
         return;
       }
     }
 
-    const pool = categoryFilter
-      ? QUIZ_QUESTIONS.filter((q) => q.category === categoryFilter)
-      : QUIZ_QUESTIONS;
+    const recentIds = this.getRecentIds(groupJid);
+    const questions = await fetchQuizQuestions({
+      count: roundCount,
+      category: categoryFilter,
+      difficulty: difficultyFilter,
+      excludeIds: recentIds,
+    });
 
-    if (pool.length === 0) {
-      await this.sendMessage(groupJid, '❌ Aucune question trouvée pour cette catégorie.');
+    if (questions.length === 0) {
+      await this.sendMessage(groupJid, '❌ Aucune question trouvée pour cette sélection.');
       return;
     }
 
-    const questions = shuffle(pool)
-      .slice(0, Math.min(roundCount, pool.length))
-      .map(prepareQuizQuestion);
+    for (const q of questions) {
+      this.rememberQuestionId(groupJid, q.id);
+    }
+
     const session = {
       type: 'quiz',
       groupJid,
       groupName,
       categoryLabel: categoryFilter ? QUIZ_CATEGORIES[categoryFilter] : 'Toutes catégories',
+      difficultyLabel: difficultyFilter || 'Variée',
       items: questions,
       currentIndex: 0,
       scores: new Map(), // playerJid -> { name, points, correct }
@@ -129,11 +165,10 @@ export class GameManager {
     await this.sendMessage(
       groupJid,
       `🎯 *NOUVEAU QUIZ LANCÉ !*\n` +
-        `📂 Thème : *${session.categoryLabel}*\n` +
-        `🔢 Manches : *${questions.length}*\n` +
-        `⏱️ Temps par question : *${config.quizRoundSeconds}s*\n\n` +
+        `📂 Thème : *${session.categoryLabel}* | 🎚️ Niveau : *${session.difficultyLabel}*\n` +
+        `🔢 Manches : *${questions.length}* | ⏱️ Temps : *${config.quizRoundSeconds}s*\n\n` +
         `_Réponds directement dans le chat (A, B, C, D ou la réponse complète)._\n` +
-        `_Commandes utiles : *${config.prefix}indice*, *${config.prefix}skip*, *${config.prefix}stop*_`
+        `_Commandes utiles : *${config.prefix}indice* (50/50), *${config.prefix}skip*, *${config.prefix}stop*_`
     );
 
     await this.sendCurrentRound(session);
@@ -156,7 +191,14 @@ export class GameManager {
       roundCount = Math.min(10, Math.max(1, Number(args[0])));
     }
 
-    const riddles = shuffle(RIDDLES).slice(0, Math.min(roundCount, RIDDLES.length));
+    const recentIds = this.getRecentIds(groupJid);
+    const unseen = shuffle(RIDDLES.filter((r) => !recentIds.has(r.id)));
+    const fallback = shuffle(RIDDLES.filter((r) => recentIds.has(r.id)));
+    const riddles = [...unseen, ...fallback].slice(0, Math.min(roundCount, RIDDLES.length));
+
+    for (const r of riddles) {
+      this.rememberQuestionId(groupJid, r.id);
+    }
     const session = {
       type: 'devinette',
       groupJid,
@@ -322,7 +364,7 @@ export class GameManager {
         return;
       }
       session.hintsUsedThisRound = 1;
-      await this.sendMessage(groupJid, `💡 *Indice :* ${item.hint}`);
+      await this.sendMessage(groupJid, `💡 *Indice :* ${buildDynamicQuizHint(item)}`);
     } else {
       const hints = item.hints || [];
       if (session.hintsUsedThisRound >= hints.length) {

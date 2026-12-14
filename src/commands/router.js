@@ -11,11 +11,12 @@ function buildHelpMessage() {
   const p = config.prefix;
   return (
     `🎮 *${config.botName} — Menu des Jeux*\n\n` +
-    `*🎯 QUIZ & CULTURE GÉNÉRALE*\n` +
-    `• \`${p}quiz\` — Lancer un quiz de 5 questions\n` +
-    `• \`${p}quiz 10\` — Choisir le nombre de questions (1 à 15)\n` +
-    `• \`${p}quiz science 5\` — Quiz sur un thème précis\n` +
-    `• \`${p}quiz categories\` — Voir tous les thèmes\n\n` +
+    `*🎯 QUIZ & CULTURE GÉNÉRALE (milliers de questions)*\n` +
+    `• \`${p}quiz\` — Lancer un quiz varié de 5 questions\n` +
+    `• \`${p}quiz 10\` — Choisir le nombre de questions (1 à 20)\n` +
+    `• \`${p}quiz musique 5\` — Quiz sur un thème précis\n` +
+    `• \`${p}quiz difficile 5\` — Choisir la difficulté (facile/normal/difficile)\n` +
+    `• \`${p}quiz categories\` — Voir les 11 thèmes disponibles\n\n` +
     `*🧩 DEVINETTES*\n` +
     `• \`${p}devinette\` — Lancer 3 devinettes\n` +
     `• \`${p}devinette 5\` — Choisir le nombre (1 à 10)\n\n` +

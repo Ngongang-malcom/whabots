@@ -1,5 +1,5 @@
 /**
- * Banque de devinettes en français avec indices progressifs.
+ * Banque élargie de 36 devinettes variées en français avec indices progressifs.
  */
 export const RIDDLES = [
   {
@@ -90,7 +90,7 @@ export const RIDDLES = [
     id: 'rid-15',
     riddle: 'Je suis grand quand je suis jeune, et tout petit quand je suis vieux. Qui suis-je ?',
     answers: ['Bougie', 'Une bougie', 'Chandelle', 'Crayon'],
-    hints: ['On m’allume souvent pour un anniversaire ou une panne de courant.', 'Ma cire fond peu à peu.'],
+    hints: ['On m’allume souvent pour un anniversaire.', 'Ma cire fond peu à peu.'],
   },
   {
     id: 'rid-16',
@@ -109,5 +109,113 @@ export const RIDDLES = [
     riddle: 'J’ai des clés mais je n’ouvre aucune porte. J’ai de l’espace mais pas de pièce. Qui suis-je ?',
     answers: ['Clavier', 'Un clavier'],
     hints: ['En anglais, les touches s’appellent "keys".', 'Tu l’utilises devant un ordinateur.'],
+  },
+  {
+    id: 'rid-19',
+    riddle: 'Je suis plein de trous, mais je peux quand même retenir l’eau. Qui suis-je ?',
+    answers: ['Eponge', 'Une eponge'],
+    hints: ['On m’utilise pour faire la vaisselle.', 'Mot de 6 lettres qui commence par É.'],
+  },
+  {
+    id: 'rid-20',
+    riddle: 'Qu’est-ce qui a un œil mais ne peut pas voir ?',
+    answers: ['Aiguille', 'Une aiguille', 'Cyclone', 'Ouragan'],
+    hints: ['On y fait passer un fil.', 'Indispensable pour coudre.'],
+  },
+  {
+    id: 'rid-21',
+    riddle: 'Je traverse les vitres sans jamais les casser. Qui suis-je ?',
+    answers: ['Lumiere', 'La lumiere', 'Soleil', 'Rayon'],
+    hints: ['Je viens du soleil ou d’une lampe.', 'Sans moi, il fait noir.'],
+  },
+  {
+    id: 'rid-22',
+    riddle: 'Plus tu avances, plus tu en laisses derrière toi. Que sont-elles ?',
+    answers: ['Traces de pas', 'Empreintes', 'Pas', 'Des pas'],
+    hints: ['On les voit bien sur le sable ou la neige.', 'Elles ont la forme de tes chaussures.'],
+  },
+  {
+    id: 'rid-23',
+    riddle: 'Qu’est-ce qui fait le tour du monde tout en restant dans un coin ?',
+    answers: ['Timbre', 'Un timbre'],
+    hints: ['On me colle sur une enveloppe.', 'Mot de 6 lettres qui commence par T.'],
+  },
+  {
+    id: 'rid-24',
+    riddle: 'Je te suis toute la journée, mais je disparais dans le noir. Qui suis-je ?',
+    answers: ['Ombre', 'Ton ombre', 'Mon ombre', 'Une ombre'],
+    hints: ['Je suis noire et collée à tes pieds.', 'J’ai besoin de lumière pour exister.'],
+  },
+  {
+    id: 'rid-25',
+    riddle: 'Qu’est-ce qui a des branches, mais ni feuilles, ni tronc, ni fruits ?',
+    answers: ['Banque', 'Une banque', 'Lunettes', 'Des lunettes'],
+    hints: ['On y dépose de l’argent… ou on les pose sur le nez !', 'Mot de 6 lettres qui commence par B (ou 8 par L).'],
+  },
+  {
+    id: 'rid-26',
+    riddle: 'On me brise avant de pouvoir m’utiliser. Qui suis-je ?',
+    answers: ['Oeuf', 'Un oeuf', 'Œuf'],
+    hints: ['Je viens de la poule.', 'Indispensable pour une omelette.'],
+  },
+  {
+    id: 'rid-27',
+    riddle: 'Je n’ai pas de bouche, mais je réponds quand on me frappe. Qui suis-je ?',
+    answers: ['Tambour', 'Un tambour', 'Cloche', 'Porte', 'Gong'],
+    hints: ['Je suis un instrument de percussion.', 'On tape dessus avec des baguettes.'],
+  },
+  {
+    id: 'rid-28',
+    riddle: 'Quel mois de l’année compte 28 jours ?',
+    answers: ['Tous', 'Tous les mois', 'Les 12 mois', 'Chaque mois'],
+    hints: ['Ne tombe pas dans le piège de février !', 'Février n’est pas le seul à avoir AU MOINS 28 jours…'],
+  },
+  {
+    id: 'rid-29',
+    riddle: 'Qu’est-ce qui court mais ne marche jamais, a un lit mais ne dort jamais ?',
+    answers: ['Riviere', 'Fleuve', 'Une riviere', 'Un fleuve', 'Eau'],
+    hints: ['Elle coule vers la mer.', 'Elle a aussi une embouchure.'],
+  },
+  {
+    id: 'rid-30',
+    riddle: 'Je suis noir quand tu m’achètes, rouge quand tu m’utilises, et gris quand tu me jettes. Qui suis-je ?',
+    answers: ['Charbon', 'Le charbon', 'Charbon de bois'],
+    hints: ['On m’utilise pour le barbecue.', 'Mot de 7 lettres qui commence par C.'],
+  },
+  {
+    id: 'rid-31',
+    riddle: 'Qu’est-ce qui a quatre pieds le matin, deux à midi et trois le soir ?',
+    answers: ['Homme', 'L homme', 'Humain', 'Etre humain'],
+    hints: ['C’est la célèbre énigme du Sphinx.', 'Pense aux étapes de la vie : bébé, adulte, vieillard avec une canne.'],
+  },
+  {
+    id: 'rid-32',
+    riddle: 'Je peux être craqué, fait, raconté et joué. Qui suis-je ?',
+    answers: ['Blague', 'Une blague', 'Tour'],
+    hints: ['Je fais rire les gens.', 'Mot de 6 lettres qui commence par B.'],
+  },
+  {
+    id: 'rid-33',
+    riddle: 'J’ai beaucoup de pages mais je ne suis pas un journal, et j’ai une couverture mais je ne tiens pas chaud. Qui suis-je ?',
+    answers: ['Livre', 'Un livre', 'Cahier'],
+    hints: ['On me trouve dans une bibliothèque.', 'Mot de 5 lettres qui commence par L.'],
+  },
+  {
+    id: 'rid-34',
+    riddle: 'Qu’est-ce qui pèse le plus lourd : 1 kilo de plomb ou 1 kilo de plumes ?',
+    answers: ['Pareil', 'Meme poids', 'Le meme poids', 'Aucun', 'Egalite'],
+    hints: ['Relis bien les quantités !', 'Les deux pèsent exactement 1 kilo.'],
+  },
+  {
+    id: 'rid-35',
+    riddle: 'Je ne vis que si je mange, mais si je bois, je meurs. Qui suis-je ?',
+    answers: ['Feu', 'Le feu', 'Flamme'],
+    hints: ['Je brûle du bois.', 'L’eau m’éteint.'],
+  },
+  {
+    id: 'rid-36',
+    riddle: 'Qu’est-ce qui est à la fin de l’arc-en-ciel ?',
+    answers: ['L', 'La lettre L', 'Lettre L'],
+    hints: ['C’est une astuce orthographique !', 'Regarde la toute dernière lettre du mot "arc-en-cieL".'],
   },
 ];

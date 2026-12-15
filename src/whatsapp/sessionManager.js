@@ -32,6 +32,12 @@ function extractMessageText(message) {
   if (message.viewOnceMessage?.message) {
     return extractMessageText(message.viewOnceMessage.message);
   }
+  if (message.viewOnceMessageV2?.message) {
+    return extractMessageText(message.viewOnceMessageV2.message);
+  }
+  if (message.documentWithCaptionMessage?.message) {
+    return extractMessageText(message.documentWithCaptionMessage.message);
+  }
   return '';
 }
 
@@ -42,6 +48,16 @@ export class SessionManager {
      */
     this.sessions = new Map();
     this.useRemoteAuth = Boolean(config.supabaseUrl && config.supabaseServiceRoleKey);
+    this.recentEvents = [];
+  }
+
+  logEvent(entry) {
+    const line = `[${new Date().toISOString().slice(11, 19)}] ${entry}`;
+    console.log(line);
+    this.recentEvents.push(line);
+    if (this.recentEvents.length > 25) {
+      this.recentEvents.shift();
+    }
   }
 
   getSessionsStatus() {
@@ -153,16 +169,22 @@ export class SessionManager {
     }
 
     const sendMessage = async (jid, text, mentions = []) => {
-      const sent = await sock.sendMessage(jid, {
-        text,
-        ...(mentions.length > 0 ? { mentions } : {}),
-      });
-      if (sent?.key?.id) {
-        runtime.sentBotMessageIds.add(sent.key.id);
-        if (runtime.sentBotMessageIds.size > 500) {
-          const first = runtime.sentBotMessageIds.values().next().value;
-          runtime.sentBotMessageIds.delete(first);
+      try {
+        const sent = await sock.sendMessage(jid, {
+          text,
+          ...(mentions.length > 0 ? { mentions } : {}),
+        });
+        if (sent?.key?.id) {
+          runtime.sentBotMessageIds.add(sent.key.id);
+          if (runtime.sentBotMessageIds.size > 500) {
+            const first = runtime.sentBotMessageIds.values().next().value;
+            runtime.sentBotMessageIds.delete(first);
+          }
         }
+        this.logEvent(`[${runtime.label}] TX OK -> ${jid}`);
+      } catch (err) {
+        this.logEvent(`[${runtime.label}] TX ERR -> ${jid}: ${err?.message || err}`);
+        throw err;
       }
     };
 
@@ -227,11 +249,15 @@ export class SessionManager {
     });
 
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
-      if (type !== 'notify' || runtime.stopped) return;
+      if (runtime.stopped) return;
+      if (type !== 'notify') return;
 
       for (const msg of messages) {
         try {
-          if (!msg.message) continue;
+          if (!msg.message) {
+            this.logEvent(`[${runtime.label}] msg sans contenu (stub=${msg.messageStubType ?? 'none'})`);
+            continue;
+          }
           if (msg.key.remoteJid === 'status@broadcast') continue;
           if (msg.key.id && runtime.sentBotMessageIds.has(msg.key.id)) continue;
 
@@ -240,7 +266,13 @@ export class SessionManager {
           if (!isGroup && !config.allowPrivateChat) continue;
 
           const text = extractMessageText(msg.message);
-          if (!text) continue;
+          const msgKeys = Object.keys(msg.message).join(',');
+          if (!text) {
+            this.logEvent(`[${runtime.label}] non-texte (${msgKeys}) dans ${chatJid}`);
+            continue;
+          }
+
+          this.logEvent(`[${runtime.label}] RX (${isGroup ? 'grp' : 'dm'}, fromMe=${Boolean(msg.key.fromMe)}): "${text.slice(0, 40)}"`);
 
           const senderJid = isGroup
             ? msg.key.participant || sock.user?.id
@@ -266,6 +298,7 @@ export class SessionManager {
             sendMessage,
           });
         } catch (err) {
+          this.logEvent(`[${runtime.label}] ERR: ${err?.message || err}`);
           console.error(`[${runtime.label}] Erreur traitement message :`, err);
         }
       }

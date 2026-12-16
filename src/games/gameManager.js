@@ -234,8 +234,9 @@ function buildDynamicQuizHint(item) {
 }
 
 export class GameManager {
-  constructor(sendMessage) {
+  constructor(sendMessage, reactMessage = async () => {}) {
     this.sendMessage = sendMessage;
+    this.reactMessage = reactMessage;
     this.sessions = new Map();
     this.recentIdsByGroup = new Map();
   }
@@ -1416,7 +1417,7 @@ export class GameManager {
   // =========================================================================
   // GESTION DES RÉPONSES & COUPS DANS LE CHAT
   // =========================================================================
-  async handleAnswerAttempt({ groupJid, playerJid, playerName, text, mentionedJids = [] }) {
+  async handleAnswerAttempt({ groupJid, playerJid, playerName, text, mentionedJids = [], messageKey = null }) {
     const session = this.sessions.get(groupJid);
     if (!session) return false;
 
@@ -1520,7 +1521,7 @@ export class GameManager {
     }
 
     if (session.type === 'pendu') {
-      return this.handleHangmanMove(session, playerJid, playerName, text);
+      return this.handleHangmanMove(session, playerJid, playerName, text, messageKey);
     }
 
     if (session.type === 'morpion') {
@@ -1569,8 +1570,38 @@ export class GameManager {
       isCorrect = text.trim() === item.answer;
     }
 
-    if (!isCorrect) return false;
+    if (!isCorrect) {
+      // Réagit avec ❌ si le message ressemble clairement à une tentative de réponse erronée
+      const norm = normalizeText(text);
+      let isWrongAttempt = false;
 
+      if (session.type === 'quiz') {
+        const wrongOptions = (item.options || []).filter((_, idx) => idx !== item.correctIndex);
+        if (['a', 'b', 'c', 'd'].includes(norm) || isAnswerMatch(text, wrongOptions)) {
+          isWrongAttempt = true;
+        }
+      } else if (session.type === 'calcul') {
+        if (/^-?\d+$/.test(text.trim())) {
+          isWrongAttempt = true;
+        }
+      } else if (session.type === 'anagramme') {
+        if (/^[a-z]{3,20}$/.test(norm)) {
+          isWrongAttempt = true;
+        }
+      } else if (session.type === 'devinette') {
+        const words = norm.split(' ').filter(Boolean);
+        if (words.length >= 1 && words.length <= 4 && norm.length <= 30) {
+          isWrongAttempt = true;
+        }
+      }
+
+      if (isWrongAttempt) {
+        await this.reactMessage(groupJid, messageKey, '❌');
+      }
+      return false;
+    }
+
+    await this.reactMessage(groupJid, messageKey, '✅');
     session.roundActive = false;
     this.clearTimers(session);
 
@@ -1609,7 +1640,7 @@ export class GameManager {
     return true;
   }
 
-  async handleHangmanMove(session, playerJid, playerName, text) {
+  async handleHangmanMove(session, playerJid, playerName, text, messageKey = null) {
     const clean = normalizeText(text).toUpperCase().replace(/\s+/g, '');
     if (!clean || !/^[A-Z]+$/.test(clean)) return false;
 
@@ -1617,6 +1648,7 @@ export class GameManager {
     if (clean.length > 1) {
       if (clean !== session.targetWord) {
         if (clean.length === session.targetWord.length) {
+          await this.reactMessage(session.groupJid, messageKey, '❌');
           session.lives -= 1;
           this.resetInactivityTimer(session, 120);
           if (session.lives <= 0) {
@@ -1639,6 +1671,7 @@ export class GameManager {
       }
 
       // Mot complet trouvé !
+      await this.reactMessage(session.groupJid, messageKey, '✅');
       session.roundActive = false;
       this.clearTimers(session);
       const bonus = 20;
@@ -1676,6 +1709,7 @@ export class GameManager {
     this.resetInactivityTimer(session, 120);
 
     if (session.targetWord.includes(letter)) {
+      await this.reactMessage(session.groupJid, messageKey, '✅');
       session.guessedLetters.add(letter);
 
       const solved = session.targetWord.split('').every((ch) => session.guessedLetters.has(ch));
@@ -1715,6 +1749,7 @@ export class GameManager {
     }
 
     // Mauvaise lettre
+    await this.reactMessage(session.groupJid, messageKey, '❌');
     session.wrongLetters.add(letter);
     session.lives -= 1;
 

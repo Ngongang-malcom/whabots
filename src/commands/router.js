@@ -75,6 +75,7 @@ export async function handleIncomingMessage({
   senderName,
   text,
   mentionedJids = [],
+  messageKey = null,
   gameManager,
   sendMessage,
 }) {
@@ -354,6 +355,7 @@ export async function handleIncomingMessage({
       playerName: senderName,
       text: trimmed,
       mentionedJids,
+      messageKey,
     });
   }
 }

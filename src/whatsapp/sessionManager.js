@@ -195,6 +195,17 @@ export class SessionManager {
       }
     };
 
+    const reactMessage = async (jid, messageKey, emoji) => {
+      if (!messageKey) return;
+      try {
+        await sock.sendMessage(jid, {
+          react: { text: emoji, key: messageKey },
+        });
+      } catch (err) {
+        console.warn(`[${runtime.label}] Erreur réaction ${emoji}:`, err?.message || err);
+      }
+    };
+
     const resolveGroupName = async (chatJid) => {
       if (!chatJid.endsWith('@g.us')) return 'Discussion privée';
       if (runtime.groupNameCache.has(chatJid)) return runtime.groupNameCache.get(chatJid);
@@ -208,7 +219,7 @@ export class SessionManager {
       }
     };
 
-    const gameManager = new GameManager(sendMessage);
+    const gameManager = new GameManager(sendMessage, reactMessage);
 
     sock.ev.on('creds.update', saveCreds);
 
@@ -310,6 +321,7 @@ export class SessionManager {
             senderName,
             text,
             mentionedJids,
+            messageKey: msg.key,
             gameManager,
             sendMessage,
           });

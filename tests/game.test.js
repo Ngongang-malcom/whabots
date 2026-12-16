@@ -487,3 +487,42 @@ test('Puissance 4 1v1 fonctionne après confirmation prêt (alignement de 4)', a
   assert.ok(sent.some((m) => m.text.includes('PUISSANCE 4 ! VICTOIRE')));
   assert.equal(gameManager.hasActiveGame(groupJid), false);
 });
+
+test('Réactions ❌ sur mauvaise réponse et ✅ sur bonne réponse (Quiz & Calcul)', async () => {
+  const reactions = [];
+  const sendMessage = async () => {};
+  const reactMessage = async (jid, key, emoji) => reactions.push({ jid, key, emoji });
+  const gameManager = new GameManager(sendMessage, reactMessage);
+  const groupJid = 'react-test@g.us';
+  const playerJid = '33600000099@s.whatsapp.net';
+
+  // Quiz : mauvaise lettre -> ❌, bonne lettre -> ✅
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: playerJid, senderName: 'P1', text: '!quiz 1', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: playerJid, senderName: 'P1', text: 'prêt', gameManager, sendMessage });
+
+  const q = gameManager.sessions.get(groupJid).items[0];
+  const letters = ['A', 'B', 'C', 'D'];
+  const wrongLetter = letters[(q.correctIndex + 1) % 4];
+  const rightLetter = letters[q.correctIndex];
+
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: playerJid, senderName: 'P1', text: wrongLetter, messageKey: { id: 'msg-wrong' }, gameManager, sendMessage });
+  assert.deepEqual(reactions.at(-1), { jid: groupJid, key: { id: 'msg-wrong' }, emoji: '❌' });
+
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: playerJid, senderName: 'P1', text: rightLetter, messageKey: { id: 'msg-right' }, gameManager, sendMessage });
+  assert.deepEqual(reactions.at(-1), { jid: groupJid, key: { id: 'msg-right' }, emoji: '✅' });
+
+  await gameManager.stopGame(groupJid);
+
+  // Calcul mental : mauvais nombre -> ❌, bon nombre -> ✅
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: playerJid, senderName: 'P1', text: '!calcul 1 facile', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: playerJid, senderName: 'P1', text: 'go', gameManager, sendMessage });
+
+  const ans = Number(gameManager.sessions.get(groupJid).items[0].answer);
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: playerJid, senderName: 'P1', text: String(ans + 1), messageKey: { id: 'calc-wrong' }, gameManager, sendMessage });
+  assert.deepEqual(reactions.at(-1), { jid: groupJid, key: { id: 'calc-wrong' }, emoji: '❌' });
+
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: playerJid, senderName: 'P1', text: String(ans), messageKey: { id: 'calc-right' }, gameManager, sendMessage });
+  assert.deepEqual(reactions.at(-1), { jid: groupJid, key: { id: 'calc-right' }, emoji: '✅' });
+
+  await gameManager.stopGame(groupJid);
+});

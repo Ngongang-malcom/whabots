@@ -41,11 +41,11 @@ function buildHelpMessage() {
     `   • \`${p}quiz cameroun 10\` — Spécial Cameroun (1 à 20 questions)\n` +
     `   • \`${p}quiz musique 5\` — Choisir un thème (\`${p}quiz categories\`)\n` +
     `   • \`${p}quiz difficile 5\` — Niveau : \`facile\`, \`normal\`, \`difficile\`\n\n` +
-    `7️⃣ 🧩 *Devinettes* _(énigmes avec indices progressifs)_\n` +
+    `7️⃣ 🧩 *Devinettes* _(160 énigmes Cameroun, Afrique & classiques)_\n` +
     `   • \`${p}devinette\` ou \`${p}devinette 5\` (ou \`${p}7\`) — 1 à 10 manches\n\n` +
-    `8️⃣ 🪢 *Le Pendu* _(mot mystère en équipe, 6 vies)_\n` +
+    `8️⃣ 🪢 *Le Pendu* _(175 mots Cameroun & Afrique, 6 vies)_\n` +
     `   • \`${p}pendu\` (ou \`${p}8\`) — Propose une lettre ou le mot entier\n\n` +
-    `9️⃣ 🔤 *Anagrammes Express* _(mots mélangés chrono 30s)_\n` +
+    `9️⃣ 🔤 *Anagrammes Express* _(170 mots Cameroun & Afrique, chrono 30s)_\n` +
     `   • \`${p}anagramme\` ou \`${p}anagramme 8\` (ou \`${p}9\`) — 1 à 15 manches\n\n` +
     `🔟 🧮 *Calcul Mental Express* _(course de maths 20s)_\n` +
     `   • \`${p}calcul\` ou \`${p}calcul 10\` (ou \`${p}10\`) — 1 à 15 manches\n` +

@@ -2,7 +2,8 @@ import { config } from '../config.js';
 import { QUIZ_CATEGORIES } from '../data/quiz.js';
 import { fetchQuizQuestions } from '../data/triviaApi.js';
 import { RIDDLES } from '../data/riddles.js';
-import { WORD_BANK } from '../data/words.js';
+import { PENDU_WORDS } from '../data/penduWords.js';
+import { ANAGRAM_WORDS } from '../data/anagramWords.js';
 import {
   KMK_CELEBRITIES,
   MOST_LIKELY_TO,
@@ -20,7 +21,7 @@ const LOBBY_GAME_TYPES = new Set(['voa', 'jenaijamais', 'quiest', 'kmk']);
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 const MEDALS = ['🥇', '🥈', '🥉'];
-const MAX_RECENT_IDS = 300;
+const MAX_RECENT_IDS = 600;
 const NUMBER_EMOJIS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣'];
 const TTT_WIN_LINES = [
   [0, 1, 2],
@@ -424,9 +425,9 @@ export class GameManager {
     }
 
     const recentIds = this.getRecentIds(groupJid);
-    const unseen = shuffle(WORD_BANK.filter((w) => !recentIds.has(`ana-${w.word}`)));
-    const fallback = shuffle(WORD_BANK.filter((w) => recentIds.has(`ana-${w.word}`)));
-    const words = [...unseen, ...fallback].slice(0, Math.min(roundCount, WORD_BANK.length));
+    const unseen = shuffle(ANAGRAM_WORDS.filter((w) => !recentIds.has(`ana-${w.word}`)));
+    const fallback = shuffle(ANAGRAM_WORDS.filter((w) => recentIds.has(`ana-${w.word}`)));
+    const words = [...unseen, ...fallback].slice(0, Math.min(roundCount, ANAGRAM_WORDS.length));
 
     const items = words.map((entry) => {
       this.rememberQuestionId(groupJid, `ana-${entry.word}`);
@@ -521,8 +522,8 @@ export class GameManager {
     if (!(await this.ensureNoActiveGame(groupJid))) return;
 
     const recentIds = this.getRecentIds(groupJid);
-    const unseen = shuffle(WORD_BANK.filter((w) => !recentIds.has(`pen-${w.word}`)));
-    const fallback = shuffle(WORD_BANK.filter((w) => recentIds.has(`pen-${w.word}`)));
+    const unseen = shuffle(PENDU_WORDS.filter((w) => !recentIds.has(`pen-${w.word}`)));
+    const fallback = shuffle(PENDU_WORDS.filter((w) => recentIds.has(`pen-${w.word}`)));
     const chosen = (unseen[0] || fallback[0]);
     this.rememberQuestionId(groupJid, `pen-${chosen.word}`);
 

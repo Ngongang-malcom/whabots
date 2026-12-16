@@ -8,6 +8,8 @@ import { yuriBrain } from '../ai/yuriBrain.js';
 const MEDALS = ['🥇', '🥈', '🥉'];
 const disabledGroups = new Set();
 const dynamicOwnerJids = new Set();
+const blacklistedPlayers = new Map(); // cleanJid -> { jid, altJid, reason, addedAt }
+const blacklistNoticeCooldown = new Map(); // cleanJid -> timestamp
 const botStartedAt = Date.now();
 const OWNER_CLAIM_CODE = (process.env.OWNER_CLAIM_CODE || 'YURI237').trim().toUpperCase();
 
@@ -15,6 +17,48 @@ const OWNER_CLAIM_CODE = (process.env.OWNER_CLAIM_CODE || 'YURI237').trim().toUp
 scoreRepository.loadOwnerJids?.().then((jids) => {
   for (const j of jids || []) dynamicOwnerJids.add(j);
 }).catch(() => {});
+
+// Charge la liste noire persistée dans Supabase au démarrage
+scoreRepository.loadBlacklist?.().then((entries) => {
+  for (const entry of entries || []) {
+    if (entry?.jid) blacklistedPlayers.set(entry.jid, entry);
+  }
+}).catch(() => {});
+
+export function isBlacklistedSender(senderJid = '', senderAltJid = '') {
+  if (isOwnerSender(senderJid, senderAltJid)) return false;
+  const cleanSender = String(senderJid || '').replace(/:\d+@/, '@');
+  const cleanAlt = String(senderAltJid || '').replace(/:\d+@/, '@');
+
+  if (blacklistedPlayers.has(cleanSender) || (cleanAlt && blacklistedPlayers.has(cleanAlt))) {
+    return true;
+  }
+
+  const senderDigits = [cleanSender, cleanAlt]
+    .map((j) => j.split('@')[0].replace(/\D/g, ''))
+    .filter((d) => d.length >= 9);
+
+  for (const entry of blacklistedPlayers.values()) {
+    const entryDigits = [entry.jid, entry.altJid]
+      .filter(Boolean)
+      .map((j) => String(j).split('@')[0].replace(/\D/g, ''))
+      .filter((d) => d.length >= 9);
+
+    for (const sd of senderDigits) {
+      for (const ed of entryDigits) {
+        if (sd === ed || sd.endsWith(ed) || ed.endsWith(sd)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+export function clearBlacklistCache() {
+  blacklistedPlayers.clear();
+  blacklistNoticeCooldown.clear();
+}
 
 function mentionTag(jid) {
   return `@${jid.split('@')[0]}`;
@@ -62,6 +106,9 @@ function buildAdminHelpMessage() {
     `• \`${p}resetscores\` — Remettre à zéro les scores de ce groupe\n` +
     `• \`${p}resetscores global\` — Remettre à zéro TOUS les scores\n` +
     `• \`${p}forcerstop\` — Couper immédiatement la partie en cours\n` +
+    `• \`${p}ban @joueur [raison]\` — Ajouter un joueur à la liste noire\n` +
+    `• \`${p}unban @joueur\` — Retirer un joueur de la liste noire\n` +
+    `• \`${p}banlist\` — Voir tous les joueurs sur la liste noire\n` +
     `• \`${p}statut\` — Voir l'état technique de ${config.botName}`
   );
 }
@@ -294,6 +341,16 @@ export async function handleIncomingMessage({
       'forcerstop',
       'statut',
       'botinfo',
+      'ban',
+      'bloquer',
+      'blacklist',
+      'unban',
+      'deban',
+      'déban',
+      'debloquer',
+      'débloquer',
+      'banlist',
+      'listenoire',
     ]);
 
     if (ownerCommands.has(cmd)) {
@@ -402,6 +459,149 @@ export async function handleIncomingMessage({
           return;
         }
 
+        case 'banlist':
+        case 'listenoire': {
+          const entries = [...blacklistedPlayers.values()];
+          if (entries.length === 0) {
+            await sendMessage(chatJid, `📋 La *liste noire* est actuellement vide ! Aucun joueur bloqué.`);
+            return;
+          }
+          const mentions = entries.map((e) => e.jid).filter(Boolean);
+          const lines = entries.map((e, idx) => {
+            const reasonTxt = e.reason ? ` — _${e.reason}_` : '';
+            return `${idx + 1}. ${mentionTag(e.jid)}${reasonTxt}`;
+          });
+          await sendMessage(
+            chatJid,
+            `⛔ *LISTE NOIRE DE ${config.botName.toUpperCase()} (${entries.length})*\n\n` +
+              `${lines.join('\n')}\n\n` +
+              `_Pour retirer un joueur : \`${p}unban @joueur\` ou \`${p}unban <numéro>\`_`,
+            mentions
+          );
+          return;
+        }
+
+        case 'ban':
+        case 'bloquer':
+        case 'blacklist': {
+          // `!blacklist` sans arguments affiche la liste noire
+          if (cmd === 'blacklist' && mentionedJids.length === 0 && args.length === 0) {
+            const entries = [...blacklistedPlayers.values()];
+            if (entries.length === 0) {
+              await sendMessage(chatJid, `📋 La *liste noire* est actuellement vide ! Pour ajouter quelqu'un : \`${p}ban @joueur [raison]\``);
+              return;
+            }
+            const mentions = entries.map((e) => e.jid).filter(Boolean);
+            const lines = entries.map((e, idx) => `${idx + 1}. ${mentionTag(e.jid)}${e.reason ? ` — _${e.reason}_` : ''}`);
+            await sendMessage(
+              chatJid,
+              `⛔ *LISTE NOIRE (${entries.length})*\n\n${lines.join('\n')}\n\n_Pour retirer : \`${p}unban @joueur\`_`,
+              mentions
+            );
+            return;
+          }
+
+          let targetJid = mentionedJids[0] ? String(mentionedJids[0]).replace(/:\d+@/, '@') : '';
+          let reasonTokens = args.filter((a) => !a.startsWith('@'));
+          if (!targetJid) {
+            const phoneArg = args.find((a) => /^\+?\d{9,15}$/.test(a.replace(/\s+/g, '')));
+            if (phoneArg) {
+              const digits = phoneArg.replace(/\D/g, '');
+              targetJid = `${digits}@s.whatsapp.net`;
+              reasonTokens = args.filter((a) => a !== phoneArg);
+            }
+          }
+
+          if (!targetJid) {
+            await sendMessage(
+              chatJid,
+              `⚠️ Usage : \`${p}ban @joueur [raison]\` (ou \`${p}ban 2376XXXXXXXX [raison]\`)`
+            );
+            return;
+          }
+
+          if (isOwnerSender(targetJid)) {
+            await sendMessage(chatJid, `😏 Impossible de mettre mon créateur *${config.ownerName}* sur la liste noire !`);
+            return;
+          }
+
+          const reason = reasonTokens.join(' ').trim().slice(0, 120);
+          blacklistedPlayers.set(targetJid, {
+            jid: targetJid,
+            altJid: '',
+            reason,
+            addedAt: new Date().toISOString(),
+          });
+          await scoreRepository.saveBlacklist?.([...blacklistedPlayers.values()]);
+
+          // Si une partie avec liste de participants est en cours dans ce groupe, on l'en retire
+          const activeSession = gameManager.sessions.get(chatJid);
+          if (activeSession && Array.isArray(activeSession.participants)) {
+            activeSession.participants = activeSession.participants.filter((pt) => pt.jid !== targetJid);
+          }
+
+          await sendMessage(
+            chatJid,
+            `⛔ ${mentionTag(targetJid)} a été ajouté(e) à la *liste noire* par *${config.ownerName}* !\n` +
+              (reason ? `📝 Raison : _${reason}_\n` : '') +
+              `🚫 Ce joueur n'est plus autorisé à jouer aux jeux de ${config.botName}.`,
+            [targetJid]
+          );
+          return;
+        }
+
+        case 'unban':
+        case 'deban':
+        case 'déban':
+        case 'debloquer':
+        case 'débloquer': {
+          let targetJid = mentionedJids[0] ? String(mentionedJids[0]).replace(/:\d+@/, '@') : '';
+          if (!targetJid && args[0]) {
+            const numIdx = Number(args[0]);
+            const entries = [...blacklistedPlayers.values()];
+            if (Number.isInteger(numIdx) && numIdx >= 1 && numIdx <= entries.length) {
+              targetJid = entries[numIdx - 1].jid;
+            } else {
+              const digits = args[0].replace(/\D/g, '');
+              if (digits.length >= 9) {
+                const found = entries.find(
+                  (e) =>
+                    e.jid.includes(digits) ||
+                    (e.altJid && e.altJid.includes(digits))
+                );
+                targetJid = found ? found.jid : `${digits}@s.whatsapp.net`;
+              }
+            }
+          }
+
+          if (!targetJid) {
+            await sendMessage(
+              chatJid,
+              `⚠️ Usage : \`${p}unban @joueur\` (ou \`${p}unban <numéro dans !banlist>\`)`
+            );
+            return;
+          }
+
+          if (!blacklistedPlayers.has(targetJid)) {
+            await sendMessage(
+              chatJid,
+              `ℹ️ ${mentionTag(targetJid)} n'est pas sur la liste noire.`,
+              [targetJid]
+            );
+            return;
+          }
+
+          blacklistedPlayers.delete(targetJid);
+          blacklistNoticeCooldown.delete(targetJid);
+          await scoreRepository.saveBlacklist?.([...blacklistedPlayers.values()]);
+          await sendMessage(
+            chatJid,
+            `✅ ${mentionTag(targetJid)} a été retiré(e) de la *liste noire* par *${config.ownerName}* ! Il/elle peut de nouveau jouer 🎮`,
+            [targetJid]
+          );
+          return;
+        }
+
         case 'statut':
         case 'botinfo': {
           const uptimeMin = Math.floor((Date.now() - botStartedAt) / 60000);
@@ -412,11 +612,45 @@ export async function handleIncomingMessage({
               `• Uptime : *${uptimeMin} min*\n` +
               `• Parties en cours : *${gameManager.sessions.size}*\n` +
               `• Groupes en pause : *${disabledGroups.size}*\n` +
+              `• Liste noire : *${blacklistedPlayers.size} joueur(s)*\n` +
               `• Créateur : 👑 *${config.ownerName}*`
           );
           return;
         }
       }
+    }
+
+    // Bloque toutes les commandes de jeu pour les joueurs sur la liste noire
+    const GAME_BLOCKED_COMMANDS = new Set([
+      'quiz', 'q', 'quizia', 'qia',
+      'devinette', 'devinettes', 'riddle',
+      'pendu', 'hangman',
+      'anagramme', 'anagrammes', 'anagram', 'mot',
+      'calcul', 'math', 'maths',
+      'morpion', 'ttt', 'tictactoe',
+      'p4', 'puissance4', 'connect4', 'c4',
+      'voa', 'actionverite', 'actionouverite', 'truthordare', 'tod', 'action', 'verite',
+      'jnj', 'jenaijamais', 'nhie',
+      'qui', 'quiest', 'mlt',
+      'kmk', 'kissmarrykill',
+      'tp', 'tupreferes', 'wyr',
+      'rejoindre', 'join', 'moi',
+      'indice', 'hint', 'skip', 'passer', 'stop', 'arreter',
+    ]);
+
+    if (!isOwner && GAME_BLOCKED_COMMANDS.has(cmd) && isBlacklistedSender(senderJid, senderAltJid)) {
+      const cleanKey = String(senderJid || '').replace(/:\d+@/, '@');
+      const now = Date.now();
+      const lastNotice = blacklistNoticeCooldown.get(cleanKey) || 0;
+      if (now - lastNotice > 15 * 1000) {
+        blacklistNoticeCooldown.set(cleanKey, now);
+        await sendMessage(
+          chatJid,
+          `⛔ ${mentionTag(senderJid)}, tu es sur la *liste noire* et tu n'es plus autorisé(e) à jouer ! Contacte *${config.ownerName}* pour être retiré(e).`,
+          [senderJid]
+        );
+      }
+      return;
     }
 
     switch (cmd) {
@@ -870,6 +1104,24 @@ export async function handleIncomingMessage({
   }
 
   if (gameManager.hasActiveGame(chatJid)) {
+    if (!isOwner && isBlacklistedSender(senderJid, senderAltJid)) {
+      const joinOrReady = ['moi', 'je joue', 'present', 'presente', 'pret', 'prete', 'go', 'participe'].includes(normFull);
+      if (joinOrReady) {
+        const cleanKey = String(senderJid || '').replace(/:\d+@/, '@');
+        const now = Date.now();
+        const lastNotice = blacklistNoticeCooldown.get(cleanKey) || 0;
+        if (now - lastNotice > 15 * 1000) {
+          blacklistNoticeCooldown.set(cleanKey, now);
+          await sendMessage(
+            chatJid,
+            `⛔ ${mentionTag(senderJid)}, tu es sur la *liste noire* et tu n'es plus autorisé(e) à jouer !`,
+            [senderJid]
+          );
+        }
+      }
+      return;
+    }
+
     await gameManager.handleAnswerAttempt({
       groupJid: chatJid,
       playerJid: senderJid,

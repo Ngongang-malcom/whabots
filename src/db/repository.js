@@ -16,6 +16,7 @@ class ScoreRepository {
     this.memoryGroups = new Map();
     this.memoryPlayers = new Map();
     this.memoryScores = new Map(); // key: `${groupJid}::${playerJid}`
+    this.memoryBlacklist = []; // [{ jid, altJid, reason, addedAt }]
 
     if (this.useSupabase) {
       this.supabase = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
@@ -459,6 +460,34 @@ class ScoreRepository {
     await this.supabase
       .from('whatsapp_auth')
       .upsert({ key: 'bot::owner_jids', value: next }, { onConflict: 'key' });
+  }
+
+  /**
+   * Charge la liste noire des joueurs bannis depuis Supabase (ou mémoire en mode local/test).
+   */
+  async loadBlacklist() {
+    if (!this.useSupabase) return [...this.memoryBlacklist];
+    const { data, error } = await this.supabase
+      .from('whatsapp_auth')
+      .select('value')
+      .eq('key', 'bot::blacklist')
+      .maybeSingle();
+
+    if (error || !data || !Array.isArray(data.value)) return [];
+    return data.value;
+  }
+
+  /**
+   * Sauvegarde la liste noire des joueurs bannis dans Supabase de façon permanente.
+   */
+  async saveBlacklist(entries) {
+    const cleanList = Array.isArray(entries) ? entries : [];
+    this.memoryBlacklist = cleanList;
+    if (!this.useSupabase) return;
+
+    await this.supabase
+      .from('whatsapp_auth')
+      .upsert({ key: 'bot::blacklist', value: cleanList }, { onConflict: 'key' });
   }
 
   /**

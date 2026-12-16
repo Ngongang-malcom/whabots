@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isAnswerMatch, normalizeText } from '../src/utils/normalize.js';
 import { GameManager } from '../src/games/gameManager.js';
-import { handleIncomingMessage } from '../src/commands/router.js';
+import { clearBlacklistCache, handleIncomingMessage } from '../src/commands/router.js';
 import { scoreRepository } from '../src/db/repository.js';
 
 // Isole les tests unitaires en mémoire (sans écrire dans la vraie base Supabase)
@@ -650,4 +650,115 @@ test('Avantages VIP Top 3 Groupe & Global (Seconde Chance Quiz, !montitre, 3 Jok
   assert.ok(sent.at(-1).text.includes('IMMUNITÉ DU #1 GLOBAL'));
   assert.equal(voaSession.currentTarget.jid, rookieJid);
   await gameManager.stopGame(groupJid);
+});
+
+test('Liste noire admin : !ban bloque un joueur des jeux, !banlist l’affiche, !unban le rétablit', async () => {
+  clearBlacklistCache();
+  const sent = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'blacklist-test@g.us';
+  const ownerJid = '237693048678@s.whatsapp.net';
+  const trollJid = '237699999999@s.whatsapp.net';
+
+  // 1. Un non-admin ne peut pas bannir
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: trollJid,
+    senderName: 'Troll',
+    text: '!ban @owner',
+    mentionedJids: [ownerJid],
+    gameManager,
+    sendMessage,
+  });
+  assert.ok(sent.at(-1).text.includes('réservée exclusivement'));
+
+  // 2. Le créateur bannit Troll avec une raison
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: ownerJid,
+    senderName: 'Malcolm Yoann',
+    text: '!ban @Troll triche répétée',
+    mentionedJids: [trollJid],
+    gameManager,
+    sendMessage,
+  });
+  assert.ok(sent.at(-1).text.includes('liste noire'));
+  assert.ok(sent.at(-1).text.includes('triche répétée'));
+
+  // 3. !banlist affiche Troll
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: ownerJid,
+    senderName: 'Malcolm Yoann',
+    text: '!banlist',
+    gameManager,
+    sendMessage,
+  });
+  assert.ok(sent.at(-1).text.includes('LISTE NOIRE'));
+  assert.ok(sent.at(-1).text.includes('237699999999'));
+
+  // 4. Troll ne peut plus lancer !quiz
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: trollJid,
+    senderName: 'Troll',
+    text: '!quiz 1',
+    gameManager,
+    sendMessage,
+  });
+  assert.equal(gameManager.hasActiveGame(groupJid), false);
+  assert.ok(sent.at(-1).text.includes('liste noire'));
+
+  // 5. Troll ne peut pas rejoindre une partie !voa avec "moi"
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: ownerJid,
+    senderName: 'Malcolm Yoann',
+    text: '!voa',
+    gameManager,
+    sendMessage,
+  });
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: trollJid,
+    senderName: 'Troll',
+    text: 'moi',
+    gameManager,
+    sendMessage,
+  });
+  assert.equal(gameManager.sessions.get(groupJid).participants.length, 1);
+  await gameManager.stopGame(groupJid);
+
+  // 6. Le créateur débanne Troll -> il peut de nouveau lancer un jeu
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: ownerJid,
+    senderName: 'Malcolm Yoann',
+    text: '!unban @Troll',
+    mentionedJids: [trollJid],
+    gameManager,
+    sendMessage,
+  });
+  assert.ok(sent.at(-1).text.includes('retiré(e)'));
+
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: trollJid,
+    senderName: 'Troll',
+    text: '!quiz 1',
+    gameManager,
+    sendMessage,
+  });
+  assert.equal(gameManager.hasActiveGame(groupJid), true);
+  await gameManager.stopGame(groupJid);
+  clearBlacklistCache();
 });

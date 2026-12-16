@@ -244,12 +244,20 @@ export class GameManager {
     this.sessions = new Map();
     this.recentIdsByGroup = new Map();
     this.animatorDisabledGroups = new Set();
+    this.lastStickerSentAt = new Map(); // Anti-spam : max 1 sticker auto toutes les 45s par groupe
   }
 
-  async sendMoodSticker(groupJid, category) {
+  async sendMoodSticker(groupJid, category, { force = false } = {}) {
     try {
+      const now = Date.now();
+      const last = this.lastStickerSentAt.get(groupJid) || 0;
+      if (!force && now - last < 45 * 1000) return;
+
       const buf = await scoreRepository.getRandomSticker(category);
-      if (buf) await this.sendSticker(groupJid, buf);
+      if (buf) {
+        this.lastStickerSentAt.set(groupJid, now);
+        await this.sendSticker(groupJid, buf);
+      }
     } catch {}
   }
 
@@ -1341,6 +1349,7 @@ export class GameManager {
             `✅ _Un autre joueur tape *\`valide\`* une fois fait pour passer au tour suivant !_`,
           [playerJid, prevTarget.jid]
         );
+        this.sendMoodSticker(session.groupJid, 'rire');
         return true;
       }
 
@@ -1437,6 +1446,7 @@ export class GameManager {
         `🐔 ${mentionTag(target.jid)} a refusé le défi ! On passe au joueur suivant !`,
         [target.jid]
       );
+      this.sendMoodSticker(session.groupJid, 'ndem');
       session.previousPlayer = currentPlayer;
       session.turnIndex = (session.turnIndex + 1) % session.participants.length;
       session.turnNumber += 1;
@@ -1936,10 +1946,7 @@ export class GameManager {
         }
         await this.reactMessage(groupJid, messageKey, '❌');
 
-        // Mode Animateur : petit chambrage drôle (~35 % des erreurs en Quiz) + sticker ndem
-        if (session.type === 'quiz' && Math.random() < 0.4) {
-          this.sendMoodSticker(groupJid, 'ndem');
-        }
+        // Mode Animateur : petit chambrage drôle (~35 % des erreurs en Quiz)
         if (
           session.type === 'quiz' &&
           this.isAnimatorEnabled(groupJid) &&
@@ -2499,6 +2506,7 @@ export class GameManager {
       groupJid,
       `⏰ *Temps écoulé !* Personne n'a trouvé.\n💡 La bonne réponse était : *${answerText}*`
     );
+    this.sendMoodSticker(groupJid, 'ndem');
 
     this.scheduleNextRound(session);
   }
@@ -2599,5 +2607,8 @@ export class GameManager {
       `${title}\n\n🏆 *Podium de la partie :*\n${lines.join('\n')}\n\n_Tape *${config.prefix}top* pour voir le classement général du groupe !_`,
       mentions
     );
+    if (!stoppedManually) {
+      this.sendMoodSticker(groupJid, 'bravo', { force: true });
+    }
   }
 }

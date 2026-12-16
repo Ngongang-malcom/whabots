@@ -40,7 +40,11 @@ class YuriBrain {
       `Quand on te pose une question sérieuse (cours, tech, science, conseils), tu raisonnes sérieusement et clairement tout en gardant ton ton jeune, cool et camerounais. ` +
       `Règles de style WhatsApp : format concis et bien structuré (*gras*, _italique_, pas de tableaux Markdown), 2 à 8 lignes max sauf si on demande une longue explication. ` +
       `Si on te demande qui t'a créé, réponds fièrement que c'est le boss *${config.ownerName}*. ` +
-      `Si quelqu'un dit s'ennuyer, propose de lancer un des 12 jeux avec "${config.prefix}aide".`
+      `Si quelqu'un dit s'ennuyer, propose de lancer un des 12 jeux avec "${config.prefix}aide". ` +
+      `STICKERS : tu disposes des catégories de stickers [STICKER:amour] (compliment/mot doux/merci), [STICKER:rire] (blague/truc drôle), ` +
+      `[STICKER:bravo] (félicitation/victoire), [STICKER:ndem] (fail/chambrage), [STICKER:hot] (taquinerie/drague). ` +
+      `Ajoute UNE seule balise [STICKER:categorie] tout à la fin de ta réponse UNIQUEMENT quand l'émotion s'y prête vraiment ` +
+      `(jamais sur une question sérieuse, technique ou scolaire).`
     );
   }
 
@@ -99,7 +103,10 @@ class YuriBrain {
    */
   async ask({ groupJid, senderName, isOwner = false, prompt }) {
     if (!this.isEnabled()) {
-      return `🧠 Mon cerveau IA n'est pas encore activé sur ce serveur (variable \`GEMINI_API_KEY\` manquante).`;
+      return {
+        text: `🧠 Mon cerveau IA n'est pas encore activé sur ce serveur (variable \`GEMINI_API_KEY\` manquante).`,
+        stickerCategory: null,
+      };
     }
 
     const history = this.getHistory(groupJid);
@@ -112,10 +119,14 @@ class YuriBrain {
     ];
 
     try {
-      const reply = await this.callGemini({
+      const rawReply = await this.callGemini({
         contents,
         systemInstruction: this.buildSystemInstruction(),
       });
+
+      const stickerMatch = rawReply.match(/\[STICKER:(amour|rire|bravo|ndem|hot)\]/i);
+      const stickerCategory = stickerMatch ? stickerMatch[1].toLowerCase() : null;
+      const reply = rawReply.replace(/\s*\[STICKER:[a-z]+\]\s*/gi, '').trim();
 
       history.push({ role: 'user', text: userMessage });
       history.push({ role: 'model', text: reply });
@@ -123,10 +134,13 @@ class YuriBrain {
         history.shift();
       }
 
-      return reply;
+      return { text: reply, stickerCategory };
     } catch (err) {
       console.error('Erreur YuriBrain.ask:', err.message);
-      return `⚠️ J'ai eu un petit coup de fatigue neuronale… Réessaie dans quelques secondes !`;
+      return {
+        text: `⚠️ J'ai eu un petit coup de fatigue neuronale… Réessaie dans quelques secondes !`,
+        stickerCategory: null,
+      };
     }
   }
 

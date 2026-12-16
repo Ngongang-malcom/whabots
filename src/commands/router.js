@@ -180,18 +180,18 @@ export async function handleIncomingMessage({
     /\byuri\b/i.test(normFull) && COMPLIMENT_REGEX.test(normFull);
 
   if (yuriPromptMatch && yuriPromptMatch[1]?.trim()) {
-    const reply = await yuriBrain.ask({
+    const aiRes = await yuriBrain.ask({
       groupJid: chatJid,
       senderName,
       isOwner,
       prompt: yuriPromptMatch[1].trim(),
     });
-    await sendMessage(chatJid, reply);
-    if (mentionsYuriWithCompliment) {
+    await sendMessage(chatJid, aiRes.text);
+    const chosenCat = aiRes.stickerCategory || (mentionsYuriWithCompliment ? 'amour' : null);
+    if (chosenCat) {
       const buf =
-        (await scoreRepository.getRandomSticker('amour')) ||
-        (await scoreRepository.getRandomSticker('bravo')) ||
-        (await scoreRepository.getRandomSticker());
+        (await scoreRepository.getRandomSticker(chosenCat)) ||
+        (chosenCat === 'amour' ? await scoreRepository.getRandomSticker('bravo') : null);
       if (buf) await sendSticker(chatJid, buf);
     }
     return;
@@ -207,13 +207,13 @@ export async function handleIncomingMessage({
       await sendSticker(chatJid, buf);
     }
     if (yuriBrain.isEnabled()) {
-      const reply = await yuriBrain.ask({
+      const aiRes = await yuriBrain.ask({
         groupJid: chatJid,
         senderName,
         isOwner,
         prompt: trimmed,
       });
-      await sendMessage(chatJid, reply);
+      await sendMessage(chatJid, aiRes.text);
     } else {
       await sendMessage(chatJid, `🥰 Merci beaucoup ${mentionTag(senderJid)} ! Tu gères aussi 🔥`, [senderJid]);
     }
@@ -495,13 +495,17 @@ export async function handleIncomingMessage({
           );
           return;
         }
-        const reply = await yuriBrain.ask({
+        const aiRes = await yuriBrain.ask({
           groupJid: chatJid,
           senderName,
           isOwner,
           prompt,
         });
-        await sendMessage(chatJid, reply);
+        await sendMessage(chatJid, aiRes.text);
+        if (aiRes.stickerCategory) {
+          const buf = await scoreRepository.getRandomSticker(aiRes.stickerCategory);
+          if (buf) await sendSticker(chatJid, buf);
+        }
         return;
       }
 

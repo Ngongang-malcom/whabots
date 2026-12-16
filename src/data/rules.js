@@ -9,6 +9,7 @@ export const GAME_RULES = {
       'Des questions à choix multiples (A, B, C, D) s’enchaînent sur des thèmes variés.',
       'Pour répondre, tape simplement la lettre (*A*, *B*, *C* ou *D*) ou la réponse complète dans le chat.',
       'Le premier joueur à trouver remporte *10 pts + un bonus de rapidité* (jusqu’à +5 pts) !',
+      '⚠️ *1 seule tentative par question* : en cas de mauvaise réponse (❌), tu es bloqué (🚫) jusqu’à la question suivante.',
       `Bloqué ? Tape *${p}indice* pour activer un *joker 50/50* (élimine 2 mauvaises réponses).`,
       `Commandes en jeu : *${p}indice*, *${p}skip* (passer), *${p}stop* (arrêter).`,
     ],

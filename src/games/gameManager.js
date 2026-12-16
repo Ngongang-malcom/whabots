@@ -1294,6 +1294,7 @@ export class GameManager {
     }
 
     session.hintsUsedThisRound = 0;
+    session.eliminatedThisRound = new Set();
     session.roundStartedAt = Date.now();
     session.roundActive = true;
 
@@ -1546,6 +1547,18 @@ export class GameManager {
       displayAnswer = correctLetter ? `${correctLetter}. ${correctOptionText}` : correctOptionText;
 
       const norm = normalizeText(text);
+      const isQuizAttempt =
+        ['a', 'b', 'c', 'd'].includes(norm) ||
+        isAnswerMatch(text, [...(item.options || []), ...(item.answers || [])]);
+
+      // Anti-triche : un joueur qui s'est déjà trompé sur cette question est bloqué jusqu'à la suivante
+      if (session.eliminatedThisRound?.has(playerJid)) {
+        if (isQuizAttempt) {
+          await this.reactMessage(groupJid, messageKey, '🚫');
+        }
+        return false;
+      }
+
       if (correctLetter && norm === correctLetter.toLowerCase()) {
         isCorrect = true;
       } else {
@@ -1596,6 +1609,9 @@ export class GameManager {
       }
 
       if (isWrongAttempt) {
+        if (session.type === 'quiz') {
+          session.eliminatedThisRound?.add(playerJid);
+        }
         await this.reactMessage(groupJid, messageKey, '❌');
       }
       return false;

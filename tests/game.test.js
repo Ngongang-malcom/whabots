@@ -496,7 +496,8 @@ test('Réactions ❌ sur mauvaise réponse et ✅ sur bonne réponse (Quiz & Cal
   const groupJid = 'react-test@g.us';
   const playerJid = '33600000099@s.whatsapp.net';
 
-  // Quiz : mauvaise lettre -> ❌, bonne lettre -> ✅
+  // Quiz : mauvaise lettre -> ❌, le même joueur est bloqué (🚫) s'il retente, un 2e joueur gagne (✅)
+  const player2Jid = '33600000098@s.whatsapp.net';
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: playerJid, senderName: 'P1', text: '!quiz 1', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: playerJid, senderName: 'P1', text: 'prêt', gameManager, sendMessage });
 
@@ -508,8 +509,15 @@ test('Réactions ❌ sur mauvaise réponse et ✅ sur bonne réponse (Quiz & Cal
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: playerJid, senderName: 'P1', text: wrongLetter, messageKey: { id: 'msg-wrong' }, gameManager, sendMessage });
   assert.deepEqual(reactions.at(-1), { jid: groupJid, key: { id: 'msg-wrong' }, emoji: '❌' });
 
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: playerJid, senderName: 'P1', text: rightLetter, messageKey: { id: 'msg-right' }, gameManager, sendMessage });
+  // P1 tente maintenant la bonne réponse sur la MÊME question -> bloqué (🚫) !
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: playerJid, senderName: 'P1', text: rightLetter, messageKey: { id: 'msg-blocked' }, gameManager, sendMessage });
+  assert.deepEqual(reactions.at(-1), { jid: groupJid, key: { id: 'msg-blocked' }, emoji: '🚫' });
+  assert.equal(gameManager.sessions.get(groupJid).roundActive, true);
+
+  // P2 donne la bonne réponse -> ✅ et manche gagnée
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: player2Jid, senderName: 'P2', text: rightLetter, messageKey: { id: 'msg-right' }, gameManager, sendMessage });
   assert.deepEqual(reactions.at(-1), { jid: groupJid, key: { id: 'msg-right' }, emoji: '✅' });
+  assert.equal(gameManager.sessions.get(groupJid).roundActive, false);
 
   await gameManager.stopGame(groupJid);
 

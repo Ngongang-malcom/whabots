@@ -242,6 +242,16 @@ export class GameManager {
     this.reactMessage = reactMessage;
     this.sessions = new Map();
     this.recentIdsByGroup = new Map();
+    this.animatorDisabledGroups = new Set();
+  }
+
+  isAnimatorEnabled(groupJid) {
+    return yuriBrain.isEnabled() && !this.animatorDisabledGroups.has(groupJid);
+  }
+
+  setAnimatorEnabled(groupJid, enabled) {
+    if (enabled) this.animatorDisabledGroups.delete(groupJid);
+    else this.animatorDisabledGroups.add(groupJid);
   }
 
   getRecentIds(groupJid) {
@@ -300,33 +310,49 @@ export class GameManager {
     let roundCount = 5;
     let categoryFilter = null;
     let difficultyFilter = null;
+    const customTopicParts = [];
 
     for (const arg of args) {
       const clean = normalizeText(arg);
       if (/^\d+$/.test(clean)) {
         roundCount = Math.min(20, Math.max(1, Number(clean)));
-      } else if (QUIZ_CATEGORIES[clean]) {
+      } else if (QUIZ_CATEGORIES[clean] && customTopicParts.length === 0) {
         categoryFilter = clean;
-      } else if (clean === 'cmr' || clean === 'cameroon' || clean === '237') {
+      } else if (['cmr', 'cameroon', '237'].includes(clean) && customTopicParts.length === 0) {
         categoryFilter = 'cameroun';
-      } else if (clean === 'pop') {
+      } else if (clean === 'pop' && customTopicParts.length === 0) {
         categoryFilter = 'cinema';
-      } else if (clean === 'gaming') {
+      } else if (clean === 'gaming' && customTopicParts.length === 0) {
         categoryFilter = 'tech';
       } else if (['facile', 'normal', 'moyen', 'difficile'].includes(clean)) {
         difficultyFilter = clean === 'moyen' ? 'normal' : clean;
-      } else if (clean === 'categories' || clean === 'themes') {
+      } else if ((clean === 'categories' || clean === 'themes') && customTopicParts.length === 0) {
         const list = Object.entries(QUIZ_CATEGORIES)
           .map(([key, label]) => `• \`${key}\` — ${label}`)
           .join('\n');
         await this.sendMessage(
           groupJid,
           `🌍 *Catégories Quiz 100 % Afrique & Cameroun :*\n\n${list}\n\n` +
-            `🎚️ Difficultés : \`facile\`, \`normal\`, \`difficile\`\n` +
-            `Exemples : *${config.prefix}quiz cameroun 10* ou *${config.prefix}quiz musique 5*`
+            `🧠 *OU n'importe quel thème libre avec l'IA !*\n` +
+            `Exemples : *${config.prefix}quiz cameroun 10*, *${config.prefix}quiz mangas 5*, *${config.prefix}quiz biologie 5*`
         );
         return;
+      } else {
+        customTopicParts.push(arg);
       }
+    }
+
+    // Si l'utilisateur a tapé un thème libre (ex: !quiz mangas 5, !quiz biologie 5), Yuri génère le quiz via l'IA !
+    if (customTopicParts.length > 0) {
+      const fullTopic = categoryFilter
+        ? `${QUIZ_CATEGORIES[categoryFilter]} ${customTopicParts.join(' ')}`
+        : customTopicParts.join(' ');
+      await this.startAiQuiz(groupJid, groupName, [
+        ...fullTopic.split(/\s+/),
+        ...(difficultyFilter ? [difficultyFilter] : []),
+        String(roundCount),
+      ]);
+      return;
     }
 
     const recentIds = this.getRecentIds(groupJid);
@@ -461,14 +487,32 @@ export class GameManager {
     if (!(await this.ensureNoActiveGame(groupJid))) return;
 
     let roundCount = 3;
-    if (args[0] && /^\d+$/.test(args[0])) {
-      roundCount = Math.min(10, Math.max(1, Number(args[0])));
+    const topicParts = [];
+    for (const arg of args) {
+      if (/^\d+$/.test(arg)) {
+        roundCount = Math.min(10, Math.max(1, Number(arg)));
+      } else {
+        topicParts.push(arg);
+      }
     }
 
-    const recentIds = this.getRecentIds(groupJid);
-    const unseen = shuffle(RIDDLES.filter((r) => !recentIds.has(r.id)));
-    const fallback = shuffle(RIDDLES.filter((r) => recentIds.has(r.id)));
-    const riddles = [...unseen, ...fallback].slice(0, Math.min(roundCount, RIDDLES.length));
+    const customTopic = topicParts.join(' ').trim();
+    let riddles = [];
+
+    if (customTopic && yuriBrain.isEnabled()) {
+      await this.sendMessage(
+        groupJid,
+        `🧠 *${config.botName}* invente ${roundCount} devinette(s) sur *« ${customTopic} »*… ⏳`
+      );
+      riddles = await yuriBrain.generateRiddles({ topic: customTopic, count: roundCount });
+    }
+
+    if (riddles.length === 0) {
+      const recentIds = this.getRecentIds(groupJid);
+      const unseen = shuffle(RIDDLES.filter((r) => !recentIds.has(r.id)));
+      const fallback = shuffle(RIDDLES.filter((r) => recentIds.has(r.id)));
+      riddles = [...unseen, ...fallback].slice(0, Math.min(roundCount, RIDDLES.length));
+    }
 
     for (const r of riddles) {
       this.rememberQuestionId(groupJid, r.id);
@@ -491,9 +535,10 @@ export class GameManager {
       nextRoundTimer: null,
     };
 
+    const topicLine = customTopic ? `\n📂 Thème IA : *${customTopic}*` : '';
     await this.enterReadyLobby(
       session,
-      `🧩 *SESSION DEVINETTES PRÉPARÉE !*\n` +
+      `🧩 *SESSION DEVINETTES PRÉPARÉE !*${topicLine}\n` +
         `🔢 Manches : *${riddles.length}* | ⏱️ Temps : *${config.riddleRoundSeconds}s*`
     );
   }
@@ -1811,6 +1856,19 @@ export class GameManager {
       basePoints = 15;
       displayAnswer = item.answers[0];
       isCorrect = isAnswerMatch(text, item.answers);
+
+      // Arbitre IA : si la comparaison stricte échoue sur une proposition courte, Yuri juge les synonymes !
+      if (!isCorrect && yuriBrain.isEnabled() && process.env.DISABLE_REMOTE_TRIVIA !== 'true') {
+        const normGuess = normalizeText(text);
+        const words = normGuess.split(' ').filter(Boolean);
+        if (words.length >= 1 && words.length <= 5 && normGuess.length >= 3 && normGuess.length <= 40) {
+          isCorrect = await yuriBrain.judgeRiddleAnswer({
+            riddle: item.riddle,
+            expectedAnswers: item.answers,
+            playerGuess: text.trim(),
+          });
+        }
+      }
     } else if (session.type === 'anagramme') {
       maxSec = 30;
       basePoints = 12;
@@ -1866,6 +1924,21 @@ export class GameManager {
           session.eliminatedThisRound?.add(playerJid);
         }
         await this.reactMessage(groupJid, messageKey, '❌');
+
+        // Mode Animateur : petit chambrage drôle (~35 % des erreurs en Quiz)
+        if (
+          session.type === 'quiz' &&
+          this.isAnimatorEnabled(groupJid) &&
+          process.env.DISABLE_REMOTE_TRIVIA !== 'true' &&
+          Math.random() < 0.35
+        ) {
+          yuriBrain
+            .hostQuip({ event: 'wrong', playerName })
+            .then((quip) => {
+              if (quip) this.sendMessage(groupJid, `🎙️ _${quip}_`).catch(() => {});
+            })
+            .catch(() => {});
+        }
       }
       return false;
     }
@@ -1908,6 +1981,21 @@ export class GameManager {
         `⚡ Trouvé en *${elapsedSec.toFixed(1)}s* → *+${pointsEarned} ${ptLabel}*${streakText}`,
       [playerJid]
     );
+
+    // Mode Animateur : félicitation dynamique quand un joueur enchaîne une série >= 3
+    if (
+      dbRecord &&
+      dbRecord.current_streak >= 3 &&
+      this.isAnimatorEnabled(groupJid) &&
+      process.env.DISABLE_REMOTE_TRIVIA !== 'true'
+    ) {
+      yuriBrain
+        .hostQuip({ event: 'streak', playerName, streak: dbRecord.current_streak })
+        .then((quip) => {
+          if (quip) this.sendMessage(groupJid, `🎙️ _${quip}_`).catch(() => {});
+        })
+        .catch(() => {});
+    }
 
     this.scheduleNextRound(session);
     return true;
@@ -2299,6 +2387,17 @@ export class GameManager {
     } else {
       const hints = item.hints || [];
       if (session.hintsUsedThisRound >= hints.length) {
+        if (yuriBrain.isEnabled() && session.hintsUsedThisRound === hints.length) {
+          const smartHint = await yuriBrain.generateSmartHint({
+            question: item.riddle,
+            answer: item.answers[0],
+          });
+          if (smartHint) {
+            session.hintsUsedThisRound += 1;
+            await this.sendMessage(groupJid, `💡 *Indice IA sur mesure :* ${smartHint}`);
+            return;
+          }
+        }
         await this.sendMessage(groupJid, '💡 Tous les indices ont déjà été révélés.');
         return;
       }

@@ -178,6 +178,122 @@ class YuriBrain {
       return [];
     }
   }
+
+  /**
+   * Génère des devinettes inédites en français sur n'importe quel thème (!devinette mangas 5).
+   */
+  async generateRiddles({ topic, count = 3 }) {
+    if (!this.isEnabled()) return [];
+
+    const safeCount = Math.min(10, Math.max(1, Number(count) || 3));
+    const instruction =
+      `Tu es un créateur de devinettes francophone malin. Génère exactement ${safeCount} devinettes ` +
+      `originales et amusantes en français sur le thème : "${topic}". ` +
+      `Retourne STRICTEMENT un tableau JSON au format : ` +
+      `[{"riddle":"...","answers":["réponse principale","synonyme"],"hints":["indice 1","indice 2"]}].`;
+
+    try {
+      const raw = await this.callGemini({
+        contents: [{ role: 'user', parts: [{ text: `Crée ${safeCount} devinettes sur : ${topic}` }] }],
+        systemInstruction: instruction,
+        responseMimeType: 'application/json',
+      });
+
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+
+      return parsed
+        .filter((r) => r?.riddle && Array.isArray(r.answers) && r.answers.length > 0)
+        .map((r, i) => ({
+          id: `ai-rid-${Date.now()}-${i}`,
+          riddle: String(r.riddle).trim(),
+          answers: r.answers.map((a) => String(a).trim()).filter(Boolean),
+          hints: Array.isArray(r.hints) ? r.hints.map((h) => String(h).trim()).filter(Boolean) : [],
+        }));
+    } catch (err) {
+      console.error('Erreur YuriBrain.generateRiddles:', err.message);
+      return [];
+    }
+  }
+
+  /**
+   * Arbitre intelligent : juge si une réponse libre de joueur est un synonyme / équivalent valide d'une devinette.
+   */
+  async judgeRiddleAnswer({ riddle, expectedAnswers, playerGuess }) {
+    if (!this.isEnabled()) return false;
+
+    const instruction =
+      `Tu es un arbitre juste pour un jeu de devinettes en français. ` +
+      `Dis si la proposition du joueur signifie la même chose (synonyme, reformulation ou variante valide) ` +
+      `que les réponses attendues. Réponds STRICTEMENT en JSON : {"accepted": true} ou {"accepted": false}.`;
+
+    try {
+      const raw = await this.callGemini({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `Devinette : "${riddle}"\nRéponses attendues : ${expectedAnswers.join(', ')}\nProposition du joueur : "${playerGuess}"`,
+              },
+            ],
+          },
+        ],
+        systemInstruction: instruction,
+        responseMimeType: 'application/json',
+      });
+      const parsed = JSON.parse(raw);
+      return Boolean(parsed?.accepted);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Génère un indice sur mesure sans révéler la réponse exacte.
+   */
+  async generateSmartHint({ question, answer }) {
+    if (!this.isEnabled()) return null;
+    try {
+      const text = await this.callGemini({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `Question/Devinette : "${question}"\nRéponse secrète : "${answer}"\nDonne UN seul indice court (1 phrase max) qui aide sans jamais prononcer la réponse.`,
+              },
+            ],
+          },
+        ],
+        systemInstruction: 'Tu donnes des indices malins et courts en français (1 phrase max, sans jamais écrire la réponse).',
+      });
+      return text;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Mode Animateur : petite réaction drôle / chambrage léger (1 phrase courte max).
+   */
+  async hostQuip({ event, playerName, streak = 0 }) {
+    if (!this.isEnabled()) return null;
+
+    const prompt =
+      event === 'streak'
+        ? `${playerName} vient d'enchaîner ${streak} bonnes réponses d'affilée dans le groupe WhatsApp ! Fais un commentaire drôle et admiratif en 1 seule courte phrase (max 15 mots) avec 1 emoji.`
+        : `${playerName} vient de rater sa réponse au quiz dans le groupe WhatsApp ! Fais un petit chambrage gentil et drôle en 1 seule courte phrase (max 14 mots) avec 1 emoji.`;
+
+    try {
+      return await this.callGemini({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        systemInstruction: `Tu es ${config.botName}, un animateur de jeux WhatsApp drôle, chaleureux et un peu taquin (touche camerounaise/africaine légère). 1 seule phrase courte max.`,
+      });
+    } catch {
+      return null;
+    }
+  }
 }
 
 export const yuriBrain = new YuriBrain();

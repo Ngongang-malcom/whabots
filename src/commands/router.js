@@ -115,7 +115,9 @@ function buildHelpMessage() {
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🧠 *INTELLIGENCE ARTIFICIELLE (${config.botName.toUpperCase()})*\n` +
     `• \`Yuri, <ta question>\` ou \`${p}ia <question>\` — Discute & raisonne avec Yuri\n` +
-    `• \`${p}quizia <thème> [nb]\` — Quiz infini généré par l'IA (ex: \`${p}quizia mangas 5\`)\n` +
+    `• \`${p}quiz <thème libre> [nb]\` — Quiz IA infini (ex: \`${p}quiz mangas 5\`, \`${p}quiz biologie 5\`)\n` +
+    `• \`${p}devinette <thème> [nb]\` — Devinettes IA sur mesure + arbitre intelligent\n` +
+    `• \`${p}animateur on/off\` — Active/désactive les réactions drôles de Yuri en jeu\n` +
     `• \`${p}oublie\` — Efface la mémoire de discussion de Yuri dans ce groupe\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `⚙️ *COMMANDES UTILES & CLASSEMENTS*\n` +
@@ -469,6 +471,24 @@ export async function handleIncomingMessage({
         yuriBrain.clearHistory(chatJid);
         await sendMessage(chatJid, `🧹 Mémoire de conversation de *${config.botName}* effacée pour ce groupe.`);
         return;
+
+      case 'animateur': {
+        const mode = normalizeText(args[0] || '');
+        if (mode === 'off' || mode === 'non' || mode === 'desactiver') {
+          gameManager.setAnimatorEnabled(chatJid, false);
+          await sendMessage(chatJid, `🔇 Mode *Animateur* désactivé dans ce groupe.`);
+        } else if (mode === 'on' || mode === 'oui' || mode === 'activer') {
+          gameManager.setAnimatorEnabled(chatJid, true);
+          await sendMessage(chatJid, `🎙️ Mode *Animateur* activé ! *${config.botName}* va mettre l'ambiance pendant vos parties !`);
+        } else {
+          const active = gameManager.isAnimatorEnabled(chatJid);
+          await sendMessage(
+            chatJid,
+            `🎙️ Mode *Animateur* : *${active ? 'Activé' : 'Désactivé'}*\nTape \`${p}animateur on\` ou \`${p}animateur off\`.`
+          );
+        }
+        return;
+      }
 
       case 'devinette':
       case 'devinettes':

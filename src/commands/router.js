@@ -170,7 +170,7 @@ function buildHelpMessage() {
     `⚙️ *COMMANDES UTILES & CLASSEMENTS*\n` +
     `• \`${p}regles <jeu>\` — Lire les règles détaillées (ex: \`${p}regles voa\`)\n` +
     `• \`moi\` — S'inscrire à un jeu de soirée • \`prêt\` / \`go\` — Démarrer\n` +
-    `• \`${p}indice\` (joker 50/50) • \`${p}skip\` (passer) • \`${p}stop\` (arrêter)\n` +
+    `• \`${p}indice\` (joker 50/50) • \`${p}skip\` (passer) • \`${p}stop\` (arrêter) • \`${p}partie\` (statut en cours)\n` +
     `• \`${p}top\` (groupe) • \`${p}top global\` • \`${p}profil\` • \`${p}vip\` (avantages Top 3)\n` +
     `• \`${p}montitre <surnom>\` — Titre perso réservé au Top 3\n` +
     `• \`${p}stickersave [yuri|bravo|ndem|rire|hot|amour]\` • \`${p}st [cat]\` — Tes stickers WhatsApp !\n\n` +
@@ -660,6 +660,17 @@ export async function handleIncomingMessage({
       case 'jeux':
         await sendMessage(chatJid, buildHelpMessage());
         return;
+
+      case 'partie':
+      case 'etat':
+      case 'état':
+      case 'encours':
+      case 'status':
+      case 'game': {
+        const info = gameManager.getGameStatusMessage(chatJid);
+        await sendMessage(chatJid, info.text, info.mentions);
+        return;
+      }
 
       case 'yuri': {
         const yuriSticker = await scoreRepository.getRandomSticker('yuri');

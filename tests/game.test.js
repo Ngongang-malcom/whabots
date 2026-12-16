@@ -762,3 +762,31 @@ test('Liste noire admin : !ban bloque un joueur des jeux, !banlist l’affiche, 
   await gameManager.stopGame(groupJid);
   clearBlacklistCache();
 });
+
+test('Commande !partie indique s’il y a une partie en cours et son statut détaillé', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'status-test@g.us';
+  const p1 = '237611111111@s.whatsapp.net';
+  const p2 = '237622222222@s.whatsapp.net';
+
+  // 1. Aucune partie en cours
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: '!partie', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('Aucune partie en cours'));
+
+  // 2. Partie VoA en attente d'inscriptions
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: '!voa', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2, senderName: 'P2', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: '!partie', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('Action ou Vérité'));
+  assert.ok(sent.at(-1).text.includes('En attente de démarrage'));
+  assert.ok(sent.at(-1).text.includes('Inscrits (2)'));
+
+  // 3. Partie VoA démarrée
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: 'prêt', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2, senderName: 'P2', text: '!etat', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('En cours'));
+  assert.ok(sent.at(-1).text.includes('Tour : *#1*'));
+  await gameManager.stopGame(groupJid);
+});

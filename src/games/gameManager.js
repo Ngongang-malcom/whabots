@@ -300,6 +300,121 @@ export class GameManager {
     return this.sessions.has(groupJid);
   }
 
+  /**
+   * Retourne un résumé clair du statut de la partie en cours (ou indique qu'il n'y en a aucune).
+   */
+  getGameStatusMessage(groupJid) {
+    const session = this.sessions.get(groupJid);
+    if (!session) {
+      return {
+        text: `ℹ️ *Aucune partie en cours* dans ce groupe.\n👉 Tape *aide* pour voir les 12 jeux et en lancer une !`,
+        mentions: [],
+      };
+    }
+
+    const LABELS = {
+      voa: '🔥 Action ou Vérité 18+',
+      jenaijamais: '🍻 Je n’ai jamais (Hot)',
+      quiest: '👀 Qui est le plus susceptible…',
+      kmk: '💋 Kiss / Marry / Kill',
+      tupreferes: '⚖️ Tu préfères ? (Hot)',
+      quiz: '🎯 Quiz',
+      devinette: '🧩 Devinettes',
+      pendu: '🪢 Le Pendu',
+      anagramme: '🔤 Anagrammes Express',
+      calcul: '🧮 Calcul Mental Express',
+      morpion: '❌⭕ Morpion',
+      p4: '🔴🟡 Puissance 4',
+    };
+
+    const title = LABELS[session.type] || `🎮 ${session.type}`;
+    const elapsedSec = Math.max(0, Math.floor((Date.now() - (session.startedAt?.getTime() || Date.now())) / 1000));
+    const elapsedStr = elapsedSec >= 60 ? `${Math.floor(elapsedSec / 60)} min ${elapsedSec % 60}s` : `${elapsedSec}s`;
+    const mentions = new Set();
+    const lines = [`📊 *STATUT DE LA PARTIE*`, `🎮 Jeu : *${title}*`];
+
+    if (session.status === 'waiting_ready') {
+      lines.push(`📍 État : *⏳ En attente de démarrage*`);
+      if (Array.isArray(session.participants) && session.participants.length > 0) {
+        const list = session.participants.map((p) => {
+          mentions.add(p.jid);
+          return mentionTag(p.jid);
+        });
+        lines.push(`👥 Inscrits (${session.participants.length}) : ${list.join(', ')}`);
+        lines.push(`👉 Tape \`moi\` pour rejoindre ou \`prêt\` / \`go\` pour démarrer !`);
+      } else {
+        lines.push(`👉 Tape \`prêt\` (ou \`go\`) pour lancer la partie !`);
+      }
+    } else {
+      lines.push(`📍 État : *🟢 En cours* (depuis *${elapsedStr}*)`);
+
+      if (session.type === 'voa') {
+        const active = session.participants?.[session.turnIndex % session.participants.length];
+        const target = session.currentTarget || active;
+        lines.push(`🔄 Tour : *#${session.turnNumber || 1}*`);
+        if (active) {
+          mentions.add(active.jid);
+          if (session.awaitingChoice) {
+            lines.push(`👉 En attente du choix de ${mentionTag(active.jid)} (\`vérité\`, \`action\` ou \`hasard\`)`);
+          } else if (target) {
+            mentions.add(target.jid);
+            lines.push(`🔥 Défi en cours pour ${mentionTag(target.jid)} — un autre joueur tape \`valide\` une fois fait !`);
+          }
+        }
+        if (Array.isArray(session.participants)) {
+          const list = session.participants.map((p) => {
+            mentions.add(p.jid);
+            return mentionTag(p.jid);
+          });
+          lines.push(`👥 Joueurs (${session.participants.length}) : ${list.join(', ')}`);
+        }
+      } else if (session.type === 'kmk') {
+        const active = session.participants?.[session.turnIndex % session.participants.length];
+        lines.push(`🔄 Tour : *#${session.turnNumber || 1}*`);
+        if (active) {
+          mentions.add(active.jid);
+          lines.push(`👉 C'est au tour de ${mentionTag(active.jid)} (puis \`suivant\`)`);
+        }
+      } else if (session.type === 'pendu') {
+        const masked = session.targetWord
+          .split('')
+          .map((ch) => (session.guessedLetters.has(ch) ? ch : '_'))
+          .join(' ');
+        lines.push(`📂 Thème : *${session.theme}* | ❤️ Vies : *${session.lives}/6*`);
+        lines.push(`🔤 Mot : \`${masked}\``);
+      } else if (session.type === 'morpion') {
+        const cur = session.players?.[session.turn];
+        if (cur && !cur.isBot) {
+          mentions.add(cur.jid);
+          lines.push(`👉 Au tour de ${mentionTag(cur.jid)} (${session.turn === 'X' ? '❌' : '⭕'})`);
+        }
+      } else if (session.type === 'p4') {
+        const cur = session.players?.[session.turn];
+        if (cur && !cur.isBot) {
+          mentions.add(cur.jid);
+          lines.push(`👉 Au tour de ${mentionTag(cur.jid)} (${session.turn === 'R' ? '🔴' : '🟡'})`);
+        }
+      } else if (Array.isArray(session.items) && session.items.length > 0) {
+        const roundNum = Math.min(session.currentIndex + 1, session.items.length);
+        lines.push(`🔢 Manche : *${roundNum}/${session.items.length}*`);
+      }
+
+      if (session.scores && session.scores.size > 0) {
+        const top = [...session.scores.entries()]
+          .sort((a, b) => b[1].points - a[1].points)
+          .slice(0, 3)
+          .map(([jid, st], i) => {
+            mentions.add(jid);
+            return `${MEDALS[i] || '•'} ${mentionTag(jid)} (*${st.points} pts*)`;
+          });
+        lines.push(`🏆 Scores actuels : ${top.join(' | ')}`);
+      }
+    }
+
+    lines.push(`\n_Tape \`${config.prefix}stop\` pour arrêter la partie._`);
+    return { text: lines.join('\n'), mentions: [...mentions] };
+  }
+
   clearTimers(session) {
     if (session.roundTimer) {
       clearTimeout(session.roundTimer);

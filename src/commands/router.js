@@ -162,7 +162,14 @@ export async function handleIncomingMessage({
   // Appel direct du bot par son nom :
   // - "Yuri" seul (ou "salut yuri") -> affiche le menu !aide
   // - "Yuri <question>" -> déclenche le cerveau IA de Yuri !
+  // Appel direct du bot par son nom ("yuri", "salut yuri", etc.) -> envoie UNIQUEMENT son sticker signature !
+  // Pour la liste des jeux, les joueurs écrivent "aide" ou "!aide".
   const normFull = normalizeText(trimmed);
+  if (normFull === 'aide' || normFull === 'menu' || normFull === 'jeux') {
+    await sendMessage(chatJid, buildHelpMessage());
+    return;
+  }
+
   if (
     ['yuri', 'hey yuri', 'salut yuri', 'bonjour yuri', 'bonsoir yuri', 'coucou yuri', 'yo yuri'].includes(
       normFull
@@ -171,8 +178,9 @@ export async function handleIncomingMessage({
     const yuriSticker = await scoreRepository.getRandomSticker('yuri');
     if (yuriSticker) {
       await sendSticker(chatJid, yuriSticker);
+    } else {
+      await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 12 jeux !`);
     }
-    await sendMessage(chatJid, buildHelpMessage());
     return;
   }
 
@@ -416,12 +424,16 @@ export async function handleIncomingMessage({
       case 'help':
       case 'menu':
       case 'jeux':
-      case 'yuri': {
-        if (cmd === 'yuri') {
-          const yuriSticker = await scoreRepository.getRandomSticker('yuri');
-          if (yuriSticker) await sendSticker(chatJid, yuriSticker);
-        }
         await sendMessage(chatJid, buildHelpMessage());
+        return;
+
+      case 'yuri': {
+        const yuriSticker = await scoreRepository.getRandomSticker('yuri');
+        if (yuriSticker) {
+          await sendSticker(chatJid, yuriSticker);
+        } else {
+          await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 12 jeux !`);
+        }
         return;
       }
 

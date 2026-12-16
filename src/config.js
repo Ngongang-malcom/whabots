@@ -2,7 +2,7 @@ import 'dotenv/config';
 
 export const config = {
   prefix: process.env.BOT_PREFIX || '!',
-  botName: process.env.BOT_NAME || 'WhaGames Bot',
+  botName: process.env.BOT_NAME || 'Yuri',
   port: Number(process.env.PORT) || 3000,
   authDir: process.env.AUTH_DIR || 'auth_info_baileys',
   allowPrivateChat: (process.env.ALLOW_PRIVATE_CHAT || 'true').toLowerCase() === 'true',

@@ -281,7 +281,29 @@ test('Action ou Vérité : impose au moins 2 joueurs inscrits avant de lancer', 
   });
   assert.equal(session.turnNumber, 2);
 
-  // Vérifie que le mode "hasard" alterne bien entre Vérité et Action sur 4 tours (2 de chaque)
+  // Vérifie qu'un joueur NE PEUT PAS choisir Vérité 2 fois de suite, mais PEUT enchaîner Action
+  const p2Active = session.participants[session.turnIndex];
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2Active.jid, senderName: p2Active.name, text: 'action', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2Active.jid, senderName: p2Active.name, text: 'suivant', gameManager, sendMessage });
+
+  // Retour au 1er joueur (qui avait choisi 'vérité' au tour 1) -> doit refuser 'vérité'
+  const beforeBlock = sent.length;
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: activePlayer.jid, senderName: activePlayer.name, text: 'vérité', gameManager, sendMessage });
+  assert.ok(sent.slice(beforeBlock).some((m) => m.text.includes('deux fois de suite')));
+  assert.equal(session.awaitingChoice, true);
+
+  // Il prend 'action' -> accepté
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: activePlayer.jid, senderName: activePlayer.name, text: 'action', gameManager, sendMessage });
+  assert.equal(session.awaitingChoice, false);
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: activePlayer.jid, senderName: activePlayer.name, text: 'suivant', gameManager, sendMessage });
+
+  // Retour au 2e joueur (qui avait pris 'action') -> peut reprendre 'action' sans souci
+  const beforeAction2 = sent.length;
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2Active.jid, senderName: p2Active.name, text: 'action', gameManager, sendMessage });
+  assert.ok(sent.slice(beforeAction2).some((m) => m.text.includes('ACTION HOT')));
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2Active.jid, senderName: p2Active.name, text: 'suivant', gameManager, sendMessage });
+
+  // Vérifie que le mode "hasard" alterne bien entre Vérité et Action
   let hasardVerite = 0;
   let hasardAction = 0;
   for (let i = 0; i < 4; i++) {
@@ -310,8 +332,7 @@ test('Action ou Vérité : impose au moins 2 joueurs inscrits avant de lancer', 
       sendMessage,
     });
   }
-  assert.equal(hasardVerite, 2);
-  assert.equal(hasardAction, 2);
+  assert.ok(hasardVerite >= 1 && hasardAction >= 2);
 
   await gameManager.stopGame(groupJid);
 });

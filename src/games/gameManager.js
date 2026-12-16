@@ -954,6 +954,7 @@ export class GameManager {
       turnNumber: 1,
       awaitingChoice: true, // true = attend "verite"/"action", false = attend "suivant"/"fait"
       randomBag: shuffle(['verite', 'action', 'verite', 'action']),
+      lastChoiceByPlayer: new Map(), // playerJid -> 'verite' | 'action'
       scores: new Map(),
       currentIndex: 1,
       roundActive: false,
@@ -1036,10 +1037,14 @@ export class GameManager {
     this.resetInactivityTimer(session, 180);
 
     const player = session.participants[session.turnIndex % session.participants.length];
+    const mustDoAction = session.lastChoiceByPlayer?.get(player.jid) === 'verite';
+    const promptLine = mustDoAction
+      ? `⚠️ Tu as pris *Vérité* au tour précédent → ce tour-ci, *ACTION obligatoire* 🔥 ! Tape *action* !`
+      : `👉 Choisis : tape *vérité*, *action* ou *hasard* !`;
+
     await this.sendMessage(
       session.groupJid,
-      `🔥 *Tour ${session.turnNumber} — C’est à ${mentionTag(player.jid)} !*\n\n` +
-        `👉 Choisis : tape *vérité*, *action* ou *hasard* !`,
+      `🔥 *Tour ${session.turnNumber} — C’est à ${mentionTag(player.jid)} !*\n\n${promptLine}`,
       [player.jid]
     );
   }
@@ -1081,6 +1086,21 @@ export class GameManager {
         return true;
       }
 
+      // Règle : impossible de choisir Vérité deux fois de suite pour un même joueur (Action illimitée)
+      const lastChoice = session.lastChoiceByPlayer?.get(playerJid);
+      if (lastChoice === 'verite') {
+        if (!wasRandom && chosenType === 'verite') {
+          await this.sendMessage(
+            session.groupJid,
+            `🚫 ${mentionTag(playerJid)}, tu ne peux pas choisir *Vérité* deux fois de suite !\n👉 Tape *\`action\`* 🔥 pour ce tour !`,
+            [playerJid]
+          );
+          return true;
+        }
+        chosenType = 'action';
+      }
+
+      session.lastChoiceByPlayer?.set(playerJid, chosenType);
       session.awaitingChoice = false;
       this.resetInactivityTimer(session, 180);
 

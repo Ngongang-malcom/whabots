@@ -17,24 +17,29 @@ function pickRandom(arr) {
 function buildHelpMessage() {
   const p = config.prefix;
   return (
-    `🎮 *${config.botName} — Menu des 11 Jeux*\n\n` +
-    `*🔥 JEUX D'AMBIANCE & SOIRÉE (HOT)*\n` +
-    `• \`${p}voa\` — Action ou Vérité 18+ (200 questions, min 2 joueurs)\n` +
-    `• \`${p}jenaijamais\` (\`${p}jnj\`) — Je n'ai jamais Hot (min 2 joueurs)\n` +
-    `• \`${p}quiest\` (\`${p}qui\`) — Qui est le plus susceptible de… (min 2 joueurs)\n` +
-    `• \`${p}kmk\` — Kiss / Marry / Kill entre membres (min 2 joueurs)\n` +
-    `• \`${p}tupreferes\` (\`${p}tp\`) — Tu préfères ? Dilemmes Hot (tout le groupe)\n\n` +
-    `*🧠 QUIZ, MOTS & RÉFLEXES*\n` +
-    `• \`${p}quiz [nb|thème|niveau]\` — Milliers de questions (11 thèmes : \`${p}quiz categories\`)\n` +
-    `• \`${p}devinette [nb]\` — Énigmes avec indices progressifs\n` +
-    `• \`${p}pendu\` — Mot mystère lettre par lettre\n` +
-    `• \`${p}anagramme [nb]\` — Remettre les lettres dans l'ordre\n` +
-    `• \`${p}calcul [nb|facile|difficile]\` — Course de calcul mental\n` +
-    `• \`${p}morpion [@ami]\` — Morpion 1v1 ou solo contre l'IA\n\n` +
-    `*⚙️ CONTRÔLES & SCORES*\n` +
-    `• \`${p}regles <jeu>\` • \`moi\` (s'inscrire) • \`prêt\` (démarrer)\n` +
-    `• \`${p}indice\` • \`${p}skip\` • \`${p}stop\`\n` +
-    `• \`${p}top\` • \`${p}top global\` • \`${p}profil\``
+    `╭──────────────────╮\n` +
+    `   🎮 *${config.botName.toUpperCase()}*\n` +
+    `╰──────────────────╯\n\n` +
+    `🔥 *JEUX DE SOIRÉE (HOT)*\n` +
+    `1️⃣ *Action ou Vérité 18+*  →  \`${p}voa\`\n` +
+    `2️⃣ *Je n'ai jamais*  →  \`${p}jnj\`\n` +
+    `3️⃣ *Qui est le plus…*  →  \`${p}qui\`\n` +
+    `4️⃣ *Kiss / Marry / Kill*  →  \`${p}kmk\`\n` +
+    `5️⃣ *Tu préfères ?*  →  \`${p}tp\`\n\n` +
+    `🧠 *QUIZ, MOTS & DUELS*\n` +
+    `6️⃣ *Quiz Culture G*  →  \`${p}quiz\`\n` +
+    `7️⃣ *Devinettes*  →  \`${p}devinette\`\n` +
+    `8️⃣ *Le Pendu*  →  \`${p}pendu\`\n` +
+    `9️⃣ *Anagrammes*  →  \`${p}anagramme\`\n` +
+    `🔟 *Calcul mental*  →  \`${p}calcul\`\n` +
+    `1️⃣1️⃣ *Morpion 1v1 / IA*  →  \`${p}morpion\`\n\n` +
+    `────────────────────\n` +
+    `📌 *Commandes utiles*\n` +
+    `• \`${p}regles <jeu>\` — Règles d'un jeu\n` +
+    `• \`${p}quiz categories\` — 11 thèmes de quiz\n` +
+    `• \`${p}top\` / \`${p}profil\` — Classement & stats\n` +
+    `• \`${p}indice\` • \`${p}skip\` • \`${p}stop\`\n\n` +
+    `💡 _Tape la commande ou le numéro (ex: \`${p}1\` ou \`${p}6\`) pour jouer !_`
   );
 }
 
@@ -61,7 +66,20 @@ export async function handleIncomingMessage({
     if (!withoutPrefix) return;
 
     const [rawCmd, ...args] = withoutPrefix.split(/\s+/);
-    const cmd = rawCmd.toLowerCase();
+    const numShortcuts = {
+      1: 'voa',
+      2: 'jnj',
+      3: 'qui',
+      4: 'kmk',
+      5: 'tp',
+      6: 'quiz',
+      7: 'devinette',
+      8: 'pendu',
+      9: 'anagramme',
+      10: 'calcul',
+      11: 'morpion',
+    };
+    const cmd = numShortcuts[rawCmd] || rawCmd.toLowerCase();
 
     switch (cmd) {
       case 'aide':

@@ -428,6 +428,38 @@ class ScoreRepository {
     }
     return nextPoints;
   }
+
+  /**
+   * Charge la liste des JIDs/LIDs créateurs enregistrés dans Supabase.
+   */
+  async loadOwnerJids() {
+    if (!this.useSupabase) return [];
+    const { data, error } = await this.supabase
+      .from('whatsapp_auth')
+      .select('value')
+      .eq('key', 'bot::owner_jids')
+      .maybeSingle();
+
+    if (error || !data || !Array.isArray(data.value)) return [];
+    return data.value;
+  }
+
+  /**
+   * Enregistre un JID/LID créateur dans Supabase de façon permanente.
+   */
+  async saveOwnerJid(jid) {
+    if (!jid) return;
+    const clean = String(jid).replace(/:\d+@/, '@');
+    if (!this.useSupabase) return;
+
+    const current = await this.loadOwnerJids();
+    if (current.includes(clean)) return;
+    const next = [...current, clean];
+
+    await this.supabase
+      .from('whatsapp_auth')
+      .upsert({ key: 'bot::owner_jids', value: next }, { onConflict: 'key' });
+  }
 }
 
 export const scoreRepository = new ScoreRepository();

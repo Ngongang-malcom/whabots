@@ -206,16 +206,19 @@ export class SessionManager {
       }
     };
 
-    const resolveGroupName = async (chatJid) => {
-      if (!chatJid.endsWith('@g.us')) return 'Discussion privée';
+    const resolveGroupInfo = async (chatJid) => {
+      if (!chatJid.endsWith('@g.us')) return { name: 'Discussion privée', participants: [] };
       if (runtime.groupNameCache.has(chatJid)) return runtime.groupNameCache.get(chatJid);
       try {
         const metadata = await sock.groupMetadata(chatJid);
-        const subject = metadata?.subject || 'Groupe WhatsApp';
-        runtime.groupNameCache.set(chatJid, subject);
-        return subject;
+        const info = {
+          name: metadata?.subject || 'Groupe WhatsApp',
+          participants: Array.isArray(metadata?.participants) ? metadata.participants : [],
+        };
+        runtime.groupNameCache.set(chatJid, info);
+        return info;
       } catch {
-        return 'Groupe WhatsApp';
+        return { name: 'Groupe WhatsApp', participants: [] };
       }
     };
 
@@ -308,13 +311,23 @@ export class SessionManager {
               : chatJid;
 
           const normalizedSenderJid = (senderJid || '').replace(/:\d+@/, '@');
-          const rawAltJid =
-            msg.key.participantAlt ||
-            (msg.key.fromMe ? sock.user?.id : '') ||
-            '';
-          const senderAltJid = rawAltJid.replace(/:\d+@/, '@');
+          const groupInfo = await resolveGroupInfo(chatJid);
+          const groupName = groupInfo.name;
+
+          // Résout le numéro réel depuis metadata.participants si WhatsApp envoie un @lid
+          let resolvedAlt = msg.key.participantAlt || (msg.key.fromMe ? sock.user?.id : '') || '';
+          if (!resolvedAlt && isGroup && normalizedSenderJid.endsWith('@lid')) {
+            const match = groupInfo.participants.find(
+              (p) =>
+                (p.lid && p.lid.replace(/:\d+@/, '@') === normalizedSenderJid) ||
+                (p.id && p.id.replace(/:\d+@/, '@') === normalizedSenderJid)
+            );
+            if (match) {
+              resolvedAlt = match.phoneNumber || (match.id?.endsWith('@s.whatsapp.net') ? match.id : '') || '';
+            }
+          }
+          const senderAltJid = String(resolvedAlt).replace(/:\d+@/, '@');
           const senderName = msg.pushName || normalizedSenderJid.split('@')[0];
-          const groupName = await resolveGroupName(chatJid);
           const mentionedJids = (
             msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || []
           ).map((j) => j.replace(/:\d+@/, '@'));

@@ -6,18 +6,32 @@ import { normalizeText } from '../utils/normalize.js';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
 const disabledGroups = new Set();
+const dynamicOwnerJids = new Set();
 const botStartedAt = Date.now();
+const OWNER_CLAIM_CODE = (process.env.OWNER_CLAIM_CODE || 'YURI237').trim().toUpperCase();
+
+// Charge les LIDs/JIDs créateurs déjà enregistrés dans Supabase au démarrage
+scoreRepository.loadOwnerJids?.().then((jids) => {
+  for (const j of jids || []) dynamicOwnerJids.add(j);
+}).catch(() => {});
 
 function mentionTag(jid) {
   return `@${jid.split('@')[0]}`;
 }
 
 /**
- * Vérifie si l'expéditeur est le créateur du bot (compare le numéro complet ou les 9 derniers chiffres).
+ * Vérifie si l'expéditeur est le créateur du bot (numéro, altJID ou LID enregistré via !claim).
  */
 export function isOwnerSender(senderJid = '', senderAltJid = '') {
-  const candidates = [senderJid, senderAltJid]
-    .map((j) => String(j || '').split('@')[0].replace(/\D/g, ''))
+  const cleanSender = String(senderJid || '').replace(/:\d+@/, '@');
+  const cleanAlt = String(senderAltJid || '').replace(/:\d+@/, '@');
+
+  if (dynamicOwnerJids.has(cleanSender) || (cleanAlt && dynamicOwnerJids.has(cleanAlt))) {
+    return true;
+  }
+
+  const candidates = [cleanSender, cleanAlt]
+    .map((j) => j.split('@')[0].replace(/\D/g, ''))
     .filter(Boolean);
 
   for (const cand of candidates) {
@@ -163,6 +177,23 @@ export async function handleIncomingMessage({
       12: 'p4',
     };
     const cmd = numShortcuts[rawCmd] || rawCmd.toLowerCase();
+
+    // Commande d'enregistrement du LID créateur (!claim YURI237)
+    if (cmd === 'claim') {
+      const code = (args[0] || '').trim().toUpperCase();
+      if (code === OWNER_CLAIM_CODE) {
+        const cleanSender = String(senderJid || '').replace(/:\d+@/, '@');
+        dynamicOwnerJids.add(cleanSender);
+        await scoreRepository.saveOwnerJid?.(cleanSender);
+        await sendMessage(
+          chatJid,
+          `👑 Identifiant créateur enregistré de façon permanente ! *${config.botName}* te reconnaîtra désormais dans tous les groupes.\nTape \`${p}admin\` pour ouvrir ton panneau !`
+        );
+      } else {
+        await sendMessage(chatJid, '🔒 Code créateur invalide.');
+      }
+      return;
+    }
 
     // === COMMANDES EXCLUSIVES DU CRÉATEUR ===
     const ownerCommands = new Set([

@@ -308,6 +308,11 @@ export class SessionManager {
               : chatJid;
 
           const normalizedSenderJid = (senderJid || '').replace(/:\d+@/, '@');
+          const rawAltJid =
+            msg.key.participantAlt ||
+            (msg.key.fromMe ? sock.user?.id : '') ||
+            '';
+          const senderAltJid = rawAltJid.replace(/:\d+@/, '@');
           const senderName = msg.pushName || normalizedSenderJid.split('@')[0];
           const groupName = await resolveGroupName(chatJid);
           const mentionedJids = (
@@ -318,6 +323,7 @@ export class SessionManager {
             chatJid,
             groupName,
             senderJid: normalizedSenderJid,
+            senderAltJid,
             senderName,
             text,
             mentionedJids,

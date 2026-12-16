@@ -5,9 +5,50 @@ import { GAME_RULES, formatRulesMessage } from '../data/rules.js';
 import { normalizeText } from '../utils/normalize.js';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
+const disabledGroups = new Set();
+const botStartedAt = Date.now();
 
 function mentionTag(jid) {
   return `@${jid.split('@')[0]}`;
+}
+
+/**
+ * Vérifie si l'expéditeur est le créateur du bot (compare le numéro complet ou les 9 derniers chiffres).
+ */
+export function isOwnerSender(senderJid = '', senderAltJid = '') {
+  const candidates = [senderJid, senderAltJid]
+    .map((j) => String(j || '').split('@')[0].replace(/\D/g, ''))
+    .filter(Boolean);
+
+  for (const cand of candidates) {
+    for (const ownerNum of config.ownerNumbers) {
+      if (!ownerNum) continue;
+      if (cand === ownerNum || cand.endsWith(ownerNum) || ownerNum.endsWith(cand)) {
+        if (Math.min(cand.length, ownerNum.length) >= 9) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function buildAdminHelpMessage() {
+  const p = config.prefix;
+  return (
+    `👑 *PANNEAU CRÉATEUR — ${config.botName.toUpperCase()}*\n` +
+    `_(Commandes exclusivement réservées au créateur)_\n\n` +
+    `• \`${p}desactiver\` — Mettre ${config.botName} en pause dans ce groupe\n` +
+    `• \`${p}activer\` — Réactiver ${config.botName} dans ce groupe\n` +
+    `• \`${p}ajout action <texte>\` — Ajouter une Action hot dans Supabase\n` +
+    `• \`${p}ajout verite <texte>\` — Ajouter une Vérité hot dans Supabase\n` +
+    `• \`${p}donner @joueur <pts>\` — Ajouter des points à un joueur\n` +
+    `• \`${p}retirer @joueur <pts>\` — Retirer des points à un joueur\n` +
+    `• \`${p}resetscores\` — Remettre à zéro les scores de ce groupe\n` +
+    `• \`${p}resetscores global\` — Remettre à zéro TOUS les scores\n` +
+    `• \`${p}forcerstop\` — Couper immédiatement la partie en cours\n` +
+    `• \`${p}statut\` — Voir l'état technique de ${config.botName}`
+  );
 }
 
 function pickRandom(arr) {
@@ -72,6 +113,7 @@ export async function handleIncomingMessage({
   chatJid,
   groupName,
   senderJid,
+  senderAltJid = '',
   senderName,
   text,
   mentionedJids = [],
@@ -83,6 +125,12 @@ export async function handleIncomingMessage({
   if (!trimmed) return;
 
   const p = config.prefix;
+  const isOwner = isOwnerSender(senderJid, senderAltJid);
+
+  // Si le bot est désactivé dans ce groupe, il n'écoute QUE son créateur
+  if (disabledGroups.has(chatJid) && !isOwner) {
+    return;
+  }
 
   if (trimmed.startsWith(p)) {
     const withoutPrefix = trimmed.slice(p.length).trim();
@@ -104,6 +152,144 @@ export async function handleIncomingMessage({
       12: 'p4',
     };
     const cmd = numShortcuts[rawCmd] || rawCmd.toLowerCase();
+
+    // === COMMANDES EXCLUSIVES DU CRÉATEUR ===
+    const ownerCommands = new Set([
+      'admin',
+      'createur',
+      'créateur',
+      'owner',
+      'activer',
+      'desactiver',
+      'désactiver',
+      'ajout',
+      'ajouter',
+      'donner',
+      'retirer',
+      'resetscores',
+      'forcerstop',
+      'statut',
+      'botinfo',
+    ]);
+
+    if (ownerCommands.has(cmd)) {
+      if (!isOwner) {
+        await sendMessage(chatJid, `🔒 Commande réservée exclusivement au créateur de *${config.botName}*.`);
+        return;
+      }
+
+      switch (cmd) {
+        case 'admin':
+        case 'createur':
+        case 'créateur':
+        case 'owner':
+          await sendMessage(chatJid, buildAdminHelpMessage());
+          return;
+
+        case 'desactiver':
+        case 'désactiver':
+          disabledGroups.add(chatJid);
+          if (gameManager.hasActiveGame(chatJid)) {
+            await gameManager.stopGame(chatJid);
+          }
+          await sendMessage(
+            chatJid,
+            `😴 *${config.botName}* est maintenant en pause dans ce groupe. Seul mon créateur peut me réactiver avec \`${p}activer\`.`
+          );
+          return;
+
+        case 'activer':
+          disabledGroups.delete(chatJid);
+          await sendMessage(chatJid, `✅ *${config.botName}* est de nouveau actif dans ce groupe ! 🎮`);
+          return;
+
+        case 'forcerstop':
+          if (!gameManager.hasActiveGame(chatJid)) {
+            await sendMessage(chatJid, 'ℹ️ Aucune partie active dans ce groupe.');
+            return;
+          }
+          gameManager.clearTimers(gameManager.sessions.get(chatJid));
+          gameManager.sessions.delete(chatJid);
+          await sendMessage(chatJid, `🛑 Partie coupée de force par le créateur.`);
+          return;
+
+        case 'ajout':
+        case 'ajouter': {
+          const typeRaw = normalizeText(args[0] || '');
+          const promptText = args.slice(1).join(' ').trim();
+          if (!['action', 'verite'].includes(typeRaw) || promptText.length < 8) {
+            await sendMessage(
+              chatJid,
+              `⚠️ Usage :\n• \`${p}ajout action <texte du défi>\`\n• \`${p}ajout verite <texte de la question>\``
+            );
+            return;
+          }
+          const res = await scoreRepository.addVoaPrompt(typeRaw, promptText);
+          if (!res.ok) {
+            await sendMessage(chatJid, `❌ Erreur lors de l'ajout : ${res.error}`);
+            return;
+          }
+          await sendMessage(
+            chatJid,
+            `✅ Nouvelle *${typeRaw === 'action' ? 'Action' : 'Vérité'}* ajoutée en base Supabase !\n_${promptText}_`
+          );
+          return;
+        }
+
+        case 'donner':
+        case 'retirer': {
+          const targetJid = mentionedJids[0];
+          const amount = Number(args.find((a) => /^\d+$/.test(a)));
+          if (!targetJid || !amount || amount <= 0) {
+            await sendMessage(chatJid, `⚠️ Usage : \`${p}${cmd} @joueur 5\``);
+            return;
+          }
+          const delta = cmd === 'donner' ? amount : -amount;
+          const nextPts = await scoreRepository.adjustPlayerPoints({
+            groupJid: chatJid,
+            groupName,
+            playerJid: targetJid,
+            playerName: targetJid.split('@')[0],
+            delta,
+          });
+          await sendMessage(
+            chatJid,
+            `👑 ${cmd === 'donner' ? `+${amount}` : `-${amount}`} pt(s) pour ${mentionTag(targetJid)} → Nouveau total : *${nextPts ?? '?'} pts*`,
+            [targetJid]
+          );
+          return;
+        }
+
+        case 'resetscores': {
+          const isGlobal = normalizeText(args[0] || '') === 'global';
+          const ok = await scoreRepository.resetScores(isGlobal ? null : chatJid);
+          await sendMessage(
+            chatJid,
+            ok
+              ? isGlobal
+                ? '🧹 Tous les scores globaux ont été remis à zéro.'
+                : '🧹 Les scores de ce groupe ont été remis à zéro.'
+              : '❌ Erreur lors de la réinitialisation des scores.'
+          );
+          return;
+        }
+
+        case 'statut':
+        case 'botinfo': {
+          const uptimeMin = Math.floor((Date.now() - botStartedAt) / 60000);
+          await sendMessage(
+            chatJid,
+            `👑 *Statut de ${config.botName}*\n\n` +
+              `• Stockage : *${scoreRepository.getMode()}*\n` +
+              `• Uptime : *${uptimeMin} min*\n` +
+              `• Parties en cours : *${gameManager.sessions.size}*\n` +
+              `• Groupes en pause : *${disabledGroups.size}*\n` +
+              `• Créateur reconnu : *${config.ownerNumbers.join(', ')}*`
+          );
+          return;
+        }
+      }
+    }
 
     switch (cmd) {
       case 'aide':

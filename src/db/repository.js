@@ -332,6 +332,102 @@ class ScoreRepository {
     const pool = unseen.length > 0 ? unseen : mapped;
     return pool[Math.floor(Math.random() * pool.length)];
   }
+
+  /**
+   * Ajoute une nouvelle Action ou Vérité directement dans Supabase (`voa_prompts`).
+   */
+  async addVoaPrompt(type, prompt) {
+    const safeType = type === 'action' ? 'action' : 'verite';
+    const cleanPrompt = (prompt || '').trim();
+    if (!cleanPrompt) return { ok: false, error: 'Texte vide.' };
+
+    if (!this.useSupabase) {
+      if (safeType === 'action') DARES.push(cleanPrompt);
+      else TRUTHS.push(cleanPrompt);
+      return { ok: true };
+    }
+
+    const { error } = await this.supabase
+      .from('voa_prompts')
+      .insert({ type: safeType, intensity: 'hot', prompt: cleanPrompt });
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: true };
+  }
+
+  /**
+   * Remet à zéro les scores d'un groupe (ou de tous les groupes si groupJid === null).
+   */
+  async resetScores(groupJid = null) {
+    if (!this.useSupabase) {
+      if (!groupJid) {
+        this.memoryScores.clear();
+      } else {
+        for (const key of this.memoryScores.keys()) {
+          if (key.startsWith(`${groupJid}::`)) this.memoryScores.delete(key);
+        }
+      }
+      return true;
+    }
+
+    let query = this.supabase.from('group_scores').delete();
+    if (groupJid) query = query.eq('group_jid', groupJid);
+    else query = query.neq('group_jid', '');
+
+    const { error } = await query;
+    if (error) {
+      console.error('Erreur Supabase (resetScores):', error.message);
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Ajoute ou retire des points à un joueur dans un groupe (commande créateur).
+   */
+  async adjustPlayerPoints({ groupJid, groupName, playerJid, playerName, delta }) {
+    await this.ensureGroupAndPlayer(groupJid, groupName, playerJid, playerName);
+
+    if (!this.useSupabase) {
+      const key = `${groupJid}::${playerJid}`;
+      const existing = this.memoryScores.get(key) || {
+        group_jid: groupJid,
+        player_jid: playerJid,
+        points: 0,
+        quiz_correct: 0,
+        riddle_correct: 0,
+        games_won: 0,
+        current_streak: 0,
+        best_streak: 0,
+      };
+      existing.points = Math.max(0, existing.points + delta);
+      this.memoryScores.set(key, existing);
+      return existing.points;
+    }
+
+    const { data: existing } = await this.supabase
+      .from('group_scores')
+      .select('points')
+      .eq('group_jid', groupJid)
+      .eq('player_jid', playerJid)
+      .maybeSingle();
+
+    const nextPoints = Math.max(0, (existing?.points || 0) + delta);
+    const { error } = await this.supabase
+      .from('group_scores')
+      .upsert(
+        { group_jid: groupJid, player_jid: playerJid, points: nextPoints },
+        { onConflict: 'group_jid,player_jid' }
+      );
+
+    if (error) {
+      console.error('Erreur Supabase (adjustPlayerPoints):', error.message);
+      return null;
+    }
+    return nextPoints;
+  }
 }
 
 export const scoreRepository = new ScoreRepository();

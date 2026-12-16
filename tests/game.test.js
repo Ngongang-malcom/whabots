@@ -545,3 +545,30 @@ test('Réactions ❌ sur mauvaise réponse et ✅ sur bonne réponse (Quiz & Cal
 
   await gameManager.stopGame(groupJid);
 });
+
+test('Commandes créateur : bloquées pour les autres, autorisées pour 237693048678', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'owner-test@g.us';
+  const ownerJid = '237693048678@s.whatsapp.net';
+  const randomJid = '237699999999@s.whatsapp.net';
+
+  // Un joueur lambda tente !admin -> bloqué
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: '!admin', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('réservée exclusivement au créateur'));
+
+  // Le créateur (693048678) fait !admin -> accès autorisé
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: ownerJid, senderName: 'Malcom', text: '!admin', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('PANNEAU CRÉATEUR'));
+
+  // Le créateur désactive le bot dans le groupe -> ignore les autres joueurs
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: ownerJid, senderName: 'Malcom', text: '!desactiver', gameManager, sendMessage });
+  const countBefore = sent.length;
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: '!aide', gameManager, sendMessage });
+  assert.equal(sent.length, countBefore);
+
+  // Le créateur réactive le bot
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: ownerJid, senderName: 'Malcom', text: '!activer', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('de nouveau actif'));
+});

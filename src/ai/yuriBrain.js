@@ -49,12 +49,12 @@ class YuriBrain {
   }
 
   async callGemini({ contents, systemInstruction, responseMimeType = null }) {
-    const model =
-      (config.geminiModel || 'gemini-3.5-flash-lite')
-        .trim()
-        .replace(/^["']|["']$/g, '')
-        .replace(/^models\//i, '')
-        .replace(/\s+/g, '') || 'gemini-3.5-flash-lite';
+    const candidate = (config.geminiModel || '')
+      .trim()
+      .replace(/^["']|["']$/g, '')
+      .replace(/^models\//i, '')
+      .replace(/[^a-zA-Z0-9._-]/g, '');
+    const model = /^gemini-[a-z0-9.-]+$/i.test(candidate) ? candidate : 'gemini-3.5-flash-lite';
     const apiKey = (config.geminiApiKey || '').trim().replace(/^["']|["']$/g, '');
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
 

@@ -555,7 +555,7 @@ class ScoreRepository {
    * Sauvegarde un sticker WhatsApp (.webp Buffer) dans Supabase (`bot_stickers`).
    */
   async saveSticker({ category = 'general', buffer, addedBy = '' }) {
-    const allowed = new Set(['bravo', 'ndem', 'rire', 'hot', 'general']);
+    const allowed = new Set(['bravo', 'ndem', 'rire', 'hot', 'amour', 'general']);
     const safeCat = allowed.has(category) ? category : 'general';
     const webpBase64 = Buffer.from(buffer).toString('base64');
 

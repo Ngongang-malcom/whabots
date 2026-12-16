@@ -126,7 +126,7 @@ function buildHelpMessage() {
     `• \`${p}indice\` (joker 50/50) • \`${p}skip\` (passer) • \`${p}stop\` (arrêter)\n` +
     `• \`${p}top\` (groupe) • \`${p}top global\` • \`${p}profil\` • \`${p}vip\` (avantages Top 3)\n` +
     `• \`${p}montitre <surnom>\` — Titre perso réservé au Top 3\n` +
-    `• \`${p}savesticker [bravo|ndem|rire|hot]\` • \`${p}st [cat]\` — Tes stickers WhatsApp !\n\n` +
+    `• \`${p}savesticker [bravo|ndem|rire|hot|amour]\` • \`${p}st [cat]\` — Tes stickers WhatsApp !\n\n` +
     `👑 _Créé par *${config.ownerName}*_`
   );
 }
@@ -172,7 +172,13 @@ export async function handleIncomingMessage({
     return;
   }
 
+  const COMPLIMENT_REGEX =
+    /\b(merci|bravo|je t aime|jetaime|t aime|taime|meilleur|meilleure|genial|geniale|incroyable|trop fort|trop forte|tu geres|t es fort|t es forte|mon coeur|mignon|mignonne|bg|boss|champion|magnifique|super|parfait|parfaite|adore|love|bisou|bisous|coeur|chouchou|cool|top)\b/i;
+
   const yuriPromptMatch = trimmed.match(/^(?:hey\s+|salut\s+|yo\s+)?yuri[\s,:\-?!]+(.+)$/i);
+  const mentionsYuriWithCompliment =
+    /\byuri\b/i.test(normFull) && COMPLIMENT_REGEX.test(normFull);
+
   if (yuriPromptMatch && yuriPromptMatch[1]?.trim()) {
     const reply = await yuriBrain.ask({
       groupJid: chatJid,
@@ -181,6 +187,36 @@ export async function handleIncomingMessage({
       prompt: yuriPromptMatch[1].trim(),
     });
     await sendMessage(chatJid, reply);
+    if (mentionsYuriWithCompliment) {
+      const buf =
+        (await scoreRepository.getRandomSticker('amour')) ||
+        (await scoreRepository.getRandomSticker('bravo')) ||
+        (await scoreRepository.getRandomSticker());
+      if (buf) await sendSticker(chatJid, buf);
+    }
+    return;
+  }
+
+  // Compliment / mot doux adressé à Yuri (ex: "merci yuri", "je t'aime yuri", "tu gères yuri")
+  if (mentionsYuriWithCompliment) {
+    const buf =
+      (await scoreRepository.getRandomSticker('amour')) ||
+      (await scoreRepository.getRandomSticker('bravo')) ||
+      (await scoreRepository.getRandomSticker());
+    if (buf) {
+      await sendSticker(chatJid, buf);
+    }
+    if (yuriBrain.isEnabled()) {
+      const reply = await yuriBrain.ask({
+        groupJid: chatJid,
+        senderName,
+        isOwner,
+        prompt: trimmed,
+      });
+      await sendMessage(chatJid, reply);
+    } else {
+      await sendMessage(chatJid, `🥰 Merci beaucoup ${mentionTag(senderJid)} ! Tu gères aussi 🔥`, [senderJid]);
+    }
     return;
   }
 
@@ -478,8 +514,17 @@ export async function handleIncomingMessage({
       case 'savesticker':
       case 'savest': {
         const rawCat = normalizeText(args[0] || 'general');
-        const validCats = ['bravo', 'ndem', 'rire', 'hot', 'general'];
-        const category = validCats.includes(rawCat) ? rawCat : 'general';
+        const catAliases = {
+          amour: 'amour',
+          love: 'amour',
+          coeur: 'amour',
+          compliment: 'amour',
+          merci: 'amour',
+          doux: 'amour',
+        };
+        const mappedCat = catAliases[rawCat] || rawCat;
+        const validCats = ['bravo', 'ndem', 'rire', 'hot', 'amour', 'general'];
+        const category = validCats.includes(mappedCat) ? mappedCat : 'general';
         const buffer = await getStickerBuffer();
         if (!buffer) {
           await sendMessage(
@@ -487,7 +532,7 @@ export async function handleIncomingMessage({
             `🎨 *Comment enregistrer ton sticker :*\n` +
               `1️⃣ *Réponds* à n'importe quel sticker avec \`${p}savesticker ${category}\`\n` +
               `2️⃣ Ou envoie d'abord ton sticker, puis tape juste \`${p}savesticker ${category}\` !\n\n` +
-              `📂 Catégories : \`bravo\`, \`ndem\`, \`rire\`, \`hot\`, \`general\``
+              `📂 Catégories : \`bravo\`, \`ndem\`, \`rire\`, \`hot\`, \`amour\`, \`general\``
           );
           return;
         }
@@ -510,7 +555,7 @@ export async function handleIncomingMessage({
       case 'st':
       case 'sticker': {
         const rawCat = normalizeText(args[0] || '');
-        const validCats = ['bravo', 'ndem', 'rire', 'hot', 'general'];
+        const validCats = ['bravo', 'ndem', 'rire', 'hot', 'amour', 'general'];
         const category = validCats.includes(rawCat) ? rawCat : null;
         const buf = await scoreRepository.getRandomSticker(category);
         if (!buf) {

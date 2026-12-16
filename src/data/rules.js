@@ -66,6 +66,7 @@ export const GAME_RULES = {
       `Pour t’inscrire, tape simplement *moi* (ou *je joue* / *${p}rejoindre*).`,
       'Une fois tous les joueurs inscrits, tape *prêt* (ou *go*) pour commencer !',
       'À ton tour, choisis entre *vérité*, *action* ou *hasard* (200 questions hot 18+ en base de données !).',
+      'Quand une action ou vérité demande de mentionner ou choisir quelqu’un du groupe, choisis une personne *du sexe opposé* !',
       `Une fois le défi fait ou la vérité avouée, tape *suivant* (ou *fait*) pour passer au joueur suivant, ou *${p}stop* pour arrêter.`,
     ],
   },

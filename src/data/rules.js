@@ -73,12 +73,12 @@ export const GAME_RULES = {
     title: '🔥 ACTION OU VÉRITÉ (Édition Hot)',
     rules: [
       'Il faut *au moins 2 joueurs* inscrits avant de lancer la partie.',
-      `Pour t’inscrire, tape simplement *moi* (ou *je joue* / *${p}rejoindre*).`,
-      'Une fois tous les joueurs inscrits, tape *prêt* (ou *go*) pour commencer !',
+      `Pour t’inscrire, tape simplement *moi* (ou *je joue* / *${p}rejoindre*), puis *prêt* (ou *go*).`,
       'À ton tour, choisis entre *vérité*, *action* ou *hasard* (245+ questions & défis hot 18+ en base !).',
       '🚫 *Interdiction de choisir Vérité 2 fois de suite* (mais tu peux enchaîner *Action* autant de fois que tu veux 🔥).',
-      'Quand une action ou vérité demande de mentionner ou choisir quelqu’un du groupe, choisis une personne *du sexe opposé* !',
-      `Une fois le défi fait ou la vérité avouée, tape *suivant* (ou *fait*) pour passer au joueur suivant, ou *${p}stop* pour arrêter.`,
+      'Quand une action ou vérité demande de mentionner quelqu’un du groupe, choisis une personne *du sexe opposé* !',
+      '✅ *Validation par les autres* : un autre joueur doit taper *`valide`* pour confirmer le défi et donner *+2 pts* (interdit de s’auto-valider !).',
+      '🃏 *1 Carte Joker par joueur/partie* : *`joker renvoi`* 🔄 (renvoie au joueur précédent), *`joker cible @ami`* 🎯 (transfère à un inscrit) ou *`joker bouclier`* 🛡️ (esquive sans pénalité).',
     ],
   },
   jenaijamais: {

@@ -259,6 +259,7 @@ test('Action ou Vérité : impose au moins 2 joueurs inscrits avant de lancer', 
   assert.equal(session.status, 'active');
 
   const activePlayer = session.participants[session.turnIndex];
+  const otherPlayer = session.participants[(session.turnIndex + 1) % 2];
   await handleIncomingMessage({
     chatJid: groupJid,
     groupName: 'Test',
@@ -270,21 +271,26 @@ test('Action ou Vérité : impose au moins 2 joueurs inscrits avant de lancer', 
   });
   assert.ok(sent.some((m) => m.text.includes('VÉRITÉ HOT')));
 
-  await handleIncomingMessage({
-    chatJid: groupJid,
-    groupName: 'Test',
-    senderJid: activePlayer.jid,
-    senderName: activePlayer.name,
-    text: 'suivant',
-    gameManager,
-    sendMessage,
-  });
-  assert.equal(session.turnNumber, 2);
+  // Auto-validation interdite !
+  const beforeSelf = sent.length;
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: activePlayer.jid, senderName: activePlayer.name, text: 'valide', gameManager, sendMessage });
+  assert.ok(sent.slice(beforeSelf).some((m) => m.text.includes("auto-valider")));
+  assert.equal(session.turnNumber, 1);
 
-  // Vérifie qu'un joueur NE PEUT PAS choisir Vérité 2 fois de suite, mais PEUT enchaîner Action
-  const p2Active = session.participants[session.turnIndex];
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2Active.jid, senderName: p2Active.name, text: 'action', gameManager, sendMessage });
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2Active.jid, senderName: p2Active.name, text: 'suivant', gameManager, sendMessage });
+  // Un AUTRE joueur valide -> +2 pts et passage au tour 2
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: otherPlayer.jid, senderName: otherPlayer.name, text: 'valide', gameManager, sendMessage });
+  assert.equal(session.turnNumber, 2);
+  assert.equal(session.scores.get(activePlayer.jid).points, 2);
+
+  // Tour 2 (otherPlayer) : prend 'action' puis utilise Joker Renvoi 🔄 -> renvoie au joueur précédent (activePlayer)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: otherPlayer.jid, senderName: otherPlayer.name, text: 'action', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: otherPlayer.jid, senderName: otherPlayer.name, text: 'joker renvoi', gameManager, sendMessage });
+  assert.equal(session.currentTarget.jid, activePlayer.jid);
+  assert.equal(session.usedJokers.has(otherPlayer.jid), true);
+
+  // otherPlayer valide le défi fait par activePlayer -> passage au tour 3
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: otherPlayer.jid, senderName: otherPlayer.name, text: 'valide', gameManager, sendMessage });
+  assert.equal(session.turnNumber, 3);
 
   // Retour au 1er joueur (qui avait choisi 'vérité' au tour 1) -> doit refuser 'vérité'
   const beforeBlock = sent.length;
@@ -292,22 +298,27 @@ test('Action ou Vérité : impose au moins 2 joueurs inscrits avant de lancer', 
   assert.ok(sent.slice(beforeBlock).some((m) => m.text.includes('deux fois de suite')));
   assert.equal(session.awaitingChoice, true);
 
-  // Il prend 'action' -> accepté
+  // Il prend 'action' puis utilise son Joker Bouclier 🛡️ -> esquive et passe au tour 4
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: activePlayer.jid, senderName: activePlayer.name, text: 'action', gameManager, sendMessage });
-  assert.equal(session.awaitingChoice, false);
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: activePlayer.jid, senderName: activePlayer.name, text: 'suivant', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: activePlayer.jid, senderName: activePlayer.name, text: 'joker bouclier', gameManager, sendMessage });
+  assert.equal(session.turnNumber, 4);
+  assert.equal(session.usedJokers.has(activePlayer.jid), true);
 
-  // Retour au 2e joueur (qui avait pris 'action') -> peut reprendre 'action' sans souci
-  const beforeAction2 = sent.length;
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2Active.jid, senderName: p2Active.name, text: 'action', gameManager, sendMessage });
-  assert.ok(sent.slice(beforeAction2).some((m) => m.text.includes('ACTION HOT')));
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2Active.jid, senderName: p2Active.name, text: 'suivant', gameManager, sendMessage });
+  // Retour au 2e joueur -> peut reprendre 'action' et ne peut PAS réutiliser de joker (déjà utilisé)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: otherPlayer.jid, senderName: otherPlayer.name, text: 'action', gameManager, sendMessage });
+  const before2ndJoker = sent.length;
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: otherPlayer.jid, senderName: otherPlayer.name, text: 'joker bouclier', gameManager, sendMessage });
+  assert.ok(sent.slice(before2ndJoker).some((m) => m.text.includes('déjà utilisé')));
+
+  // activePlayer valide -> tour 5
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: activePlayer.jid, senderName: activePlayer.name, text: 'valide', gameManager, sendMessage });
 
   // Vérifie que le mode "hasard" alterne bien entre Vérité et Action
   let hasardVerite = 0;
   let hasardAction = 0;
   for (let i = 0; i < 4; i++) {
     const p = session.participants[session.turnIndex];
+    const validator = session.participants[(session.turnIndex + 1) % 2];
     const before = sent.length;
     await handleIncomingMessage({
       chatJid: groupJid,
@@ -325,9 +336,9 @@ test('Action ou Vérité : impose au moins 2 joueurs inscrits avant de lancer', 
     await handleIncomingMessage({
       chatJid: groupJid,
       groupName: 'Test',
-      senderJid: p.jid,
-      senderName: p.name,
-      text: 'suivant',
+      senderJid: validator.jid,
+      senderName: validator.name,
+      text: 'valide',
       gameManager,
       sendMessage,
     });

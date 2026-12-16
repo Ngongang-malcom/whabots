@@ -17,6 +17,8 @@ import { isAnswerMatch, normalizeText, shuffle } from '../utils/normalize.js';
 const READY_KEYWORDS = new Set(['pret', 'prete', 'prets', 'pretes', 'go', 'ready', 'ok', 'oui', 'commencer', 'demarrer', 'start']);
 const JOIN_KEYWORDS = new Set(['moi', 'je joue', 'present', 'presente', 'in', 'rejoindre', 'participe', 'je participe']);
 const VOA_NEXT_KEYWORDS = new Set(['suivant', 'fait', 'next', 'ok', 'valide', 'termine', 'done', 'tour suivant']);
+const VOA_VALIDATE_KEYWORDS = new Set(['valide', 'valider', 'valid', 'ok valide', 'confirme', 'approuve', 'gg']);
+const VOA_REFUSE_KEYWORDS = new Set(['refus', 'refuse', 'abandon', 'abandonne', 'poule mouillee']);
 const LOBBY_GAME_TYPES = new Set(['voa', 'jenaijamais', 'quiest', 'kmk']);
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
@@ -953,7 +955,11 @@ export class GameManager {
       participants: [{ jid: hostJid, name: hostName }],
       turnIndex: 0,
       turnNumber: 1,
-      awaitingChoice: true, // true = attend "verite"/"action", false = attend "suivant"/"fait"
+      awaitingChoice: true, // true = attend "verite"/"action", false = attend validation par un autre joueur ou joker
+      currentTarget: null, // { jid, name } — joueur qui doit exécuter le défi en cours (peut changer via Joker)
+      previousPlayer: null, // { jid, name } — joueur du tour précédent (pour Joker Renvoi)
+      currentPrompt: null, // { id, type, prompt }
+      usedJokers: new Set(), // playerJid -> 1 seul joker par joueur par partie
       randomBag: shuffle(['verite', 'action', 'verite', 'action']),
       lastChoiceByPlayer: new Map(), // playerJid -> 'verite' | 'action'
       scores: new Map(),
@@ -1050,7 +1056,7 @@ export class GameManager {
     );
   }
 
-  async handleTruthOrDareMove(session, playerJid, playerName, text) {
+  async handleTruthOrDareMove(session, playerJid, playerName, text, mentionedJids = [], messageKey = null) {
     const norm = normalizeText(text);
 
     // Permet à de nouveaux joueurs de rejoindre même en cours de partie
@@ -1103,27 +1109,13 @@ export class GameManager {
 
       session.lastChoiceByPlayer?.set(playerJid, chosenType);
       session.awaitingChoice = false;
+      session.currentTarget = { jid: currentPlayer.jid, name: playerName || currentPlayer.name };
       this.resetInactivityTimer(session, 180);
 
       const recentIds = this.getRecentIds(session.groupJid);
       const picked = await scoreRepository.getVoaPrompt(chosenType, recentIds);
       this.rememberQuestionId(session.groupJid, picked.id);
-
-      // Crédite +1 pt de participation
-      const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
-      prev.name = playerName;
-      prev.points += 1;
-      prev.correct += 1;
-      session.scores.set(playerJid, prev);
-
-      await scoreRepository.recordCorrectAnswer({
-        groupJid: session.groupJid,
-        groupName: session.groupName,
-        playerJid,
-        playerName,
-        gameType: 'voa',
-        points: 1,
-      });
+      session.currentPrompt = picked;
 
       const prefixRandom = wasRandom ? '🎲 *Hasard →* ' : '';
       const header =
@@ -1131,17 +1123,171 @@ export class GameManager {
           ? `${prefixRandom}💬 *VÉRITÉ HOT pour ${mentionTag(currentPlayer.jid)} :*`
           : `${prefixRandom}🔥 *ACTION HOT pour ${mentionTag(currentPlayer.jid)} :*`;
 
+      const jokerHint = !session.usedJokers.has(currentPlayer.jid)
+        ? `\n🃏 _Ton Joker dispo : \`joker renvoi\` 🔄 | \`joker cible @ami\` 🎯 | \`joker bouclier\` 🛡️_`
+        : '';
+
       await this.sendMessage(
         session.groupJid,
         `${header}\n\n_${picked.prompt}_\n\n` +
-          `_Quand c'est fait/répondu, tape *\`suivant\`* (ou *\`fait\`*) pour passer au joueur suivant !_`,
+          `✅ _Un *autre joueur* doit taper *\`valide\`* une fois le défi réussi pour offrir *+2 pts* à ${mentionTag(currentPlayer.jid)} !_` +
+          jokerHint,
         [currentPlayer.jid]
       );
       return true;
     }
 
-    // Attente de "suivant" / "fait" pour passer au joueur suivant
-    if (VOA_NEXT_KEYWORDS.has(norm)) {
+    // --- PHASE D'EXÉCUTION : JOKERS, VALIDATION PAR UN AUTRE JOUEUR, OU REFUS ---
+    const target = session.currentTarget || currentPlayer;
+
+    // 1. Cartes Joker (uniquement utilisables par le joueur ciblé, 1 fois par partie)
+    if (norm.startsWith('joker') || norm === 'bouclier' || norm === 'renvoi') {
+      if (playerJid !== target.jid) {
+        await this.sendMessage(
+          session.groupJid,
+          `⏳ Seul ${mentionTag(target.jid)} peut utiliser un Joker sur ce défi !`,
+          [target.jid]
+        );
+        return true;
+      }
+
+      if (session.usedJokers.has(playerJid)) {
+        await this.sendMessage(
+          session.groupJid,
+          `🚫 ${mentionTag(playerJid)}, tu as déjà utilisé ton unique Joker dans cette partie !`,
+          [playerJid]
+        );
+        return true;
+      }
+
+      // 🛡️ Joker Bouclier : esquive sans pénalité et passe au tour suivant
+      if (norm.includes('bouclier') || norm.includes('shield')) {
+        session.usedJokers.add(playerJid);
+        await this.reactMessage(session.groupJid, messageKey, '🛡️');
+        await this.sendMessage(
+          session.groupJid,
+          `🛡️ *JOKER BOUCLIER activé par ${mentionTag(playerJid)} !*\nDéfi esquivé sans pénalité — on passe au tour suivant !`,
+          [playerJid]
+        );
+        session.previousPlayer = currentPlayer;
+        session.turnIndex = (session.turnIndex + 1) % session.participants.length;
+        session.turnNumber += 1;
+        session.currentIndex = session.turnNumber;
+        await this.promptCurrentVoaPlayer(session);
+        return true;
+      }
+
+      // 🔄 Joker Renvoi : renvoie le défi au joueur précédent
+      if (norm.includes('renvoi') || norm.includes('miroir')) {
+        if (!session.previousPlayer || session.previousPlayer.jid === playerJid) {
+          await this.sendMessage(
+            session.groupJid,
+            `⚠️ Impossible d'utiliser *Joker Renvoi* maintenant (aucun joueur précédent valide). Ton Joker n'est pas consommé !`
+          );
+          return true;
+        }
+        session.usedJokers.add(playerJid);
+        const prevTarget = session.previousPlayer;
+        session.currentTarget = prevTarget;
+        await this.reactMessage(session.groupJid, messageKey, '🔄');
+        await this.sendMessage(
+          session.groupJid,
+          `🔄 *JOKER RENVOI activé par ${mentionTag(playerJid)} !*\n\n` +
+            `🔥 Le défi est renvoyé à ${mentionTag(prevTarget.jid)} :\n` +
+            `_${session.currentPrompt?.prompt || ''}_\n\n` +
+            `✅ _Un autre joueur tape *\`valide\`* une fois fait pour lui donner *+2 pts* !_`,
+          [playerJid, prevTarget.jid]
+        );
+        return true;
+      }
+
+      // 🎯 Joker Cible @ami : transfère le défi à un autre inscrit mentionné
+      if (norm.includes('cible')) {
+        const chosenJid = mentionedJids.find((j) => j !== playerJid);
+        const chosenParticipant = session.participants.find((p) => p.jid === chosenJid);
+        if (!chosenParticipant) {
+          await this.sendMessage(
+            session.groupJid,
+            `🎯 Mentionne un *autre joueur inscrit* ! Exemple : *\`joker cible @ami\`* (ton Joker n'est pas consommé).`
+          );
+          return true;
+        }
+        session.usedJokers.add(playerJid);
+        session.currentTarget = chosenParticipant;
+        await this.reactMessage(session.groupJid, messageKey, '🎯');
+        await this.sendMessage(
+          session.groupJid,
+          `🎯 *JOKER CIBLE activé par ${mentionTag(playerJid)} !*\n\n` +
+            `🔥 Le défi est transféré à ${mentionTag(chosenParticipant.jid)} :\n` +
+            `_${session.currentPrompt?.prompt || ''}_\n\n` +
+            `✅ _Un autre joueur tape *\`valide\`* une fois fait pour lui donner *+2 pts* !_`,
+          [playerJid, chosenParticipant.jid]
+        );
+        return true;
+      }
+
+      await this.sendMessage(
+        session.groupJid,
+        `🃏 *Cartes Joker disponibles (1 seule par partie) :*\n` +
+          `• \`joker renvoi\` 🔄 — renvoie le défi au joueur précédent\n` +
+          `• \`joker cible @ami\` 🎯 — transfère le défi à un autre inscrit\n` +
+          `• \`joker bouclier\` 🛡️ — esquive le défi sans pénalité`
+      );
+      return true;
+    }
+
+    // 2. Validation par un AUTRE joueur -> +2 pts au joueur qui a fait le défi
+    if (VOA_VALIDATE_KEYWORDS.has(norm)) {
+      if (playerJid === target.jid) {
+        await this.reactMessage(session.groupJid, messageKey, '🚫');
+        await this.sendMessage(
+          session.groupJid,
+          `🚫 ${mentionTag(playerJid)}, tu ne peux pas t'auto-valider !\n👉 Un *autre joueur* doit taper *\`valide\`* pour confirmer que le défi est fait (ou tape *\`refus\`* pour passer).`,
+          [playerJid]
+        );
+        return true;
+      }
+
+      await this.reactMessage(session.groupJid, messageKey, '✅');
+      const pts = 2;
+      const prev = session.scores.get(target.jid) || { name: target.name, points: 0, correct: 0 };
+      prev.name = target.name;
+      prev.points += pts;
+      prev.correct += 1;
+      session.scores.set(target.jid, prev);
+
+      await scoreRepository.recordCorrectAnswer({
+        groupJid: session.groupJid,
+        groupName: session.groupName,
+        playerJid: target.jid,
+        playerName: target.name,
+        gameType: 'voa',
+        points: pts,
+      });
+
+      await this.sendMessage(
+        session.groupJid,
+        `✅ *Défi validé par ${mentionTag(playerJid)} !* *+${pts} pts* pour ${mentionTag(target.jid)} 🔥`,
+        [playerJid, target.jid]
+      );
+
+      session.previousPlayer = currentPlayer;
+      session.turnIndex = (session.turnIndex + 1) % session.participants.length;
+      session.turnNumber += 1;
+      session.currentIndex = session.turnNumber;
+      await this.promptCurrentVoaPlayer(session);
+      return true;
+    }
+
+    // 3. Refus / Abandon du défi -> 0 pt et passe au joueur suivant
+    if (VOA_REFUSE_KEYWORDS.has(norm) && playerJid === target.jid) {
+      await this.reactMessage(session.groupJid, messageKey, '🐔');
+      await this.sendMessage(
+        session.groupJid,
+        `🐔 ${mentionTag(target.jid)} a refusé le défi ! (0 pt) — on passe au joueur suivant !`,
+        [target.jid]
+      );
+      session.previousPlayer = currentPlayer;
       session.turnIndex = (session.turnIndex + 1) % session.participants.length;
       session.turnNumber += 1;
       session.currentIndex = session.turnNumber;
@@ -1436,7 +1582,7 @@ export class GameManager {
     if (!session.roundActive) return false;
 
     if (session.type === 'voa') {
-      return this.handleTruthOrDareMove(session, playerJid, playerName, text);
+      return this.handleTruthOrDareMove(session, playerJid, playerName, text, mentionedJids, messageKey);
     }
 
     if (session.type === 'kmk') {

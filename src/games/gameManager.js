@@ -1109,10 +1109,10 @@ export class GameManager {
       const picked = await scoreRepository.getVoaPrompt(chosenType, recentIds);
       this.rememberQuestionId(session.groupJid, picked.id);
 
-      // Crédite +5 pts de participation
+      // Crédite +1 pt de participation
       const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
       prev.name = playerName;
-      prev.points += 5;
+      prev.points += 1;
       prev.correct += 1;
       session.scores.set(playerJid, prev);
 
@@ -1122,7 +1122,7 @@ export class GameManager {
         playerJid,
         playerName,
         gameType: 'voa',
-        points: 5,
+        points: 1,
       });
 
       const prefixRandom = wasRandom ? '🎲 *Hasard →* ' : '';
@@ -1467,7 +1467,7 @@ export class GameManager {
 
       const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
       prev.name = playerName;
-      prev.points += 2;
+      prev.points += 1;
       prev.correct += 1;
       session.scores.set(playerJid, prev);
 
@@ -1498,7 +1498,7 @@ export class GameManager {
 
       const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
       prev.name = playerName;
-      prev.points += 2;
+      prev.points += 1;
       prev.correct += 1;
       session.scores.set(playerJid, prev);
 
@@ -1515,7 +1515,7 @@ export class GameManager {
 
       const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
       prev.name = playerName;
-      prev.points += 2;
+      prev.points += 1;
       prev.correct += 1;
       session.scores.set(playerJid, prev);
       return true;
@@ -1622,9 +1622,9 @@ export class GameManager {
     this.clearTimers(session);
 
     const elapsedSec = Math.max(0.5, (Date.now() - session.roundStartedAt) / 1000);
-    const speedBonus = Math.max(0, Math.round(((maxSec - elapsedSec) / maxSec) * 5));
-    const hintPenalty = session.hintsUsedThisRound * 3;
-    const pointsEarned = Math.max(5, basePoints + speedBonus - hintPenalty);
+    // Barème équilibré : max 2 pts par manche (2 pts si rapide sans indice, sinon 1 pt)
+    const isFast = elapsedSec <= maxSec / 2;
+    const pointsEarned = isFast && session.hintsUsedThisRound === 0 ? 2 : 1;
 
     const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
     prev.name = playerName;
@@ -1643,12 +1643,13 @@ export class GameManager {
 
     const streakText =
       dbRecord && dbRecord.current_streak >= 3 ? ` 🔥 Série de ${dbRecord.current_streak} !` : '';
+    const ptLabel = pointsEarned > 1 ? 'pts' : 'pt';
 
     await this.sendMessage(
       groupJid,
       `✅ *Bravo ${mentionTag(playerJid)} !*\n` +
         `💡 Réponse : *${displayAnswer}*\n` +
-        `⚡ Trouvé en *${elapsedSec.toFixed(1)}s* → *+${pointsEarned} pts*${streakText}`,
+        `⚡ Trouvé en *${elapsedSec.toFixed(1)}s* → *+${pointsEarned} ${ptLabel}*${streakText}`,
       [playerJid]
     );
 
@@ -1690,7 +1691,7 @@ export class GameManager {
       await this.reactMessage(session.groupJid, messageKey, '✅');
       session.roundActive = false;
       this.clearTimers(session);
-      const bonus = 20;
+      const bonus = 2;
       const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
       prev.name = playerName;
       prev.points += bonus;
@@ -1729,7 +1730,7 @@ export class GameManager {
       session.guessedLetters.add(letter);
 
       const solved = session.targetWord.split('').every((ch) => session.guessedLetters.has(ch));
-      const pts = solved ? 15 : 3;
+      const pts = solved ? 2 : 1;
       const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
       prev.name = playerName;
       prev.points += pts;
@@ -1867,7 +1868,7 @@ export class GameManager {
       return true;
     }
 
-    const pts = 25;
+    const pts = 2;
     session.scores.set(winner.jid, { name: winner.name, points: pts, correct: 1 });
     await scoreRepository.recordCorrectAnswer({
       groupJid: session.groupJid,
@@ -1969,7 +1970,7 @@ export class GameManager {
       return true;
     }
 
-    const pts = 30;
+    const pts = 2;
     session.scores.set(winner.jid, { name: winner.name, points: pts, correct: 1 });
     await scoreRepository.recordCorrectAnswer({
       groupJid: session.groupJid,

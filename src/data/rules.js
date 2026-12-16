@@ -8,7 +8,7 @@ export const GAME_RULES = {
     rules: [
       'Des questions à choix multiples (A, B, C, D) s’enchaînent sur des thèmes variés.',
       'Pour répondre, tape simplement la lettre (*A*, *B*, *C* ou *D*) ou la réponse complète dans le chat.',
-      'Le premier joueur à trouver remporte *10 pts + un bonus de rapidité* (jusqu’à +5 pts) !',
+      'Le premier joueur à trouver remporte *2 pts* (si rapide sans indice) ou *1 pt* !',
       '⚠️ *1 seule tentative par question* : en cas de mauvaise réponse (❌), tu es bloqué (🚫) jusqu’à la question suivante.',
       `Bloqué ? Tape *${p}indice* pour activer un *joker 50/50* (élimine 2 mauvaises réponses).`,
       `Commandes en jeu : *${p}indice*, *${p}skip* (passer), *${p}stop* (arrêter).`,
@@ -19,7 +19,7 @@ export const GAME_RULES = {
     rules: [
       'Le bot pose une énigme : écris directement ta proposition dans le groupe (sans préfixe).',
       'Les accents, majuscules, articles (*le/la/un/une*) et petites fautes de frappe sont tolérés.',
-      'Le premier à trouver gagne *15 pts + bonus de rapidité*.',
+      'Le premier à trouver gagne *2 pts* (si rapide sans indice) ou *1 pt*.',
       `Tu peux demander jusqu’à 2 indices progressifs avec *${p}indice*.`,
       `Commandes en jeu : *${p}indice*, *${p}skip*, *${p}stop*.`,
     ],
@@ -29,7 +29,7 @@ export const GAME_RULES = {
     rules: [
       'Un mot secret est caché par des tirets (`_ _ _ _ _`) avec son thème affiché.',
       'Tout le groupe a *6 vies* ❤️ au total pour le trouver.',
-      'Propose *une seule lettre* (ex: `A`) pour gagner *+3 pts* si elle est dans le mot, ou tente directement le *mot complet* (*+20 pts* si juste, -1 vie si faux).',
+      'Propose *une seule lettre* (ex: `A`) pour gagner *+1 pt* si elle est dans le mot, ou tente directement le *mot complet* (*+2 pts* si juste, -1 vie si faux).',
       `Tape *${p}indice* pour révéler une lettre cachée.`,
     ],
   },
@@ -37,7 +37,7 @@ export const GAME_RULES = {
     title: '🔤 ANAGRAMMES EXPRESS',
     rules: [
       'Les lettres d’un mot français sont mélangées (ex: `O L C H A O T C`).',
-      'Le premier joueur qui tape le bon mot dans le chat remporte *12 pts + bonus de rapidité* !',
+      'Le premier joueur qui tape le bon mot dans le chat remporte *2 pts* (si rapide) ou *1 pt* !',
       'Tu as *30 secondes* par manche.',
       `Tape *${p}indice* pour voir la première et la dernière lettre du mot.`,
     ],
@@ -46,7 +46,7 @@ export const GAME_RULES = {
     title: '🧮 CALCUL MENTAL EXPRESS',
     rules: [
       'Le bot envoie une opération mathématique (addition, soustraction, multiplication…).',
-      'Le premier joueur qui envoie le bon résultat exact gagne *10 pts + bonus de rapidité* !',
+      'Le premier joueur qui envoie le bon résultat exact gagne *2 pts* (si rapide) ou *1 pt* !',
       'Tu as *20 secondes* par calcul.',
       `Tu peux choisir le niveau au lancement : *${p}calcul facile*, *${p}calcul normal* ou *${p}calcul difficile*.`,
     ],
@@ -56,7 +56,7 @@ export const GAME_RULES = {
     rules: [
       'Aligner *3 symboles identiques* (❌ ou ⭕) en ligne, en colonne ou en diagonale pour gagner.',
       'À ton tour, tape simplement le *chiffre de la case (1 à 9)* où tu veux jouer.',
-      'Le gagnant remporte *+25 pts* au classement du groupe !',
+      'Le gagnant remporte *+2 pts* au classement du groupe !',
       `En solo (*${p}morpion*), tu affrontes l’IA du bot. En duel (*${p}morpion @ami*), tu défies un membre du groupe.`,
     ],
   },
@@ -65,7 +65,7 @@ export const GAME_RULES = {
     rules: [
       'Aligne *4 jetons identiques* (🔴 ou 🟡) à l’horizontale, à la verticale ou en diagonale pour gagner !',
       'À ton tour, tape simplement le *numéro de la colonne (1 à 7)* : ton jeton tombe tout en bas.',
-      'Le gagnant remporte *+30 pts* au classement du groupe !',
+      'Le gagnant remporte *+2 pts* au classement du groupe !',
       `En duel (*${p}p4 @ami*), tu défies un membre du groupe. En solo (*${p}p4*), tu affrontes l’IA du bot.`,
     ],
   },

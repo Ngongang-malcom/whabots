@@ -550,6 +550,73 @@ class ScoreRepository {
     }
     return true;
   }
+
+  /**
+   * Sauvegarde un sticker WhatsApp (.webp Buffer) dans Supabase (`bot_stickers`).
+   */
+  async saveSticker({ category = 'general', buffer, addedBy = '' }) {
+    const allowed = new Set(['bravo', 'ndem', 'rire', 'hot', 'general']);
+    const safeCat = allowed.has(category) ? category : 'general';
+    const webpBase64 = Buffer.from(buffer).toString('base64');
+
+    if (!this.useSupabase) {
+      if (!this.memoryStickers) this.memoryStickers = [];
+      this.memoryStickers.push({ id: this.memoryStickers.length + 1, category: safeCat, webp_base64: webpBase64 });
+      return { ok: true, category: safeCat };
+    }
+
+    const { error } = await this.supabase
+      .from('bot_stickers')
+      .insert({ category: safeCat, webp_base64: webpBase64, added_by: addedBy || null });
+
+    if (error) {
+      console.error('Erreur Supabase (saveSticker):', error.message);
+      return { ok: false, error: error.message };
+    }
+    return { ok: true, category: safeCat };
+  }
+
+  /**
+   * Récupère un sticker aléatoire d'une catégorie donnée (retourne un Buffer .webp ou null).
+   */
+  async getRandomSticker(category = null) {
+    if (!this.useSupabase) {
+      const list = (this.memoryStickers || []).filter((s) => !category || s.category === category);
+      if (list.length === 0) return null;
+      const chosen = list[Math.floor(Math.random() * list.length)];
+      return Buffer.from(chosen.webp_base64, 'base64');
+    }
+
+    let query = this.supabase.from('bot_stickers').select('id, webp_base64');
+    if (category) query = query.eq('category', category);
+
+    const { data, error } = await query;
+    if (error || !Array.isArray(data) || data.length === 0) return null;
+
+    const chosen = data[Math.floor(Math.random() * data.length)];
+    return Buffer.from(chosen.webp_base64, 'base64');
+  }
+
+  /**
+   * Compte les stickers sauvegardés par catégorie.
+   */
+  async getStickerCounts() {
+    if (!this.useSupabase) {
+      const counts = {};
+      for (const s of this.memoryStickers || []) {
+        counts[s.category] = (counts[s.category] || 0) + 1;
+      }
+      return counts;
+    }
+
+    const { data, error } = await this.supabase.from('bot_stickers').select('category');
+    if (error || !Array.isArray(data)) return {};
+    const counts = {};
+    for (const row of data) {
+      counts[row.category] = (counts[row.category] || 0) + 1;
+    }
+    return counts;
+  }
 }
 
 export const scoreRepository = new ScoreRepository();

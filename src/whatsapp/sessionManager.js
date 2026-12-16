@@ -2,6 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import makeWASocket, {
   DisconnectReason,
+  downloadMediaMessage,
   fetchLatestBaileysVersion,
   makeCacheableSignalKeyStore,
   useMultiFileAuthState,
@@ -127,6 +128,7 @@ export class SessionManager {
       stopped: false,
       sentBotMessageIds: new Set(),
       groupNameCache: new Map(),
+      lastStickerByChat: new Map(), // chatJid -> { rawMsg, ts }
     };
     runtime.stopped = false;
     runtime.label = label || runtime.label;
@@ -206,6 +208,46 @@ export class SessionManager {
       }
     };
 
+    const sendSticker = async (jid, webpBuffer) => {
+      if (!webpBuffer) return;
+      try {
+        const sent = await sock.sendMessage(jid, { sticker: webpBuffer });
+        if (sent?.key?.id) {
+          runtime.sentBotMessageIds.add(sent.key.id);
+        }
+      } catch (err) {
+        console.warn(`[${runtime.label}] Erreur envoi sticker:`, err?.message || err);
+      }
+    };
+
+    const downloadStickerFromMessage = async (msg, chatJid) => {
+      // 1. Sticker cité en réponse ("Répondre" sur un sticker)
+      const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+      const quotedSticker =
+        quoted?.stickerMessage ||
+        quoted?.ephemeralMessage?.message?.stickerMessage ||
+        null;
+
+      if (quotedSticker) {
+        const fakeMsg = {
+          key: {
+            remoteJid: chatJid,
+            id: msg.message?.extendedTextMessage?.contextInfo?.stanzaId || msg.key.id,
+          },
+          message: { stickerMessage: quotedSticker },
+        };
+        return downloadMediaMessage(fakeMsg, 'buffer', {}, { logger: baileyLogger, reuploadRequest: sock.updateMediaMessage });
+      }
+
+      // 2. Dernier sticker reçu dans cette discussion (< 3 minutes)
+      const recent = runtime.lastStickerByChat.get(chatJid);
+      if (recent && Date.now() - recent.ts < 3 * 60 * 1000) {
+        return downloadMediaMessage(recent.rawMsg, 'buffer', {}, { logger: baileyLogger, reuploadRequest: sock.updateMediaMessage });
+      }
+
+      return null;
+    };
+
     const resolveGroupInfo = async (chatJid) => {
       if (!chatJid.endsWith('@g.us')) return { name: 'Discussion privée', participants: [] };
       if (runtime.groupNameCache.has(chatJid)) return runtime.groupNameCache.get(chatJid);
@@ -222,7 +264,7 @@ export class SessionManager {
       }
     };
 
-    const gameManager = new GameManager(sendMessage, reactMessage);
+    const gameManager = new GameManager(sendMessage, reactMessage, sendSticker);
 
     sock.ev.on('creds.update', saveCreds);
 
@@ -295,6 +337,15 @@ export class SessionManager {
           const isGroup = chatJid.endsWith('@g.us');
           if (!isGroup && !config.allowPrivateChat) continue;
 
+          // Mémorise automatiquement le dernier sticker envoyé dans la discussion (pour !savesticker)
+          const directSticker =
+            msg.message?.stickerMessage ||
+            msg.message?.ephemeralMessage?.message?.stickerMessage;
+          if (directSticker) {
+            runtime.lastStickerByChat.set(chatJid, { rawMsg: msg, ts: Date.now() });
+            continue;
+          }
+
           const text = extractMessageText(msg.message);
           const msgKeys = Object.keys(msg.message).join(',');
           if (!text) {
@@ -343,6 +394,8 @@ export class SessionManager {
             messageKey: msg.key,
             gameManager,
             sendMessage,
+            sendSticker,
+            getStickerBuffer: () => downloadStickerFromMessage(msg, chatJid),
           });
         } catch (err) {
           this.logEvent(`[${runtime.label}] ERR: ${err?.message || err}`);

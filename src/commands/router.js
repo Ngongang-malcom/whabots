@@ -125,7 +125,8 @@ function buildHelpMessage() {
     `• \`moi\` — S'inscrire à un jeu de soirée • \`prêt\` / \`go\` — Démarrer\n` +
     `• \`${p}indice\` (joker 50/50) • \`${p}skip\` (passer) • \`${p}stop\` (arrêter)\n` +
     `• \`${p}top\` (groupe) • \`${p}top global\` • \`${p}profil\` • \`${p}vip\` (avantages Top 3)\n` +
-    `• \`${p}montitre <surnom>\` — Titre perso réservé au Top 3\n\n` +
+    `• \`${p}montitre <surnom>\` — Titre perso réservé au Top 3\n` +
+    `• \`${p}savesticker [bravo|ndem|rire|hot]\` • \`${p}st [cat]\` — Tes stickers WhatsApp !\n\n` +
     `👑 _Créé par *${config.ownerName}*_`
   );
 }
@@ -144,6 +145,8 @@ export async function handleIncomingMessage({
   messageKey = null,
   gameManager,
   sendMessage,
+  sendSticker = async () => {},
+  getStickerBuffer = async () => null,
 }) {
   const trimmed = (text || '').trim();
   if (!trimmed) return;
@@ -471,6 +474,73 @@ export async function handleIncomingMessage({
         yuriBrain.clearHistory(chatJid);
         await sendMessage(chatJid, `🧹 Mémoire de conversation de *${config.botName}* effacée pour ce groupe.`);
         return;
+
+      case 'savesticker':
+      case 'savest': {
+        const rawCat = normalizeText(args[0] || 'general');
+        const validCats = ['bravo', 'ndem', 'rire', 'hot', 'general'];
+        const category = validCats.includes(rawCat) ? rawCat : 'general';
+        const buffer = await getStickerBuffer();
+        if (!buffer) {
+          await sendMessage(
+            chatJid,
+            `🎨 *Comment enregistrer ton sticker :*\n` +
+              `1️⃣ *Réponds* à n'importe quel sticker avec \`${p}savesticker ${category}\`\n` +
+              `2️⃣ Ou envoie d'abord ton sticker, puis tape juste \`${p}savesticker ${category}\` !\n\n` +
+              `📂 Catégories : \`bravo\`, \`ndem\`, \`rire\`, \`hot\`, \`general\``
+          );
+          return;
+        }
+        const saved = await scoreRepository.saveSticker({
+          category,
+          buffer,
+          addedBy: senderName,
+        });
+        if (!saved.ok) {
+          await sendMessage(chatJid, `❌ Impossible d'enregistrer le sticker : ${saved.error}`);
+          return;
+        }
+        await sendMessage(
+          chatJid,
+          `✅ Sticker enregistré dans la catégorie *${saved.category}* ! *${config.botName}* pourra maintenant le renvoyer dans les groupes 🔥 (teste avec \`${p}st ${saved.category}\`).`
+        );
+        return;
+      }
+
+      case 'st':
+      case 'sticker': {
+        const rawCat = normalizeText(args[0] || '');
+        const validCats = ['bravo', 'ndem', 'rire', 'hot', 'general'];
+        const category = validCats.includes(rawCat) ? rawCat : null;
+        const buf = await scoreRepository.getRandomSticker(category);
+        if (!buf) {
+          await sendMessage(
+            chatJid,
+            `🎨 Aucun sticker enregistré${category ? ` dans *${category}*` : ''} pour l'instant !\nEnvoie un sticker puis tape \`${p}savesticker ${category || 'rire'}\`.`
+          );
+          return;
+        }
+        await sendSticker(chatJid, buf);
+        return;
+      }
+
+      case 'stickers': {
+        const counts = await scoreRepository.getStickerCounts();
+        const total = Object.values(counts).reduce((a, b) => a + b, 0);
+        if (total === 0) {
+          await sendMessage(
+            chatJid,
+            `🎨 Aucun sticker enregistré pour le moment.\nEnvoie un sticker puis réponds \`${p}savesticker bravo\` (ou \`ndem\`, \`rire\`, \`hot\`) !`
+          );
+          return;
+        }
+        const lines = Object.entries(counts).map(([cat, n]) => `• \`${cat}\` : *${n}* sticker${n > 1 ? 's' : ''}`);
+        await sendMessage(
+          chatJid,
+          `🎨 *Collection de stickers de ${config.botName} (${total} au total) :*\n\n${lines.join('\n')}\n\n_Utilise \`${p}st <catégorie>\` pour en envoyer un !_ `
+        );
+        return;
+      }
 
       case 'animateur': {
         const mode = normalizeText(args[0] || '');

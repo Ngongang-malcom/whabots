@@ -120,6 +120,18 @@ create index if not exists idx_quiz_questions_category
 create index if not exists idx_quiz_questions_difficulty
   on public.quiz_questions (difficulty);
 
+-- 8. Collection de stickers WhatsApp enregistrés (.webp en base64, statiques & animés)
+create table if not exists public.bot_stickers (
+  id bigint generated always as identity primary key,
+  category text not null check (category in ('bravo', 'ndem', 'rire', 'hot', 'general')),
+  webp_base64 text not null,
+  added_by text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_bot_stickers_category
+  on public.bot_stickers (category);
+
 -- Sécurité : activer Row Level Security (RLS) sur toutes les tables exposées
 alter table public.groups enable row level security;
 alter table public.players enable row level security;
@@ -128,6 +140,7 @@ alter table public.game_history enable row level security;
 alter table public.whatsapp_auth enable row level security;
 alter table public.voa_prompts enable row level security;
 alter table public.quiz_questions enable row level security;
+alter table public.bot_stickers enable row level security;
 
 -- Fonction utilitaire pour mettre à jour updated_at automatiquement
 create or replace function public.set_updated_at()

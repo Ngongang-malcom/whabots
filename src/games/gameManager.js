@@ -237,12 +237,20 @@ function buildDynamicQuizHint(item) {
 }
 
 export class GameManager {
-  constructor(sendMessage, reactMessage = async () => {}) {
+  constructor(sendMessage, reactMessage = async () => {}, sendSticker = async () => {}) {
     this.sendMessage = sendMessage;
     this.reactMessage = reactMessage;
+    this.sendSticker = sendSticker;
     this.sessions = new Map();
     this.recentIdsByGroup = new Map();
     this.animatorDisabledGroups = new Set();
+  }
+
+  async sendMoodSticker(groupJid, category) {
+    try {
+      const buf = await scoreRepository.getRandomSticker(category);
+      if (buf) await this.sendSticker(groupJid, buf);
+    } catch {}
   }
 
   isAnimatorEnabled(groupJid) {
@@ -1409,6 +1417,9 @@ export class GameManager {
         `✅ *Défi de ${mentionTag(target.jid)} validé par ${mentionTag(playerJid)} !* 🔥 On passe au tour suivant !`,
         [target.jid, playerJid]
       );
+      if (Math.random() < 0.35) {
+        this.sendMoodSticker(session.groupJid, Math.random() < 0.5 ? 'hot' : 'rire');
+      }
 
       session.previousPlayer = currentPlayer;
       session.turnIndex = (session.turnIndex + 1) % session.participants.length;
@@ -1925,7 +1936,10 @@ export class GameManager {
         }
         await this.reactMessage(groupJid, messageKey, '❌');
 
-        // Mode Animateur : petit chambrage drôle (~35 % des erreurs en Quiz)
+        // Mode Animateur : petit chambrage drôle (~35 % des erreurs en Quiz) + sticker ndem
+        if (session.type === 'quiz' && Math.random() < 0.4) {
+          this.sendMoodSticker(groupJid, 'ndem');
+        }
         if (
           session.type === 'quiz' &&
           this.isAnimatorEnabled(groupJid) &&
@@ -1982,7 +1996,10 @@ export class GameManager {
       [playerJid]
     );
 
-    // Mode Animateur : félicitation dynamique quand un joueur enchaîne une série >= 3
+    // Mode Animateur : félicitation dynamique + sticker bravo quand un joueur enchaîne une série >= 3
+    if (dbRecord && dbRecord.current_streak >= 3) {
+      this.sendMoodSticker(groupJid, 'bravo');
+    }
     if (
       dbRecord &&
       dbRecord.current_streak >= 3 &&

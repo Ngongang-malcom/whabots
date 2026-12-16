@@ -545,6 +545,7 @@ export class GameManager {
       turnIndex: 0,
       turnNumber: 1,
       awaitingChoice: true, // true = attend "verite"/"action", false = attend "suivant"/"fait"
+      randomBag: shuffle(['verite', 'action', 'verite', 'action']),
       scores: new Map(),
       currentIndex: 1,
       roundActive: false,
@@ -644,10 +645,19 @@ export class GameManager {
 
     if (session.awaitingChoice) {
       let chosenType = null;
-      if (norm === 'verite' || norm === 'v' || norm === 'truth') chosenType = 'verite';
-      else if (norm === 'action' || norm === 'a' || norm === 'dare') chosenType = 'action';
-      else if (norm === 'hasard' || norm === 'random' || norm === 'aleatoire') {
-        chosenType = Math.random() < 0.5 ? 'verite' : 'action';
+      let wasRandom = false;
+      if (norm === 'verite' || norm === 'v' || norm === 'truth') {
+        chosenType = 'verite';
+      } else if (norm === 'action' || norm === 'a' || norm === 'dare') {
+        chosenType = 'action';
+      } else if (
+        ['hasard', 'au hasard', 'h', 'random', 'aleatoire', 'alea', 'surprise', 'n importe'].includes(norm)
+      ) {
+        wasRandom = true;
+        if (!session.randomBag || session.randomBag.length === 0) {
+          session.randomBag = shuffle(['verite', 'action', 'verite', 'action']);
+        }
+        chosenType = session.randomBag.pop();
       }
 
       if (!chosenType) return false;
@@ -683,10 +693,11 @@ export class GameManager {
         points: 5,
       });
 
+      const prefixRandom = wasRandom ? '🎲 *Hasard →* ' : '';
       const header =
         picked.type === 'verite'
-          ? `💬 *VÉRITÉ HOT pour ${mentionTag(currentPlayer.jid)} :*`
-          : `🔥 *ACTION HOT pour ${mentionTag(currentPlayer.jid)} :*`;
+          ? `${prefixRandom}💬 *VÉRITÉ HOT pour ${mentionTag(currentPlayer.jid)} :*`
+          : `${prefixRandom}🔥 *ACTION HOT pour ${mentionTag(currentPlayer.jid)} :*`;
 
       await this.sendMessage(
         session.groupJid,

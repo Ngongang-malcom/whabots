@@ -32,7 +32,7 @@ function buildHelpMessage() {
     `*❌⭕ MORPION 1v1*\n` +
     `• \`${p}morpion @ami\` — Défier un membre du groupe\n` +
     `• \`${p}morpion\` — Jouer en solo contre le bot\n\n` +
-    `*🔥 ACTION OU VÉRITÉ (Hot — 110+ questions)*\n` +
+    `*🔥 ACTION OU VÉRITÉ (Hot 18+ — 200 questions)*\n` +
     `• \`${p}voa\` — Ouvrir les inscriptions (min 2 joueurs, tape \`moi\` puis \`prêt\`)\n\n` +
     `*⚙️ CONTRÔLES & SCORES*\n` +
     `• \`${p}regles <jeu>\` — Lire les règles d'un jeu\n` +

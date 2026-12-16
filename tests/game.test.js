@@ -280,6 +280,39 @@ test('Action ou Vérité : impose au moins 2 joueurs inscrits avant de lancer', 
     sendMessage,
   });
   assert.equal(session.turnNumber, 2);
+
+  // Vérifie que le mode "hasard" alterne bien entre Vérité et Action sur 4 tours (2 de chaque)
+  let hasardVerite = 0;
+  let hasardAction = 0;
+  for (let i = 0; i < 4; i++) {
+    const p = session.participants[session.turnIndex];
+    const before = sent.length;
+    await handleIncomingMessage({
+      chatJid: groupJid,
+      groupName: 'Test',
+      senderJid: p.jid,
+      senderName: p.name,
+      text: 'hasard',
+      gameManager,
+      sendMessage,
+    });
+    const lastMsg = sent.slice(before).map((m) => m.text).join('\n');
+    if (lastMsg.includes('VÉRITÉ HOT')) hasardVerite += 1;
+    if (lastMsg.includes('ACTION HOT')) hasardAction += 1;
+
+    await handleIncomingMessage({
+      chatJid: groupJid,
+      groupName: 'Test',
+      senderJid: p.jid,
+      senderName: p.name,
+      text: 'suivant',
+      gameManager,
+      sendMessage,
+    });
+  }
+  assert.equal(hasardVerite, 2);
+  assert.equal(hasardAction, 2);
+
   await gameManager.stopGame(groupJid);
 });
 

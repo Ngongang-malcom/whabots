@@ -56,6 +56,9 @@ function buildHelpMessage() {
     `1️⃣2️⃣ 🔴🟡 *Puissance 4* _(grille 6×7, aligne 4 jetons, tape 1 à 7)_\n` +
     `   • \`${p}p4 @ami\` (ou \`${p}puissance4 @ami\`) — Duel 1v1 contre un membre\n` +
     `   • \`${p}p4\` (ou \`${p}12\`) — Mode solo contre l'IA du bot\n\n` +
+    `1️⃣2️⃣ 🔴🟡 *Puissance 4* _(grille 6×7, aligne 4 jetons, tape 1 à 7)_\n` +
+    `   • \`${p}p4 @ami\` (ou \`${p}puissance4 @ami\`) — Duel 1v1 contre un membre\n` +
+    `   • \`${p}p4\` (ou \`${p}12\`) — Mode solo contre l'IA du bot\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `⚙️ *COMMANDES UTILES & CLASSEMENTS*\n` +
     `• \`${p}regles <jeu>\` — Lire les règles détaillées (ex: \`${p}regles voa\`)\n` +

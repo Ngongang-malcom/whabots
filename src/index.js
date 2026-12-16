@@ -20,6 +20,14 @@ process.on('unhandledRejection', (reason) => {
   console.error('⚠️ Rejet de promesse non géré (intercepté) :', reason);
 });
 
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    console.log(`🛑 Signal ${signal} reçu — fermeture propre des sessions WhatsApp…`);
+    sessionManager.shutdownAll();
+    process.exit(0);
+  });
+}
+
 sessionManager.initAllSessions().catch((err) => {
   console.error('Erreur fatale au démarrage du bot :', err);
   process.exit(1);

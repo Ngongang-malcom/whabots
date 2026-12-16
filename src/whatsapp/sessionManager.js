@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
+  makeCacheableSignalKeyStore,
   useMultiFileAuthState,
 } from '@whiskeysockets/baileys';
 import { Boom } from '@hapi/boom';
@@ -145,12 +146,18 @@ export class SessionManager {
 
     const { state, saveCreds } = auth;
     const { version } = await fetchLatestBaileysVersion();
+    const baileyLogger = pino({ level: 'silent' });
 
     const sock = makeWASocket({
       version,
-      auth: state,
-      logger: pino({ level: 'silent' }),
+      auth: {
+        creds: state.creds,
+        keys: makeCacheableSignalKeyStore(state.keys, baileyLogger),
+      },
+      logger: baileyLogger,
       printQRInTerminal: false,
+      markOnlineOnConnect: false,
+      syncFullHistory: false,
       browser: [`${config.botName} (${runtime.label})`, 'Chrome', '1.0.0'],
     });
     runtime.sock = sock;
@@ -219,18 +226,27 @@ export class SessionManager {
       if (connection === 'close') {
         runtime.connected = false;
         const statusCode = new Boom(lastDisconnect?.error)?.output?.statusCode;
-        const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
-        console.log(
-          `🔌 [${runtime.label}] Connexion fermée (code ${statusCode ?? 'inconnu'}). Reconnexion : ${shouldReconnect ? 'oui' : 'non'}`
+        const isLoggedOut = statusCode === DisconnectReason.loggedOut;
+        const isReplaced = statusCode === DisconnectReason.connectionReplaced;
+        const shouldReconnect = !isLoggedOut;
+        this.logEvent(
+          `[${runtime.label}] close code=${statusCode ?? '?'} reconnect=${shouldReconnect}`
         );
         if (shouldReconnect) {
+          const delayMs = isReplaced ? 15000 : 3000;
           setTimeout(() => {
-            if (!runtime.stopped) this.startSession({ id: runtime.id, label: runtime.label, pairingPhone: runtime.pairingPhone });
-          }, 3000);
+            if (!runtime.stopped) {
+              this.startSession({
+                id: runtime.id,
+                label: runtime.label,
+                pairingPhone: runtime.pairingPhone,
+              });
+            }
+          }, delayMs);
         } else {
           runtime.qr = null;
           runtime.phoneNumber = null;
-          console.log(`⚠️ [${runtime.label}] Session expirée. Réinitialisation pour nouveau QR…`);
+          this.logEvent(`[${runtime.label}] session expirée, reset pour nouveau QR`);
           runtime.clearState?.()
             .then(() => {
               if (!runtime.stopped) {
@@ -244,7 +260,7 @@ export class SessionManager {
         runtime.qr = null;
         runtime.pairingCode = null;
         runtime.phoneNumber = sock.user?.id?.split(':')[0]?.split('@')[0] || null;
-        console.log(`🚀 [${runtime.label}] Connecté à WhatsApp (${runtime.phoneNumber || 'OK'}) !`);
+        this.logEvent(`[${runtime.label}] OPEN (${runtime.phoneNumber || 'OK'})`);
       }
     });
 
@@ -339,6 +355,17 @@ export class SessionManager {
     }
     if (this.useRemoteAuth) {
       await deleteSessionRecord(id);
+    }
+  }
+
+  shutdownAll() {
+    for (const runtime of this.sessions.values()) {
+      runtime.stopped = true;
+      runtime.connected = false;
+      try {
+        runtime.sock?.ev?.removeAllListeners();
+        runtime.sock?.end(undefined);
+      } catch {}
     }
   }
 }

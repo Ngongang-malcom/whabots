@@ -1193,7 +1193,7 @@ export class GameManager {
 
   async promptCurrentVoaPlayer(session) {
     session.awaitingChoice = true;
-    this.resetInactivityTimer(session, 900);
+    this.resetInactivityTimer(session, 480);
 
     const player = session.participants[session.turnIndex % session.participants.length];
     const mustDoAction = session.lastChoiceByPlayer?.get(player.jid) === 'verite';
@@ -1262,7 +1262,7 @@ export class GameManager {
       session.lastChoiceByPlayer?.set(playerJid, chosenType);
       session.awaitingChoice = false;
       session.currentTarget = { jid: currentPlayer.jid, name: playerName || currentPlayer.name };
-      this.resetInactivityTimer(session, 900);
+      this.resetInactivityTimer(session, 480);
 
       const recentIds = this.getRecentIds(session.groupJid);
       const picked = await scoreRepository.getVoaPrompt(chosenType, recentIds);
@@ -1348,6 +1348,7 @@ export class GameManager {
         session.usedJokers.set(playerJid, usedCount + 1);
         const prevTarget = session.previousPlayer;
         session.currentTarget = prevTarget;
+        this.resetInactivityTimer(session, 480);
         await this.reactMessage(session.groupJid, messageKey, '🔄');
         await this.sendMessage(
           session.groupJid,
@@ -1394,6 +1395,7 @@ export class GameManager {
 
         session.usedJokers.set(playerJid, usedCount + 1);
         session.currentTarget = chosenParticipant;
+        this.resetInactivityTimer(session, 480);
         await this.reactMessage(session.groupJid, messageKey, '🎯');
         await this.sendMessage(
           session.groupJid,

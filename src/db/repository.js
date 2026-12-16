@@ -460,6 +460,89 @@ class ScoreRepository {
       .from('whatsapp_auth')
       .upsert({ key: 'bot::owner_jids', value: next }, { onConflict: 'key' });
   }
+
+  /**
+   * Calcule le statut VIP d'un joueur (Top 3 Groupe + Top 3 Global + titre personnalisé).
+   */
+  async getPlayerVipStatus(groupJid, playerJid) {
+    const [groupTop, globalTop] = await Promise.all([
+      this.getGroupLeaderboard(groupJid, 3),
+      this.getGlobalLeaderboard(3),
+    ]);
+
+    const groupIdx = groupTop.findIndex((r) => r.player_jid === playerJid && r.points > 0);
+    const globalIdx = globalTop.findIndex((r) => r.player_jid === playerJid && r.total_points > 0);
+
+    const groupRank = groupIdx >= 0 ? groupIdx + 1 : null;
+    const globalRank = globalIdx >= 0 ? globalIdx + 1 : null;
+    const isGroupTop3 = groupRank !== null;
+    const isGlobalTop3 = globalRank !== null;
+    const isGlobalFirst = globalRank === 1;
+
+    let customTitle = null;
+    if (!this.useSupabase) {
+      customTitle = this.memoryPlayers.get(playerJid)?.custom_title || null;
+    } else {
+      const { data } = await this.supabase
+        .from('players')
+        .select('custom_title')
+        .eq('jid', playerJid)
+        .maybeSingle();
+      customTitle = data?.custom_title || null;
+    }
+
+    const groupBadges = { 1: '👑 Roi/Reine du Groupe', 2: '⚔️ Vice-Champion', 3: '🔥 Élite du Groupe' };
+    const globalBadges = { 1: '🌟 #1 Global', 2: '💎 #2 Global', 3: '🔥 #3 Global' };
+
+    const badges = [];
+    if (globalRank) badges.push(globalBadges[globalRank]);
+    if (groupRank) badges.push(groupBadges[groupRank]);
+    if (customTitle && (isGroupTop3 || isGlobalTop3)) badges.push(`✨ ${customTitle}`);
+
+    const maxJokers = 1 + (isGroupTop3 ? 1 : 0) + (isGlobalTop3 ? 1 : 0);
+
+    return {
+      groupRank,
+      globalRank,
+      isGroupTop3,
+      isGlobalTop3,
+      isGlobalFirst,
+      customTitle,
+      badges,
+      badgesText: badges.join(' • '),
+      maxJokers,
+    };
+  }
+
+  async setPlayerCustomTitle(playerJid, playerName, title) {
+    const cleanTitle = title ? title.trim().slice(0, 28) : null;
+    if (!this.useSupabase) {
+      const existing = this.memoryPlayers.get(playerJid) || {
+        jid: playerJid,
+        display_name: playerName || playerJid.split('@')[0],
+      };
+      existing.custom_title = cleanTitle;
+      this.memoryPlayers.set(playerJid, existing);
+      return true;
+    }
+
+    const { error } = await this.supabase
+      .from('players')
+      .upsert(
+        {
+          jid: playerJid,
+          display_name: playerName || playerJid.split('@')[0],
+          custom_title: cleanTitle,
+        },
+        { onConflict: 'jid' }
+      );
+
+    if (error) {
+      console.error('Erreur Supabase (setPlayerCustomTitle):', error.message);
+      return false;
+    }
+    return true;
+  }
 }
 
 export const scoreRepository = new ScoreRepository();

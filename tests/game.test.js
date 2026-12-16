@@ -286,7 +286,7 @@ test('Action ou Vérité : impose au moins 2 joueurs inscrits avant de lancer', 
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: otherPlayer.jid, senderName: otherPlayer.name, text: 'action', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: otherPlayer.jid, senderName: otherPlayer.name, text: 'joker renvoi', gameManager, sendMessage });
   assert.equal(session.currentTarget.jid, activePlayer.jid);
-  assert.equal(session.usedJokers.has(otherPlayer.jid), true);
+  assert.equal(session.usedJokers.get(otherPlayer.jid), 1);
 
   // otherPlayer valide le défi fait par activePlayer -> passage au tour 3
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: otherPlayer.jid, senderName: otherPlayer.name, text: 'valide', gameManager, sendMessage });
@@ -302,7 +302,7 @@ test('Action ou Vérité : impose au moins 2 joueurs inscrits avant de lancer', 
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: activePlayer.jid, senderName: activePlayer.name, text: 'action', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: activePlayer.jid, senderName: activePlayer.name, text: 'joker bouclier', gameManager, sendMessage });
   assert.equal(session.turnNumber, 4);
-  assert.equal(session.usedJokers.has(activePlayer.jid), true);
+  assert.equal(session.usedJokers.get(activePlayer.jid), 1);
 
   // Retour au 2e joueur -> peut reprendre 'action' et ne peut PAS réutiliser de joker (déjà utilisé)
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: otherPlayer.jid, senderName: otherPlayer.name, text: 'action', gameManager, sendMessage });
@@ -575,4 +575,69 @@ test('Commandes créateur : bloquées pour les autres, autorisées pour 23769304
   // Appeler "Yuri" sans préfixe affiche le menu des jeux
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: 'Yuri', gameManager, sendMessage });
   assert.ok(sent.at(-1).text.includes('12 JEUX'));
+});
+
+test('Avantages VIP Top 3 Groupe & Global (Seconde Chance Quiz, !montitre, 3 Jokers, Immunité #1 Global)', async () => {
+  scoreRepository.memoryScores.clear();
+  scoreRepository.memoryPlayers.clear();
+
+  const sent = [];
+  const reactions = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const reactMessage = async (jid, key, emoji) => reactions.push({ jid, key, emoji });
+  const gameManager = new GameManager(sendMessage, reactMessage);
+  const groupJid = 'vip-test@g.us';
+  const kingJid = '237611111111@s.whatsapp.net';
+  const rookieJid = '237622222222@s.whatsapp.net';
+
+  // Donne 50 pts à kingJid -> #1 Groupe ET #1 Global
+  await scoreRepository.adjustPlayerPoints({
+    groupJid,
+    groupName: 'VIP Group',
+    playerJid: kingJid,
+    playerName: 'King',
+    delta: 50,
+  });
+
+  const kingVip = await scoreRepository.getPlayerVipStatus(groupJid, kingJid);
+  assert.equal(kingVip.groupRank, 1);
+  assert.equal(kingVip.globalRank, 1);
+  assert.equal(kingVip.maxJokers, 3);
+
+  // !montitre refusé pour rookieJid (hors Top 3), accepté pour kingJid
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: rookieJid, senderName: 'Rookie', text: '!montitre Boss', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('réservée au *Top 3'));
+
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: kingJid, senderName: 'King', text: '!montitre Légende 237', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('Légende 237'));
+
+  // Seconde Chance au Quiz pour Top 3 Groupe : 1re mauvaise réponse -> 🛡️ (pas bloqué), puis bonne réponse -> ✅
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: kingJid, senderName: 'King', text: '!quiz 1', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: kingJid, senderName: 'King', text: 'prêt', gameManager, sendMessage });
+  const q = gameManager.sessions.get(groupJid).items[0];
+  const letters = ['A', 'B', 'C', 'D'];
+  const wrongLetter = letters[(q.correctIndex + 1) % 4];
+  const rightLetter = letters[q.correctIndex];
+
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: kingJid, senderName: 'King', text: wrongLetter, messageKey: { id: 'vip-w1' }, gameManager, sendMessage });
+  assert.equal(reactions.at(-1).emoji, '🛡️');
+  assert.equal(gameManager.sessions.get(groupJid).eliminatedThisRound.has(kingJid), false);
+
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: kingJid, senderName: 'King', text: rightLetter, messageKey: { id: 'vip-r1' }, gameManager, sendMessage });
+  assert.equal(reactions.at(-1).emoji, '✅');
+  assert.ok(sent.at(-1).text.includes('Légende 237'));
+  await gameManager.stopGame(groupJid);
+
+  // Immunité du #1 Global contre joker cible dans Action ou Vérité
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: rookieJid, senderName: 'Rookie', text: '!voa', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: kingJid, senderName: 'King', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: rookieJid, senderName: 'Rookie', text: 'prêt', gameManager, sendMessage });
+  const voaSession = gameManager.sessions.get(groupJid);
+  // Force le tour sur rookieJid pour tester joker cible @kingJid
+  voaSession.turnIndex = voaSession.participants.findIndex((p) => p.jid === rookieJid);
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: rookieJid, senderName: 'Rookie', text: 'action', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: rookieJid, senderName: 'Rookie', text: 'joker cible @King', mentionedJids: [kingJid], messageKey: { id: 'imm-1' }, gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('IMMUNITÉ DU #1 GLOBAL'));
+  assert.equal(voaSession.currentTarget.jid, rookieJid);
+  await gameManager.stopGame(groupJid);
 });

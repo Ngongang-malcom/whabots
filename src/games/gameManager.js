@@ -354,6 +354,7 @@ export class GameManager {
       difficultyLabel: difficultyFilter || 'Variée',
       items: questions,
       currentIndex: 0,
+      secondChanceUsed: new Set(), // Top 3 Groupe : 1 seconde chance par partie de Quiz
       scores: new Map(),
       hintsUsedThisRound: 0,
       roundStartedAt: null,
@@ -959,7 +960,8 @@ export class GameManager {
       currentTarget: null, // { jid, name } — joueur qui doit exécuter le défi en cours (peut changer via Joker)
       previousPlayer: null, // { jid, name } — joueur du tour précédent (pour Joker Renvoi)
       currentPrompt: null, // { id, type, prompt }
-      usedJokers: new Set(), // playerJid -> 1 seul joker par joueur par partie
+      usedJokers: new Map(), // playerJid -> nb de jokers utilisés (1 normal, 2 Top 3, 3 Top 3 Groupe+Global)
+      globalImmuneUsed: new Set(), // #1 Global : 1 immunité contre Joker Cible par partie
       randomBag: shuffle(['verite', 'action', 'verite', 'action']),
       lastChoiceByPlayer: new Map(), // playerJid -> 'verite' | 'action'
       scores: new Map(),
@@ -1117,15 +1119,20 @@ export class GameManager {
       this.rememberQuestionId(session.groupJid, picked.id);
       session.currentPrompt = picked;
 
+      const vip = await scoreRepository.getPlayerVipStatus(session.groupJid, currentPlayer.jid);
+      const usedCount = session.usedJokers.get(currentPlayer.jid) || 0;
+      const remainingJokers = Math.max(0, vip.maxJokers - usedCount);
+
       const prefixRandom = wasRandom ? '🎲 *Hasard →* ' : '';
       const header =
         picked.type === 'verite'
           ? `${prefixRandom}💬 *VÉRITÉ HOT pour ${mentionTag(currentPlayer.jid)} :*`
           : `${prefixRandom}🔥 *ACTION HOT pour ${mentionTag(currentPlayer.jid)} :*`;
 
-      const jokerHint = !session.usedJokers.has(currentPlayer.jid)
-        ? `\n🃏 _Ton Joker dispo : \`joker renvoi\` 🔄 | \`joker cible @ami\` 🎯 | \`joker bouclier\` 🛡️_`
-        : '';
+      const jokerHint =
+        remainingJokers > 0
+          ? `\n🃏 _Jokers restants (${remainingJokers}/${vip.maxJokers}) : \`joker renvoi\` 🔄 | \`joker cible @ami\` 🎯 | \`joker bouclier\` 🛡️_`
+          : '';
 
       await this.sendMessage(
         session.groupJid,
@@ -1151,10 +1158,12 @@ export class GameManager {
         return true;
       }
 
-      if (session.usedJokers.has(playerJid)) {
+      const vip = await scoreRepository.getPlayerVipStatus(session.groupJid, playerJid);
+      const usedCount = session.usedJokers.get(playerJid) || 0;
+      if (usedCount >= vip.maxJokers) {
         await this.sendMessage(
           session.groupJid,
-          `🚫 ${mentionTag(playerJid)}, tu as déjà utilisé ton unique Joker dans cette partie !`,
+          `🚫 ${mentionTag(playerJid)}, tu as déjà utilisé ${vip.maxJokers > 1 ? `tes ${vip.maxJokers} Jokers` : 'ton unique Joker'} dans cette partie !`,
           [playerJid]
         );
         return true;
@@ -1162,11 +1171,11 @@ export class GameManager {
 
       // 🛡️ Joker Bouclier : esquive sans pénalité et passe au tour suivant
       if (norm.includes('bouclier') || norm.includes('shield')) {
-        session.usedJokers.add(playerJid);
+        session.usedJokers.set(playerJid, usedCount + 1);
         await this.reactMessage(session.groupJid, messageKey, '🛡️');
         await this.sendMessage(
           session.groupJid,
-          `🛡️ *JOKER BOUCLIER activé par ${mentionTag(playerJid)} !*\nDéfi esquivé sans pénalité — on passe au tour suivant !`,
+          `🛡️ *JOKER BOUCLIER activé par ${mentionTag(playerJid)} !* (${usedCount + 1}/${vip.maxJokers})\nDéfi esquivé sans pénalité — on passe au tour suivant !`,
           [playerJid]
         );
         session.previousPlayer = currentPlayer;
@@ -1186,13 +1195,13 @@ export class GameManager {
           );
           return true;
         }
-        session.usedJokers.add(playerJid);
+        session.usedJokers.set(playerJid, usedCount + 1);
         const prevTarget = session.previousPlayer;
         session.currentTarget = prevTarget;
         await this.reactMessage(session.groupJid, messageKey, '🔄');
         await this.sendMessage(
           session.groupJid,
-          `🔄 *JOKER RENVOI activé par ${mentionTag(playerJid)} !*\n\n` +
+          `🔄 *JOKER RENVOI activé par ${mentionTag(playerJid)} !* (${usedCount + 1}/${vip.maxJokers})\n\n` +
             `🔥 Le défi est renvoyé à ${mentionTag(prevTarget.jid)} :\n` +
             `_${session.currentPrompt?.prompt || ''}_\n\n` +
             `✅ _Un autre joueur tape *\`valide\`* une fois fait pour passer au tour suivant !_`,
@@ -1212,12 +1221,32 @@ export class GameManager {
           );
           return true;
         }
-        session.usedJokers.add(playerJid);
+
+        // Avantage #1 Global : Immunité 1 fois par partie contre Joker Cible !
+        const targetVip = await scoreRepository.getPlayerVipStatus(
+          session.groupJid,
+          chosenParticipant.jid
+        );
+        if (targetVip.isGlobalFirst && !session.globalImmuneUsed.has(chosenParticipant.jid)) {
+          session.globalImmuneUsed.add(chosenParticipant.jid);
+          session.usedJokers.set(playerJid, usedCount + 1);
+          await this.reactMessage(session.groupJid, messageKey, '👑');
+          await this.sendMessage(
+            session.groupJid,
+            `👑 *IMMUNITÉ DU #1 GLOBAL !*\n` +
+              `${mentionTag(chosenParticipant.jid)} (🌟 #1 Global) bloque automatiquement le *Joker Cible* de ${mentionTag(playerJid)} !\n` +
+              `🔥 Le défi reste donc pour ${mentionTag(playerJid)} !`,
+            [chosenParticipant.jid, playerJid]
+          );
+          return true;
+        }
+
+        session.usedJokers.set(playerJid, usedCount + 1);
         session.currentTarget = chosenParticipant;
         await this.reactMessage(session.groupJid, messageKey, '🎯');
         await this.sendMessage(
           session.groupJid,
-          `🎯 *JOKER CIBLE activé par ${mentionTag(playerJid)} !*\n\n` +
+          `🎯 *JOKER CIBLE activé par ${mentionTag(playerJid)} !* (${usedCount + 1}/${vip.maxJokers})\n\n` +
             `🔥 Le défi est transféré à ${mentionTag(chosenParticipant.jid)} :\n` +
             `_${session.currentPrompt?.prompt || ''}_\n\n` +
             `✅ _Un autre joueur tape *\`valide\`* une fois fait pour passer au tour suivant !_`,
@@ -1740,6 +1769,18 @@ export class GameManager {
 
       if (isWrongAttempt) {
         if (session.type === 'quiz') {
+          // Avantage Top 3 Groupe : 1 Seconde Chance par partie de Quiz (pas bloqué sur la 1re erreur)
+          const vip = await scoreRepository.getPlayerVipStatus(groupJid, playerJid);
+          if (vip.isGroupTop3 && session.secondChanceUsed && !session.secondChanceUsed.has(playerJid)) {
+            session.secondChanceUsed.add(playerJid);
+            await this.reactMessage(groupJid, messageKey, '🛡️');
+            await this.sendMessage(
+              groupJid,
+              `🛡️ *Seconde Chance Top 3* pour ${mentionTag(playerJid)} ! Tu peux retenter une fois sur cette question.`,
+              [playerJid]
+            );
+            return false;
+          }
           session.eliminatedThisRound?.add(playerJid);
         }
         await this.reactMessage(groupJid, messageKey, '❌');
@@ -1751,10 +1792,12 @@ export class GameManager {
     session.roundActive = false;
     this.clearTimers(session);
 
+    const vip = await scoreRepository.getPlayerVipStatus(groupJid, playerJid);
     const elapsedSec = Math.max(0.5, (Date.now() - session.roundStartedAt) / 1000);
-    // Barème équilibré : max 2 pts par manche (2 pts si rapide sans indice, sinon 1 pt)
+    // Barème équilibré : max 2 pts par manche (Top 3 Global garde les 2 pts même avec !indice)
     const isFast = elapsedSec <= maxSec / 2;
-    const pointsEarned = isFast && session.hintsUsedThisRound === 0 ? 2 : 1;
+    const hintProtected = session.hintsUsedThisRound === 0 || vip.isGlobalTop3;
+    const pointsEarned = isFast && hintProtected ? 2 : 1;
 
     const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
     prev.name = playerName;
@@ -1774,10 +1817,11 @@ export class GameManager {
     const streakText =
       dbRecord && dbRecord.current_streak >= 3 ? ` 🔥 Série de ${dbRecord.current_streak} !` : '';
     const ptLabel = pointsEarned > 1 ? 'pts' : 'pt';
+    const badgeLine = vip.badgesText ? `\n🏅 _${vip.badgesText}_` : '';
 
     await this.sendMessage(
       groupJid,
-      `✅ *Bravo ${mentionTag(playerJid)} !*\n` +
+      `✅ *Bravo ${mentionTag(playerJid)} !*${badgeLine}\n` +
         `💡 Réponse : *${displayAnswer}*\n` +
         `⚡ Trouvé en *${elapsedSec.toFixed(1)}s* → *+${pointsEarned} ${ptLabel}*${streakText}`,
       [playerJid]

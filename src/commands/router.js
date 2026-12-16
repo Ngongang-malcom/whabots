@@ -116,7 +116,8 @@ function buildHelpMessage() {
     `• \`${p}regles <jeu>\` — Lire les règles détaillées (ex: \`${p}regles voa\`)\n` +
     `• \`moi\` — S'inscrire à un jeu de soirée • \`prêt\` / \`go\` — Démarrer\n` +
     `• \`${p}indice\` (joker 50/50) • \`${p}skip\` (passer) • \`${p}stop\` (arrêter)\n` +
-    `• \`${p}top\` (groupe) • \`${p}top global\` • \`${p}profil\` (tes stats)\n\n` +
+    `• \`${p}top\` (groupe) • \`${p}top global\` • \`${p}profil\` • \`${p}vip\` (avantages Top 3)\n` +
+    `• \`${p}montitre <surnom>\` — Titre perso réservé au Top 3\n\n` +
     `👑 _Créé par *${config.ownerName}*_`
   );
 }
@@ -558,10 +559,63 @@ export async function handleIncomingMessage({
         return;
       }
 
+      case 'vip':
+      case 'avantages': {
+        await sendMessage(
+          chatJid,
+          `👑 *AVANTAGES EXCLUSIFS TOP 3 — ${config.botName.toUpperCase()}*\n\n` +
+            `🏆 *TOP 3 DU GROUPE (\`${p}top\`)*\n` +
+            `• Badges VIP : 👑 Roi/Reine (#1), ⚔️ Vice-Champion (#2), 🔥 Élite (#3)\n` +
+            `• 🃏 *+1 Carte Joker* en Action ou Vérité (2 Jokers par partie)\n` +
+            `• 🛡️ *1 Seconde Chance* au Quiz par partie (1re erreur pardonnée)\n` +
+            `• ✨ Titre personnalisé avec \`${p}montitre <ton titre>\`\n\n` +
+            `🌍 *TOP 3 GLOBAL (\`${p}top global\`)*\n` +
+            `• Aura Légende Globale (🌟 #1, 💎 #2, 🔥 #3) dans tous les groupes\n` +
+            `• 💡 *Indice sans perte de points* (garde les +2 pts max même avec \`${p}indice\`)\n` +
+            `• 🃏 *+1 Joker Global* (cumulable → jusqu'à *3 Jokers* en Action ou Vérité !)\n` +
+            `• 👑 *#1 Global* : Immunité automatique (1×/partie) contre \`joker cible\` !`
+        );
+        return;
+      }
+
+      case 'montitre':
+      case 'titre': {
+        const vip = await scoreRepository.getPlayerVipStatus(chatJid, senderJid);
+        if (!isOwner && !vip.isGroupTop3 && !vip.isGlobalTop3) {
+          await sendMessage(
+            chatJid,
+            `🔒 ${mentionTag(senderJid)}, la commande \`${p}montitre\` est réservée au *Top 3 du groupe* ou *Top 3 Global* !\nTape \`${p}vip\` pour voir tous les avantages.`,
+            [senderJid]
+          );
+          return;
+        }
+        const rawTitle = args.join(' ').trim();
+        if (!rawTitle) {
+          await sendMessage(
+            chatJid,
+            `✨ Usage : \`${p}montitre Légende du 237\` (max 28 caractères, ou \`${p}montitre effacer\`).`
+          );
+          return;
+        }
+        const nextTitle = normalizeText(rawTitle) === 'effacer' ? null : rawTitle.slice(0, 28);
+        await scoreRepository.setPlayerCustomTitle(senderJid, senderName, nextTitle);
+        await sendMessage(
+          chatJid,
+          nextTitle
+            ? `✨ Titre VIP enregistré pour ${mentionTag(senderJid)} : *${nextTitle}* !`
+            : `🧹 Titre personnalisé effacé pour ${mentionTag(senderJid)}.`,
+          [senderJid]
+        );
+        return;
+      }
+
       case 'profil':
       case 'score':
       case 'stats': {
-        const profile = await scoreRepository.getPlayerProfile(chatJid, senderJid);
+        const [profile, vip] = await Promise.all([
+          scoreRepository.getPlayerProfile(chatJid, senderJid),
+          scoreRepository.getPlayerVipStatus(chatJid, senderJid),
+        ]);
         if (!profile) {
           await sendMessage(
             chatJid,
@@ -571,14 +625,20 @@ export async function handleIncomingMessage({
           return;
         }
 
+        const badgeBlock = vip.badgesText ? `🏅 *Statut VIP :* ${vip.badgesText}\n` : '';
+        const rankLine = `🏆 Rang Groupe : *${vip.groupRank ? `#${vip.groupRank}` : 'Hors Top 3'}* | 🌍 Global : *${vip.globalRank ? `#${vip.globalRank}` : 'Hors Top 3'}*\n`;
+
         await sendMessage(
           chatJid,
           `📊 *Profil de ${mentionTag(senderJid)}*\n\n` +
+            badgeBlock +
+            rankLine +
             `⭐ Points : *${profile.points}*\n` +
             `🎯 Quiz réussis : *${profile.quiz_correct}*\n` +
             `🧩 Devinettes réussies : *${profile.riddle_correct}*\n` +
             `🏆 Parties gagnées : *${profile.games_won}*\n` +
-            `🔥 Série actuelle : *${profile.current_streak}* (record : *${profile.best_streak}*)`,
+            `🔥 Série actuelle : *${profile.current_streak}* (record : *${profile.best_streak}*)\n` +
+            `🃏 Jokers Action/Vérité : *${vip.maxJokers}* / partie`,
           [senderJid]
         );
         return;

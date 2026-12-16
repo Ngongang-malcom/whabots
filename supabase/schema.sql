@@ -15,6 +15,7 @@ create table if not exists public.groups (
 create table if not exists public.players (
   jid text primary key,
   display_name text not null default 'Joueur',
+  custom_title text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );

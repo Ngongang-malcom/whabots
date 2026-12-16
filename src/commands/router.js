@@ -132,6 +132,17 @@ export async function handleIncomingMessage({
     return;
   }
 
+  // Appel direct du bot par son nom ("yuri", "salut yuri", "hey yuri", etc.) -> affiche le menu !aide
+  const normFull = normalizeText(trimmed);
+  if (
+    ['yuri', 'hey yuri', 'salut yuri', 'bonjour yuri', 'bonsoir yuri', 'coucou yuri', 'yo yuri'].includes(
+      normFull
+    )
+  ) {
+    await sendMessage(chatJid, buildHelpMessage());
+    return;
+  }
+
   if (trimmed.startsWith(p)) {
     const withoutPrefix = trimmed.slice(p.length).trim();
     if (!withoutPrefix) return;
@@ -296,6 +307,7 @@ export async function handleIncomingMessage({
       case 'help':
       case 'menu':
       case 'jeux':
+      case 'yuri':
         await sendMessage(chatJid, buildHelpMessage());
         return;
 

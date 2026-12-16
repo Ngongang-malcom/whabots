@@ -571,4 +571,8 @@ test('Commandes créateur : bloquées pour les autres, autorisées pour 23769304
   // Le créateur réactive le bot
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: ownerJid, senderName: 'Malcom', text: '!activer', gameManager, sendMessage });
   assert.ok(sent.at(-1).text.includes('de nouveau actif'));
+
+  // Appeler "Yuri" sans préfixe affiche le menu des jeux
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: 'Yuri', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('12 JEUX'));
 });

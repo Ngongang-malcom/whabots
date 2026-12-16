@@ -50,8 +50,8 @@ export function isOwnerSender(senderJid = '', senderAltJid = '') {
 function buildAdminHelpMessage() {
   const p = config.prefix;
   return (
-    `👑 *PANNEAU CRÉATEUR — ${config.botName.toUpperCase()}*\n` +
-    `_(Commandes exclusivement réservées au créateur)_\n\n` +
+    `👑 *Bonjour ${config.ownerName} ! — PANNEAU CRÉATEUR DE ${config.botName.toUpperCase()}*\n` +
+    `_(Commandes exclusivement réservées à ${config.ownerName})_\n\n` +
     `• \`${p}desactiver\` — Mettre ${config.botName} en pause dans ce groupe\n` +
     `• \`${p}activer\` — Réactiver ${config.botName} dans ce groupe\n` +
     `• \`${p}ajout action <texte>\` — Ajouter une Action hot dans Supabase\n` +
@@ -116,7 +116,8 @@ function buildHelpMessage() {
     `• \`${p}regles <jeu>\` — Lire les règles détaillées (ex: \`${p}regles voa\`)\n` +
     `• \`moi\` — S'inscrire à un jeu de soirée • \`prêt\` / \`go\` — Démarrer\n` +
     `• \`${p}indice\` (joker 50/50) • \`${p}skip\` (passer) • \`${p}stop\` (arrêter)\n` +
-    `• \`${p}top\` (groupe) • \`${p}top global\` • \`${p}profil\` (tes stats)`
+    `• \`${p}top\` (groupe) • \`${p}top global\` • \`${p}profil\` (tes stats)\n\n` +
+    `👑 _Créé par *${config.ownerName}*_`
   );
 }
 
@@ -195,11 +196,18 @@ export async function handleIncomingMessage({
       return;
     }
 
+    if (cmd === 'createur' || cmd === 'créateur') {
+      const extra = isOwner ? `\n👉 Tape \`${p}admin\` pour ouvrir ton panneau privé !` : '';
+      await sendMessage(
+        chatJid,
+        `👑 Je suis *${config.botName}*, créé par *${config.ownerName}* !${extra}`
+      );
+      return;
+    }
+
     // === COMMANDES EXCLUSIVES DU CRÉATEUR ===
     const ownerCommands = new Set([
       'admin',
-      'createur',
-      'créateur',
       'owner',
       'activer',
       'desactiver',
@@ -216,14 +224,15 @@ export async function handleIncomingMessage({
 
     if (ownerCommands.has(cmd)) {
       if (!isOwner) {
-        await sendMessage(chatJid, `🔒 Commande réservée exclusivement au créateur de *${config.botName}*.`);
+        await sendMessage(
+          chatJid,
+          `🔒 Commande réservée exclusivement à mon créateur *${config.ownerName}*.`
+        );
         return;
       }
 
       switch (cmd) {
         case 'admin':
-        case 'createur':
-        case 'créateur':
         case 'owner':
           await sendMessage(chatJid, buildAdminHelpMessage());
           return;
@@ -236,13 +245,16 @@ export async function handleIncomingMessage({
           }
           await sendMessage(
             chatJid,
-            `😴 *${config.botName}* est maintenant en pause dans ce groupe. Seul mon créateur peut me réactiver avec \`${p}activer\`.`
+            `😴 Bien reçu *${config.ownerName}* ! *${config.botName}* est en pause dans ce groupe. Seul *${config.ownerName}* peut me réactiver avec \`${p}activer\`.`
           );
           return;
 
         case 'activer':
           disabledGroups.delete(chatJid);
-          await sendMessage(chatJid, `✅ *${config.botName}* est de nouveau actif dans ce groupe ! 🎮`);
+          await sendMessage(
+            chatJid,
+            `✅ Merci *${config.ownerName}* ! *${config.botName}* est de nouveau actif dans ce groupe ! 🎮`
+          );
           return;
 
         case 'forcerstop':
@@ -252,7 +264,7 @@ export async function handleIncomingMessage({
           }
           gameManager.clearTimers(gameManager.sessions.get(chatJid));
           gameManager.sessions.delete(chatJid);
-          await sendMessage(chatJid, `🛑 Partie coupée de force par le créateur.`);
+          await sendMessage(chatJid, `🛑 Partie coupée de force par *${config.ownerName}*.`);
           return;
 
         case 'ajout':
@@ -326,7 +338,7 @@ export async function handleIncomingMessage({
               `• Uptime : *${uptimeMin} min*\n` +
               `• Parties en cours : *${gameManager.sessions.size}*\n` +
               `• Groupes en pause : *${disabledGroups.size}*\n` +
-              `• Créateur reconnu : *${config.ownerNumbers.join(', ')}*`
+              `• Créateur : 👑 *${config.ownerName}*`
           );
           return;
         }

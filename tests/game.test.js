@@ -554,9 +554,9 @@ test('Commandes créateur : bloquées pour les autres, autorisées pour 23769304
   const ownerJid = '237693048678@s.whatsapp.net';
   const randomJid = '237699999999@s.whatsapp.net';
 
-  // Un joueur lambda tente !admin -> bloqué
+  // Un joueur lambda tente !admin -> bloqué avec mention du créateur Malcolm Yoann
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: '!admin', gameManager, sendMessage });
-  assert.ok(sent.at(-1).text.includes('réservée exclusivement au créateur'));
+  assert.ok(sent.at(-1).text.includes('Malcolm Yoann'));
 
   // Le créateur (693048678) fait !admin -> accès autorisé
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: ownerJid, senderName: 'Malcom', text: '!admin', gameManager, sendMessage });

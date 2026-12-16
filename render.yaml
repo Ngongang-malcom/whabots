@@ -9,6 +9,8 @@ services:
         value: "!"
       - key: BOT_NAME
         value: "Yuri"
+      - key: OWNER_NAME
+        value: "Malcolm Yoann"
       - key: OWNER_NUMBERS
         value: "237693048678,280680525205575"
       - key: ALLOW_PRIVATE_CHAT

@@ -127,7 +127,7 @@ function buildHelpMessage() {
     `• \`${p}top\` (groupe) • \`${p}top global\` • \`${p}profil\` • \`${p}vip\` (avantages Top 3)\n` +
     `• \`${p}montitre <surnom>\` — Titre perso réservé au Top 3\n` +
     `• \`${p}stickersave [yuri|bravo|ndem|rire|hot|amour]\` • \`${p}st [cat]\` — Tes stickers WhatsApp !\n\n` +
-    `👑 _Créé par *${config.ownerName}*_`
+    `👑 _Créée par *${config.ownerName}*_`
   );
 }
 
@@ -274,7 +274,7 @@ export async function handleIncomingMessage({
       const extra = isOwner ? `\n👉 Tape \`${p}admin\` pour ouvrir ton panneau privé !` : '';
       await sendMessage(
         chatJid,
-        `👑 Je suis *${config.botName}*, créé par *${config.ownerName}* !${extra}`
+        `👑 Je suis *${config.botName}*, créée par *${config.ownerName}* !${extra}`
       );
       return;
     }
@@ -327,7 +327,7 @@ export async function handleIncomingMessage({
           disabledGroups.delete(chatJid);
           await sendMessage(
             chatJid,
-            `✅ Merci *${config.ownerName}* ! *${config.botName}* est de nouveau actif dans ce groupe ! 🎮`
+            `✅ Merci *${config.ownerName}* ! *${config.botName}* est de nouveau active dans ce groupe ! 🎮`
           );
           return;
 

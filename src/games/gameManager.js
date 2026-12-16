@@ -247,6 +247,15 @@ export class GameManager {
     this.lastStickerSentAt = new Map(); // Anti-spam : max 1 sticker auto toutes les 45s par groupe
   }
 
+  /**
+   * Met à jour les fonctions d'envoi après une reconnexion WhatsApp sans perdre les parties en cours.
+   */
+  setTransport(sendMessage, reactMessage = async () => {}, sendSticker = async () => {}) {
+    this.sendMessage = sendMessage;
+    this.reactMessage = reactMessage;
+    this.sendSticker = sendSticker;
+  }
+
   async sendMoodSticker(groupJid, category, { force = false } = {}) {
     try {
       const now = Date.now();
@@ -975,19 +984,15 @@ export class GameManager {
       [hostJid]
     );
 
-    session.roundTimer = setTimeout(async () => {
-      const current = this.sessions.get(session.groupJid);
-      if (!current || current.status !== 'waiting_ready') return;
-      this.sessions.delete(session.groupJid);
-      await this.sendMessage(
-        session.groupJid,
-        `⏰ Partie annulée : pas assez de joueurs ou démarrage non confirmé.`
-      );
-    }, 180 * 1000);
+    this.resetLobbyTimer(
+      session,
+      600,
+      `⏰ Partie annulée : pas assez de joueurs ou démarrage non confirmé (10 min d'attente).`
+    );
   }
 
   async promptCurrentKmkPlayer(session) {
-    this.resetInactivityTimer(session, 180);
+    this.resetInactivityTimer(session, 900);
     const active = session.participants[session.turnIndex % session.participants.length];
     const others = shuffle(session.participants.filter((p) => p.jid !== active.jid));
     const picks = [];
@@ -1132,15 +1137,11 @@ export class GameManager {
       [hostJid]
     );
 
-    session.roundTimer = setTimeout(async () => {
-      const current = this.sessions.get(groupJid);
-      if (!current || current.status !== 'waiting_ready') return;
-      this.sessions.delete(groupJid);
-      await this.sendMessage(
-        groupJid,
-        `⏰ Partie d'Action ou Vérité annulée : pas assez de joueurs ou démarrage non confirmé.`
-      );
-    }, 180 * 1000);
+    this.resetLobbyTimer(
+      session,
+      600,
+      `⏰ Partie d'Action ou Vérité annulée : pas assez de joueurs ou démarrage non confirmé (10 min d'attente).`
+    );
   }
 
   async joinTruthOrDare(groupJid, playerJid, playerName) {
@@ -1163,6 +1164,13 @@ export class GameManager {
     }
 
     session.participants.push({ jid: playerJid, name: playerName });
+    if (session.status === 'waiting_ready') {
+      this.resetLobbyTimer(
+        session,
+        600,
+        `⏰ Partie annulée : démarrage non confirmé après 10 min d'inactivité.`
+      );
+    }
     const count = session.participants.length;
     const readyHint =
       count >= 2
@@ -1185,7 +1193,7 @@ export class GameManager {
 
   async promptCurrentVoaPlayer(session) {
     session.awaitingChoice = true;
-    this.resetInactivityTimer(session, 180);
+    this.resetInactivityTimer(session, 900);
 
     const player = session.participants[session.turnIndex % session.participants.length];
     const mustDoAction = session.lastChoiceByPlayer?.get(player.jid) === 'verite';
@@ -1254,7 +1262,7 @@ export class GameManager {
       session.lastChoiceByPlayer?.set(playerJid, chosenType);
       session.awaitingChoice = false;
       session.currentTarget = { jid: currentPlayer.jid, name: playerName || currentPlayer.name };
-      this.resetInactivityTimer(session, 180);
+      this.resetInactivityTimer(session, 900);
 
       const recentIds = this.getRecentIds(session.groupJid);
       const picked = await scoreRepository.getVoaPrompt(chosenType, recentIds);
@@ -1476,16 +1484,22 @@ export class GameManager {
       mentions
     );
 
-    // Annulation automatique après 2 minutes si personne ne confirme
+    // Annulation automatique après 5 minutes si personne ne confirme
+    this.resetLobbyTimer(
+      session,
+      300,
+      `⏰ Partie annulée : personne n'a confirmé être prêt (5 min). Relance quand tu veux !`
+    );
+  }
+
+  resetLobbyTimer(session, seconds, cancelMessage) {
+    this.clearTimers(session);
     session.roundTimer = setTimeout(async () => {
       const current = this.sessions.get(session.groupJid);
       if (!current || current.status !== 'waiting_ready') return;
       this.sessions.delete(session.groupJid);
-      await this.sendMessage(
-        session.groupJid,
-        `⏰ Partie annulée : personne n'a confirmé être prêt. Relance quand tu veux !`
-      );
-    }, 120 * 1000);
+      await this.sendMessage(session.groupJid, cancelMessage);
+    }, seconds * 1000);
   }
 
   /**
@@ -1538,14 +1552,14 @@ export class GameManager {
 
     if (session.type === 'pendu') {
       session.roundActive = true;
-      this.resetInactivityTimer(session, 120);
+      this.resetInactivityTimer(session, 300);
       await this.sendMessage(groupJid, this.formatHangmanState(session, '🚀 *C’EST PARTI — LE PENDU !*'));
       return true;
     }
 
     if (session.type === 'morpion') {
       session.roundActive = true;
-      this.resetInactivityTimer(session, 90);
+      this.resetInactivityTimer(session, 300);
       const mentions = session.vsBot ? [session.players.X.jid] : [session.players.X.jid, session.players.O.jid];
       await this.sendMessage(
         groupJid,
@@ -1559,7 +1573,7 @@ export class GameManager {
 
     if (session.type === 'puissance4') {
       session.roundActive = true;
-      this.resetInactivityTimer(session, 120);
+      this.resetInactivityTimer(session, 300);
       const mentions = session.vsBot ? [session.players.R.jid] : [session.players.R.jid, session.players.Y.jid];
       await this.sendMessage(
         groupJid,
@@ -1578,11 +1592,12 @@ export class GameManager {
 
   resetInactivityTimer(session, seconds) {
     this.clearTimers(session);
+    const label = seconds >= 60 ? `${Math.round(seconds / 60)} min` : `${seconds}s`;
     session.roundTimer = setTimeout(async () => {
       if (!this.sessions.has(session.groupJid)) return;
       await this.sendMessage(
         session.groupJid,
-        `⏰ Partie terminée pour inactivité (${seconds}s sans coup).`
+        `⏰ Partie terminée pour inactivité (${label} sans coup).`
       );
       await this.finishGame(session.groupJid, true);
     }, seconds * 1000);
@@ -2035,7 +2050,7 @@ export class GameManager {
         if (clean.length === session.targetWord.length) {
           await this.reactMessage(session.groupJid, messageKey, '❌');
           session.lives -= 1;
-          this.resetInactivityTimer(session, 120);
+          this.resetInactivityTimer(session, 300);
           if (session.lives <= 0) {
             session.roundActive = false;
             this.clearTimers(session);
@@ -2091,7 +2106,7 @@ export class GameManager {
       return true;
     }
 
-    this.resetInactivityTimer(session, 120);
+    this.resetInactivityTimer(session, 300);
 
     if (session.targetWord.includes(letter)) {
       await this.reactMessage(session.groupJid, messageKey, '✅');
@@ -2171,7 +2186,7 @@ export class GameManager {
 
     currentPlayer.name = playerName;
     session.board[idx] = session.turn;
-    this.resetInactivityTimer(session, 90);
+    this.resetInactivityTimer(session, 300);
 
     let outcome = checkTicTacToeWinner(session.board);
     if (outcome) {
@@ -2275,7 +2290,7 @@ export class GameManager {
     }
 
     currentPlayer.name = playerName;
-    this.resetInactivityTimer(session, 120);
+    this.resetInactivityTimer(session, 300);
 
     let outcome = checkC4Winner(session.board);
     if (outcome) {

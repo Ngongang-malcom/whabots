@@ -162,6 +162,13 @@ export class SessionManager {
       syncFullHistory: false,
       browser: [`${config.botName} (${runtime.label})`, 'Chrome', '1.0.0'],
     });
+    if (runtime.sock && runtime.sock !== sock) {
+      try {
+        runtime.sock.ev.removeAllListeners();
+      } catch {
+        // ignore
+      }
+    }
     runtime.sock = sock;
 
     if (runtime.pairingPhone && !sock.authState.creds.registered) {
@@ -264,7 +271,12 @@ export class SessionManager {
       }
     };
 
-    const gameManager = new GameManager(sendMessage, reactMessage, sendSticker);
+    if (!runtime.gameManager) {
+      runtime.gameManager = new GameManager(sendMessage, reactMessage, sendSticker);
+    } else {
+      runtime.gameManager.setTransport(sendMessage, reactMessage, sendSticker);
+    }
+    const gameManager = runtime.gameManager;
 
     sock.ev.on('creds.update', saveCreds);
 

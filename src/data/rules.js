@@ -77,7 +77,7 @@ export const GAME_RULES = {
       'À ton tour, choisis entre *vérité*, *action* ou *hasard* (245+ questions & défis hot 18+ en base !).',
       '🚫 *Interdiction de choisir Vérité 2 fois de suite* (mais tu peux enchaîner *Action* autant de fois que tu veux 🔥).',
       'Quand une action ou vérité demande de mentionner quelqu’un du groupe, choisis une personne *du sexe opposé* !',
-      '✅ *Validation par les autres* : un autre joueur doit taper *`valide`* pour confirmer le défi et donner *+2 pts* (interdit de s’auto-valider !).',
+      '✅ *Validation par les autres* : un autre joueur doit taper *`valide`* pour confirmer le défi et passer au tour suivant (interdit de s’auto-valider !).',
       '🃏 *1 Carte Joker par joueur/partie* : *`joker renvoi`* 🔄 (renvoie au joueur précédent), *`joker cible @ami`* 🎯 (transfère à un inscrit) ou *`joker bouclier`* 🛡️ (esquive sans pénalité).',
     ],
   },

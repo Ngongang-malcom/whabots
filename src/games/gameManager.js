@@ -1130,7 +1130,7 @@ export class GameManager {
       await this.sendMessage(
         session.groupJid,
         `${header}\n\n_${picked.prompt}_\n\n` +
-          `✅ _Un *autre joueur* doit taper *\`valide\`* une fois le défi réussi pour offrir *+2 pts* à ${mentionTag(currentPlayer.jid)} !_` +
+          `✅ _Un *autre joueur* doit taper *\`valide\`* une fois le défi fait pour passer au tour suivant !_` +
           jokerHint,
         [currentPlayer.jid]
       );
@@ -1195,7 +1195,7 @@ export class GameManager {
           `🔄 *JOKER RENVOI activé par ${mentionTag(playerJid)} !*\n\n` +
             `🔥 Le défi est renvoyé à ${mentionTag(prevTarget.jid)} :\n` +
             `_${session.currentPrompt?.prompt || ''}_\n\n` +
-            `✅ _Un autre joueur tape *\`valide\`* une fois fait pour lui donner *+2 pts* !_`,
+            `✅ _Un autre joueur tape *\`valide\`* une fois fait pour passer au tour suivant !_`,
           [playerJid, prevTarget.jid]
         );
         return true;
@@ -1220,7 +1220,7 @@ export class GameManager {
           `🎯 *JOKER CIBLE activé par ${mentionTag(playerJid)} !*\n\n` +
             `🔥 Le défi est transféré à ${mentionTag(chosenParticipant.jid)} :\n` +
             `_${session.currentPrompt?.prompt || ''}_\n\n` +
-            `✅ _Un autre joueur tape *\`valide\`* une fois fait pour lui donner *+2 pts* !_`,
+            `✅ _Un autre joueur tape *\`valide\`* une fois fait pour passer au tour suivant !_`,
           [playerJid, chosenParticipant.jid]
         );
         return true;
@@ -1249,26 +1249,10 @@ export class GameManager {
       }
 
       await this.reactMessage(session.groupJid, messageKey, '✅');
-      const pts = 2;
-      const prev = session.scores.get(target.jid) || { name: target.name, points: 0, correct: 0 };
-      prev.name = target.name;
-      prev.points += pts;
-      prev.correct += 1;
-      session.scores.set(target.jid, prev);
-
-      await scoreRepository.recordCorrectAnswer({
-        groupJid: session.groupJid,
-        groupName: session.groupName,
-        playerJid: target.jid,
-        playerName: target.name,
-        gameType: 'voa',
-        points: pts,
-      });
-
       await this.sendMessage(
         session.groupJid,
-        `✅ *Défi validé par ${mentionTag(playerJid)} !* *+${pts} pts* pour ${mentionTag(target.jid)} 🔥`,
-        [playerJid, target.jid]
+        `✅ *Défi de ${mentionTag(target.jid)} validé par ${mentionTag(playerJid)} !* 🔥 On passe au tour suivant !`,
+        [target.jid, playerJid]
       );
 
       session.previousPlayer = currentPlayer;
@@ -1284,7 +1268,7 @@ export class GameManager {
       await this.reactMessage(session.groupJid, messageKey, '🐔');
       await this.sendMessage(
         session.groupJid,
-        `🐔 ${mentionTag(target.jid)} a refusé le défi ! (0 pt) — on passe au joueur suivant !`,
+        `🐔 ${mentionTag(target.jid)} a refusé le défi ! On passe au joueur suivant !`,
         [target.jid]
       );
       session.previousPlayer = currentPlayer;
@@ -2307,6 +2291,15 @@ export class GameManager {
     this.sessions.delete(groupJid);
 
     const title = stoppedManually ? '🛑 *PARTIE ARRÊTÉE*' : '🏁 *PARTIE TERMINÉE !*';
+
+    // Pour Action ou Vérité (jeu d'ambiance sans points), message de fin propre
+    if (session.type === 'voa') {
+      await this.sendMessage(
+        groupJid,
+        `${title}\n\n🔥 Merci à tous d'avoir joué à *Action ou Vérité* ! Relancez avec *${config.prefix}voa* quand vous voulez.`
+      );
+      return;
+    }
 
     // Pour Je n'ai jamais, affiche les titres spéciaux "Plus chaud" et "Plus sage"
     if (session.type === 'jenaijamais' && session.participants.length > 0) {

@@ -277,10 +277,10 @@ test('Action ou Vérité : impose au moins 2 joueurs inscrits avant de lancer', 
   assert.ok(sent.slice(beforeSelf).some((m) => m.text.includes("auto-valider")));
   assert.equal(session.turnNumber, 1);
 
-  // Un AUTRE joueur valide -> +2 pts et passage au tour 2
+  // Un AUTRE joueur valide -> passe au tour 2 sans attribuer de points
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: otherPlayer.jid, senderName: otherPlayer.name, text: 'valide', gameManager, sendMessage });
   assert.equal(session.turnNumber, 2);
-  assert.equal(session.scores.get(activePlayer.jid).points, 2);
+  assert.equal(session.scores.size, 0);
 
   // Tour 2 (otherPlayer) : prend 'action' puis utilise Joker Renvoi 🔄 -> renvoie au joueur précédent (activePlayer)
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: otherPlayer.jid, senderName: otherPlayer.name, text: 'action', gameManager, sendMessage });

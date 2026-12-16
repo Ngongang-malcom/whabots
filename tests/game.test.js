@@ -368,3 +368,46 @@ test('Morpion 1v1 fonctionne après confirmation prêt', async () => {
   assert.ok(sent.some((m) => m.text.includes('VICTOIRE')));
   assert.equal(gameManager.hasActiveGame(groupJid), false);
 });
+
+test('Nouveaux jeux d’ambiance : Je n’ai jamais, Qui est, KMK et Tu préfères', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'party-test@g.us';
+  const p1 = '33600000011@s.whatsapp.net';
+  const p2 = '33600000022@s.whatsapp.net';
+
+  // 1. Je n'ai jamais (lobby min 2 joueurs -> votes oui/non)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: '!jnj 2', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2, senderName: 'P2', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: 'prêt', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: 'oui', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2, senderName: 'P2', text: 'non', gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('Déjà fait')));
+  await gameManager.stopGame(groupJid);
+
+  // 2. Qui est le plus susceptible
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: '!quiest 2', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2, senderName: 'P2', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: 'go', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: '1', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2, senderName: 'P2', text: '1', gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('Verdict du groupe')));
+  await gameManager.stopGame(groupJid);
+
+  // 3. Kiss / Marry / Kill
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: '!kmk', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2, senderName: 'P2', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: 'prêt', gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('KMK — Tour 1')));
+  await gameManager.stopGame(groupJid);
+
+  // 4. Tu préfères
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: '!tp 2', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: 'prêt', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: 'A', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2, senderName: 'P2', text: 'B', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: '!skip', gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('Résultats du vote')));
+  await gameManager.stopGame(groupJid);
+});

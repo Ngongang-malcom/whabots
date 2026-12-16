@@ -69,6 +69,42 @@ export const GAME_RULES = {
       `Une fois le défi fait ou la vérité avouée, tape *suivant* (ou *fait*) pour passer au joueur suivant, ou *${p}stop* pour arrêter.`,
     ],
   },
+  jenaijamais: {
+    title: '🍻 JE N’AI JAMAIS (Édition Hot)',
+    rules: [
+      'Il faut *au moins 2 joueurs* inscrits (`moi` / `je joue`) avant de taper *prêt*.',
+      'Le bot envoie une affirmation (*« Je n’ai jamais… »*).',
+      'Chaque joueur inscrit répond simplement *oui* (déjà fait 😈) ou *non* (jamais 😇).',
+      'Dès que tout le monde a voté (ou après 45s), le bot révèle les résultats et attribue les titres *🔥 Plus chaud(e)* et *😇 Plus sage* à la fin !',
+    ],
+  },
+  quiest: {
+    title: '👀 QUI EST LE PLUS SUSCEPTIBLE DE…',
+    rules: [
+      'Il faut *au moins 2 joueurs* inscrits (`moi` / `je joue`) avant de taper *prêt*.',
+      'Le bot pose une question sur le groupe (*« Qui est le plus susceptible de… »*).',
+      'Vote pour un inscrit en tapant son *numéro* (1, 2, 3…) ou en le *@mentionnant* !',
+      'Dès que tout le monde a voté (ou après 45s), le bot annonce qui a récolté le plus de voix.',
+    ],
+  },
+  kmk: {
+    title: '💋 KISS / MARRY / KILL',
+    rules: [
+      'Il faut *au moins 2 joueurs* inscrits (`moi` / `je joue`) avant de taper *prêt*.',
+      'À chaque tour, le bot tire *3 noms* (membres inscrits du groupe, complétés si besoin) et demande au joueur actif :',
+      'Qui tu *Embrasses 💋*, qui tu *Maries 💍*, et qui tu *Élimines 💀* ?',
+      'Une fois le choix annoncé dans le chat, tape *suivant* (ou *fait*) pour passer au joueur suivant !',
+    ],
+  },
+  tupreferes: {
+    title: '⚖️ TU PRÉFÈRES ? (Édition Hot & Dilemmes)',
+    rules: [
+      'Tout le groupe peut jouer librement dès que quelqu’un tape *prêt* !',
+      'Le bot propose deux choix fous ou pimentés (*A* ou *B*).',
+      'Chacun vote *A* ou *B* dans le chat pendant 35 secondes (ou tapez `!skip` pour clore plus tôt).',
+      'Le bot affiche les pourcentages du groupe et passe au dilemme suivant !',
+    ],
+  },
 };
 
 export function formatRulesMessage(gameKey) {

@@ -38,7 +38,7 @@ create table if not exists public.group_scores (
 create table if not exists public.game_history (
   id bigint generated always as identity primary key,
   group_jid text not null references public.groups(jid) on delete cascade,
-  game_type text not null check (game_type in ('quiz', 'devinette', 'pendu', 'anagramme', 'calcul', 'morpion')),
+  game_type text not null check (game_type in ('quiz', 'devinette', 'pendu', 'anagramme', 'calcul', 'morpion', 'voa', 'jenaijamais', 'quiest', 'kmk', 'tupreferes')),
   winner_jid text references public.players(jid) on delete set null,
   total_rounds integer not null default 1 check (total_rounds > 0),
   top_score integer not null default 0 check (top_score >= 0),

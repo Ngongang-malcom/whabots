@@ -17,26 +17,22 @@ function pickRandom(arr) {
 function buildHelpMessage() {
   const p = config.prefix;
   return (
-    `🎮 *${config.botName} — Menu des 7 Jeux*\n\n` +
-    `*🎯 QUIZ (milliers de questions)*\n` +
-    `• \`${p}quiz [nb|thème|niveau]\` — ex: \`${p}quiz musique 10\`\n` +
-    `• \`${p}quiz categories\` — Voir les 11 thèmes\n\n` +
-    `*🧩 DEVINETTES*\n` +
-    `• \`${p}devinette [nb]\` — Énigmes avec indices progressifs\n\n` +
-    `*🪢 LE PENDU*\n` +
-    `• \`${p}pendu\` — Deviner un mot mystère lettre par lettre\n\n` +
-    `*🔤 ANAGRAMMES EXPRESS*\n` +
-    `• \`${p}anagramme [nb]\` — Remettre les lettres dans l'ordre\n\n` +
-    `*🧮 CALCUL MENTAL*\n` +
-    `• \`${p}calcul [nb|facile|difficile]\` — Course de maths rapide\n\n` +
-    `*❌⭕ MORPION 1v1*\n` +
-    `• \`${p}morpion @ami\` — Défier un membre du groupe\n` +
-    `• \`${p}morpion\` — Jouer en solo contre le bot\n\n` +
-    `*🔥 ACTION OU VÉRITÉ (Hot 18+ — 200 questions)*\n` +
-    `• \`${p}voa\` — Ouvrir les inscriptions (min 2 joueurs, tape \`moi\` puis \`prêt\`)\n\n` +
+    `🎮 *${config.botName} — Menu des 11 Jeux*\n\n` +
+    `*🔥 JEUX D'AMBIANCE & SOIRÉE (HOT)*\n` +
+    `• \`${p}voa\` — Action ou Vérité 18+ (200 questions, min 2 joueurs)\n` +
+    `• \`${p}jenaijamais\` (\`${p}jnj\`) — Je n'ai jamais Hot (min 2 joueurs)\n` +
+    `• \`${p}quiest\` (\`${p}qui\`) — Qui est le plus susceptible de… (min 2 joueurs)\n` +
+    `• \`${p}kmk\` — Kiss / Marry / Kill entre membres (min 2 joueurs)\n` +
+    `• \`${p}tupreferes\` (\`${p}tp\`) — Tu préfères ? Dilemmes Hot (tout le groupe)\n\n` +
+    `*🧠 QUIZ, MOTS & RÉFLEXES*\n` +
+    `• \`${p}quiz [nb|thème|niveau]\` — Milliers de questions (11 thèmes : \`${p}quiz categories\`)\n` +
+    `• \`${p}devinette [nb]\` — Énigmes avec indices progressifs\n` +
+    `• \`${p}pendu\` — Mot mystère lettre par lettre\n` +
+    `• \`${p}anagramme [nb]\` — Remettre les lettres dans l'ordre\n` +
+    `• \`${p}calcul [nb|facile|difficile]\` — Course de calcul mental\n` +
+    `• \`${p}morpion [@ami]\` — Morpion 1v1 ou solo contre l'IA\n\n` +
     `*⚙️ CONTRÔLES & SCORES*\n` +
-    `• \`${p}regles <jeu>\` — Lire les règles d'un jeu\n` +
-    `• \`prêt\` / \`go\` — Démarrer après avoir lu les règles\n` +
+    `• \`${p}regles <jeu>\` • \`moi\` (s'inscrire) • \`prêt\` (démarrer)\n` +
     `• \`${p}indice\` • \`${p}skip\` • \`${p}stop\`\n` +
     `• \`${p}top\` • \`${p}top global\` • \`${p}profil\``
   );
@@ -96,6 +92,13 @@ export async function handleIncomingMessage({
           voa: 'voa',
           verite: 'voa',
           action: 'voa',
+          jenaijamais: 'jenaijamais',
+          jnj: 'jenaijamais',
+          quiest: 'quiest',
+          qui: 'quiest',
+          kmk: 'kmk',
+          tupreferes: 'tupreferes',
+          tp: 'tupreferes',
         };
         const resolved = aliasMap[key];
         if (!resolved) {
@@ -166,6 +169,33 @@ export async function handleIncomingMessage({
       case 'actionverite':
       case 'cap': {
         await gameManager.startTruthOrDare(chatJid, groupName, senderJid, senderName);
+        return;
+      }
+
+      case 'jenaijamais':
+      case 'jnj':
+      case 'jamais': {
+        await gameManager.startNeverHaveIEver(chatJid, groupName, senderJid, senderName, args);
+        return;
+      }
+
+      case 'quiest':
+      case 'qui':
+      case 'susceptible': {
+        await gameManager.startMostLikelyTo(chatJid, groupName, senderJid, senderName, args);
+        return;
+      }
+
+      case 'kmk':
+      case 'kissmarrykill': {
+        await gameManager.startKissMarryKill(chatJid, groupName, senderJid, senderName);
+        return;
+      }
+
+      case 'tupreferes':
+      case 'tp':
+      case 'dilemme': {
+        await gameManager.startWouldYouRather(chatJid, groupName, args);
         return;
       }
 
@@ -270,6 +300,7 @@ export async function handleIncomingMessage({
       playerJid: senderJid,
       playerName: senderName,
       text: trimmed,
+      mentionedJids,
     });
   }
 }

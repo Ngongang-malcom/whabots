@@ -3,6 +3,12 @@ import { QUIZ_CATEGORIES } from '../data/quiz.js';
 import { fetchQuizQuestions } from '../data/triviaApi.js';
 import { RIDDLES } from '../data/riddles.js';
 import { WORD_BANK } from '../data/words.js';
+import {
+  KMK_CELEBRITIES,
+  MOST_LIKELY_TO,
+  NEVER_HAVE_I_EVER,
+  WOULD_YOU_RATHER,
+} from '../data/partyGames.js';
 import { formatRulesMessage } from '../data/rules.js';
 import { scoreRepository } from '../db/repository.js';
 import { isAnswerMatch, normalizeText, shuffle } from '../utils/normalize.js';
@@ -10,6 +16,7 @@ import { isAnswerMatch, normalizeText, shuffle } from '../utils/normalize.js';
 const READY_KEYWORDS = new Set(['pret', 'prete', 'prets', 'pretes', 'go', 'ready', 'ok', 'oui', 'commencer', 'demarrer', 'start']);
 const JOIN_KEYWORDS = new Set(['moi', 'je joue', 'present', 'presente', 'in', 'rejoindre', 'participe', 'je participe']);
 const VOA_NEXT_KEYWORDS = new Set(['suivant', 'fait', 'next', 'ok', 'valide', 'termine', 'done', 'tour suivant']);
+const LOBBY_GAME_TYPES = new Set(['voa', 'jenaijamais', 'quiest', 'kmk']);
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -531,6 +538,286 @@ export class GameManager {
   }
 
   // =========================================================================
+  // 8. JE N'AI JAMAIS (HOT — MIN 2 JOUEURS)
+  // =========================================================================
+  async startNeverHaveIEver(groupJid, groupName, hostJid, hostName, args = []) {
+    if (!(await this.ensureNoActiveGame(groupJid))) return;
+
+    let roundCount = 7;
+    if (args[0] && /^\d+$/.test(args[0])) {
+      roundCount = Math.min(20, Math.max(2, Number(args[0])));
+    }
+
+    const recentIds = this.getRecentIds(groupJid);
+    const pool = NEVER_HAVE_I_EVER.map((text, idx) => ({ id: `jnj-${idx}`, text }));
+    const unseen = shuffle(pool.filter((x) => !recentIds.has(x.id)));
+    const fallback = shuffle(pool.filter((x) => recentIds.has(x.id)));
+    const items = [...unseen, ...fallback].slice(0, Math.min(roundCount, pool.length));
+    items.forEach((it) => this.rememberQuestionId(groupJid, it.id));
+
+    const session = {
+      type: 'jenaijamais',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      participants: [{ jid: hostJid, name: hostName }],
+      items,
+      currentIndex: 0,
+      roundVotes: new Map(), // playerJid -> 'oui' | 'non'
+      yesCounts: new Map(), // playerJid -> number
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    await this.openMultiplayerLobby(
+      session,
+      `🍻 *JE N’AI JAMAIS (Hot) — INSCRIPTIONS OUVERTES !*\n🔢 Manches : *${items.length}*`,
+      hostJid
+    );
+  }
+
+  // =========================================================================
+  // 9. QUI EST LE PLUS SUSCEPTIBLE DE… (MIN 2 JOUEURS)
+  // =========================================================================
+  async startMostLikelyTo(groupJid, groupName, hostJid, hostName, args = []) {
+    if (!(await this.ensureNoActiveGame(groupJid))) return;
+
+    let roundCount = 6;
+    if (args[0] && /^\d+$/.test(args[0])) {
+      roundCount = Math.min(15, Math.max(2, Number(args[0])));
+    }
+
+    const recentIds = this.getRecentIds(groupJid);
+    const pool = MOST_LIKELY_TO.map((text, idx) => ({ id: `qui-${idx}`, text }));
+    const unseen = shuffle(pool.filter((x) => !recentIds.has(x.id)));
+    const fallback = shuffle(pool.filter((x) => recentIds.has(x.id)));
+    const items = [...unseen, ...fallback].slice(0, Math.min(roundCount, pool.length));
+    items.forEach((it) => this.rememberQuestionId(groupJid, it.id));
+
+    const session = {
+      type: 'quiest',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      participants: [{ jid: hostJid, name: hostName }],
+      items,
+      currentIndex: 0,
+      roundVotes: new Map(), // voterJid -> targetJid
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    await this.openMultiplayerLobby(
+      session,
+      `👀 *QUI EST LE PLUS SUSCEPTIBLE DE… — INSCRIPTIONS OUVERTES !*\n🔢 Manches : *${items.length}*`,
+      hostJid
+    );
+  }
+
+  // =========================================================================
+  // 10. KISS / MARRY / KILL (MIN 2 JOUEURS)
+  // =========================================================================
+  async startKissMarryKill(groupJid, groupName, hostJid, hostName) {
+    if (!(await this.ensureNoActiveGame(groupJid))) return;
+
+    const session = {
+      type: 'kmk',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      participants: [{ jid: hostJid, name: hostName }],
+      turnIndex: 0,
+      turnNumber: 1,
+      scores: new Map(),
+      currentIndex: 1,
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    await this.openMultiplayerLobby(
+      session,
+      `💋 *KISS / MARRY / KILL — INSCRIPTIONS OUVERTES !*`,
+      hostJid
+    );
+  }
+
+  // =========================================================================
+  // 11. TU PRÉFÈRES ? (HOT & DILEMMES — TOUT LE GROUPE)
+  // =========================================================================
+  async startWouldYouRather(groupJid, groupName, args = []) {
+    if (!(await this.ensureNoActiveGame(groupJid))) return;
+
+    let roundCount = 5;
+    if (args[0] && /^\d+$/.test(args[0])) {
+      roundCount = Math.min(15, Math.max(1, Number(args[0])));
+    }
+
+    const recentIds = this.getRecentIds(groupJid);
+    const pool = WOULD_YOU_RATHER.map((item, idx) => ({ id: `tp-${idx}`, ...item }));
+    const unseen = shuffle(pool.filter((x) => !recentIds.has(x.id)));
+    const fallback = shuffle(pool.filter((x) => recentIds.has(x.id)));
+    const items = [...unseen, ...fallback].slice(0, Math.min(roundCount, pool.length));
+    items.forEach((it) => this.rememberQuestionId(groupJid, it.id));
+
+    const session = {
+      type: 'tupreferes',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      items,
+      currentIndex: 0,
+      roundVotes: new Map(), // playerJid -> 'A' | 'B'
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    await this.enterReadyLobby(
+      session,
+      `⚖️ *TU PRÉFÈRES ? (Hot & Dilemmes) PRÉPARÉ !*\n🔢 Manches : *${items.length}* | ⏱️ Vote : *35s*`
+    );
+  }
+
+  async openMultiplayerLobby(session, header, hostJid) {
+    this.sessions.set(session.groupJid, session);
+    this.clearTimers(session);
+
+    const rulesBlock = formatRulesMessage(session.type) || '';
+
+    await this.sendMessage(
+      session.groupJid,
+      `${header}\n\n${rulesBlock}\n\n` +
+        `👥 *Joueurs inscrits (1/2 min) :*\n1. ${mentionTag(hostJid)}\n\n` +
+        `━━━━━━━━━━━━━━━━━━\n` +
+        `✋ *Tape \`moi\` (ou \`je joue\`) pour t’inscrire !*\n` +
+        `🚀 *Une fois au moins 2 joueurs inscrits, tape \`prêt\` (ou \`go\`) pour lancer !*`,
+      [hostJid]
+    );
+
+    session.roundTimer = setTimeout(async () => {
+      const current = this.sessions.get(session.groupJid);
+      if (!current || current.status !== 'waiting_ready') return;
+      this.sessions.delete(session.groupJid);
+      await this.sendMessage(
+        session.groupJid,
+        `⏰ Partie annulée : pas assez de joueurs ou démarrage non confirmé.`
+      );
+    }, 180 * 1000);
+  }
+
+  async promptCurrentKmkPlayer(session) {
+    this.resetInactivityTimer(session, 180);
+    const active = session.participants[session.turnIndex % session.participants.length];
+    const others = shuffle(session.participants.filter((p) => p.jid !== active.jid));
+    const picks = [];
+    const mentions = [active.jid];
+
+    for (const o of others.slice(0, 3)) {
+      picks.push(mentionTag(o.jid));
+      mentions.push(o.jid);
+    }
+
+    if (picks.length < 3) {
+      const extras = shuffle(KMK_CELEBRITIES).slice(0, 3 - picks.length);
+      for (const celeb of extras) picks.push(`⭐ ${celeb}`);
+    }
+
+    await this.sendMessage(
+      session.groupJid,
+      `💋 *KMK — Tour ${session.turnNumber} pour ${mentionTag(active.jid)} !*\n\n` +
+        `Voici tes 3 personnes :\n` +
+        `1️⃣ ${picks[0]}\n` +
+        `2️⃣ ${picks[1]}\n` +
+        `3️⃣ ${picks[2]}\n\n` +
+        `👉 Qui tu *Embrasses 💋*, qui tu *Maries 💍* et qui tu *Élimines 💀* ?\n` +
+        `_Une fois répondu, tape *\`suivant\`* pour passer au joueur suivant !_`,
+      mentions
+    );
+  }
+
+  async resolvePartyVoteRound(session) {
+    if (!session.roundActive) return;
+    session.roundActive = false;
+    this.clearTimers(session);
+
+    if (session.type === 'jenaijamais') {
+      const yesPlayers = [];
+      const noPlayers = [];
+      for (const [jid, vote] of session.roundVotes.entries()) {
+        if (vote === 'oui') {
+          yesPlayers.push(jid);
+          session.yesCounts.set(jid, (session.yesCounts.get(jid) || 0) + 1);
+        } else {
+          noPlayers.push(jid);
+        }
+      }
+      const yesList = yesPlayers.length > 0 ? yesPlayers.map(mentionTag).join(', ') : '_Personne 😇_';
+      const noList = noPlayers.length > 0 ? noPlayers.map(mentionTag).join(', ') : '_Personne 😈_';
+
+      await this.sendMessage(
+        session.groupJid,
+        `📊 *Résultats de la manche :*\n` +
+          `😈 *Déjà fait (${yesPlayers.length}) :* ${yesList}\n` +
+          `😇 *Jamais (${noPlayers.length}) :* ${noList}`,
+        [...yesPlayers, ...noPlayers]
+      );
+    } else if (session.type === 'quiest') {
+      const tally = new Map();
+      for (const targetJid of session.roundVotes.values()) {
+        tally.set(targetJid, (tally.get(targetJid) || 0) + 1);
+      }
+      const sorted = [...tally.entries()].sort((a, b) => b[1] - a[1]);
+      if (sorted.length === 0) {
+        await this.sendMessage(session.groupJid, `⏰ Aucun vote reçu pour cette manche !`);
+      } else {
+        const mentions = sorted.map(([jid]) => jid);
+        const lines = sorted.map(
+          ([jid, count], idx) => `${MEDALS[idx] || '•'} ${mentionTag(jid)} — *${count} vote${count > 1 ? 's' : ''}*`
+        );
+        await this.sendMessage(
+          session.groupJid,
+          `👀 *Verdict du groupe :*\n${lines.join('\n')}`,
+          mentions
+        );
+      }
+    } else if (session.type === 'tupreferes') {
+      const aVoters = [];
+      const bVoters = [];
+      for (const [jid, vote] of session.roundVotes.entries()) {
+        if (vote === 'A') aVoters.push(jid);
+        else bVoters.push(jid);
+      }
+      const total = aVoters.length + bVoters.length;
+      const pctA = total > 0 ? Math.round((aVoters.length / total) * 100) : 0;
+      const pctB = total > 0 ? 100 - pctA : 0;
+
+      await this.sendMessage(
+        session.groupJid,
+        `⚖️ *Résultats du vote (${total} vote${total > 1 ? 's' : ''}) :*\n` +
+          `🅰️ *${pctA}%* (${aVoters.length}) ${aVoters.length > 0 ? '— ' + aVoters.map(mentionTag).join(', ') : ''}\n` +
+          `🅱️ *${pctB}%* (${bVoters.length}) ${bVoters.length > 0 ? '— ' + bVoters.map(mentionTag).join(', ') : ''}`,
+        [...aVoters, ...bVoters]
+      );
+    }
+
+    this.scheduleNextRound(session);
+  }
+
+  // =========================================================================
   // 7. ACTION OU VÉRITÉ (MULTI-JOUEURS HOT — MIN 2 JOUEURS)
   // =========================================================================
   async startTruthOrDare(groupJid, groupName, hostJid, hostName) {
@@ -585,8 +872,11 @@ export class GameManager {
 
   async joinTruthOrDare(groupJid, playerJid, playerName) {
     const session = this.sessions.get(groupJid);
-    if (!session || session.type !== 'voa') {
-      await this.sendMessage(groupJid, `ℹ️ Aucune partie d'Action ou Vérité en cours. Lance *${config.prefix}voa* !`);
+    if (!session || !LOBBY_GAME_TYPES.has(session.type)) {
+      await this.sendMessage(
+        groupJid,
+        `ℹ️ Aucune partie à inscription en cours. Lance *${config.prefix}voa*, *${config.prefix}jenaijamais*, *${config.prefix}quiest* ou *${config.prefix}kmk* !`
+      );
       return false;
     }
 
@@ -757,10 +1047,10 @@ export class GameManager {
     const session = this.sessions.get(groupJid);
     if (!session || session.status !== 'waiting_ready') return false;
 
-    if (session.type === 'voa' && session.participants.length < 2) {
+    if (LOBBY_GAME_TYPES.has(session.type) && session.participants.length < 2) {
       await this.sendMessage(
         groupJid,
-        `⚠️ Il faut *au moins 2 joueurs* inscrits pour lancer Action ou Vérité !\n` +
+        `⚠️ Il faut *au moins 2 joueurs* inscrits pour lancer ce jeu !\n` +
           `Actuellement : *${session.participants.length} joueur* inscrit. Tapez *\`moi\`* pour rejoindre !`
       );
       return false;
@@ -785,6 +1075,16 @@ export class GameManager {
         session.participants.map((p) => p.jid)
       );
       await this.promptCurrentVoaPlayer(session);
+      return true;
+    }
+
+    if (session.type === 'kmk') {
+      session.roundActive = true;
+      session.participants = shuffle(session.participants);
+      session.turnIndex = 0;
+      session.turnNumber = 1;
+      await this.sendMessage(groupJid, `🚀 *KISS / MARRY / KILL LANCÉ !* 💋💍💀`);
+      await this.promptCurrentKmkPlayer(session);
       return true;
     }
 
@@ -901,19 +1201,73 @@ export class GameManager {
       session.roundTimer = setTimeout(() => {
         this.handleTimeout(session.groupJid);
       }, 20 * 1000);
+      return;
+    }
+
+    if (session.type === 'jenaijamais') {
+      session.roundVotes = new Map();
+      await this.sendMessage(
+        session.groupJid,
+        `🍻 *Je n'ai jamais ${roundLabel}*\n\n` +
+          `🔥 _« ${item.text} »_\n\n` +
+          `👉 Répondez *\`oui\`* (déjà fait 😈) ou *\`non\`* (jamais 😇) !\n` +
+          `⏳ 45 secondes (ou fin dès que tous les inscrits ont voté).`
+      );
+
+      session.roundTimer = setTimeout(() => {
+        this.resolvePartyVoteRound(session);
+      }, 45 * 1000);
+      return;
+    }
+
+    if (session.type === 'quiest') {
+      session.roundVotes = new Map();
+      const playerList = session.participants
+        .map((p, idx) => `*${idx + 1}.* ${mentionTag(p.jid)}`)
+        .join('\n');
+      await this.sendMessage(
+        session.groupJid,
+        `👀 *Qui est le plus susceptible ${roundLabel}*\n\n` +
+          `❓ *${item.text}*\n\n` +
+          `${playerList}\n\n` +
+          `👉 Vote en tapant le *numéro* (1-${session.participants.length}) ou *@mention* !\n` +
+          `⏳ 45 secondes.`,
+        session.participants.map((p) => p.jid)
+      );
+
+      session.roundTimer = setTimeout(() => {
+        this.resolvePartyVoteRound(session);
+      }, 45 * 1000);
+      return;
+    }
+
+    if (session.type === 'tupreferes') {
+      session.roundVotes = new Map();
+      await this.sendMessage(
+        session.groupJid,
+        `⚖️ *Tu préfères ? ${roundLabel}*\n\n` +
+          `🅰️ ${item.a}\n\n` +
+          `*OU*\n\n` +
+          `🅱️ ${item.b}\n\n` +
+          `👉 Vote *\`A\`* ou *\`B\`* dans le chat ! (⏳ 35s)`
+      );
+
+      session.roundTimer = setTimeout(() => {
+        this.resolvePartyVoteRound(session);
+      }, 35 * 1000);
     }
   }
 
   // =========================================================================
   // GESTION DES RÉPONSES & COUPS DANS LE CHAT
   // =========================================================================
-  async handleAnswerAttempt({ groupJid, playerJid, playerName, text }) {
+  async handleAnswerAttempt({ groupJid, playerJid, playerName, text, mentionedJids = [] }) {
     const session = this.sessions.get(groupJid);
     if (!session) return false;
 
     if (session.status === 'waiting_ready') {
       const norm = normalizeText(text);
-      if (session.type === 'voa' && JOIN_KEYWORDS.has(norm)) {
+      if (LOBBY_GAME_TYPES.has(session.type) && JOIN_KEYWORDS.has(norm)) {
         return this.joinTruthOrDare(groupJid, playerJid, playerName);
       }
       if (READY_KEYWORDS.has(norm)) {
@@ -926,6 +1280,88 @@ export class GameManager {
 
     if (session.type === 'voa') {
       return this.handleTruthOrDareMove(session, playerJid, playerName, text);
+    }
+
+    if (session.type === 'kmk') {
+      const norm = normalizeText(text);
+      if (JOIN_KEYWORDS.has(norm)) return this.joinTruthOrDare(groupJid, playerJid, playerName);
+      if (VOA_NEXT_KEYWORDS.has(norm)) {
+        session.turnIndex = (session.turnIndex + 1) % session.participants.length;
+        session.turnNumber += 1;
+        session.currentIndex = session.turnNumber;
+        await this.promptCurrentKmkPlayer(session);
+        return true;
+      }
+      return false;
+    }
+
+    if (session.type === 'jenaijamais') {
+      const norm = normalizeText(text);
+      if (JOIN_KEYWORDS.has(norm)) return this.joinTruthOrDare(groupJid, playerJid, playerName);
+      let vote = null;
+      if (['oui', 'deja', 'deja fait', 'o', 'yes', 'moi'].includes(norm)) vote = 'oui';
+      else if (['non', 'jamais', 'n', 'no'].includes(norm)) vote = 'non';
+      if (!vote) return false;
+
+      if (!session.participants.some((p) => p.jid === playerJid)) {
+        session.participants.push({ jid: playerJid, name: playerName });
+      }
+      session.roundVotes.set(playerJid, vote);
+
+      const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
+      prev.name = playerName;
+      prev.points += 2;
+      prev.correct += 1;
+      session.scores.set(playerJid, prev);
+
+      if (session.roundVotes.size >= session.participants.length) {
+        await this.resolvePartyVoteRound(session);
+      }
+      return true;
+    }
+
+    if (session.type === 'quiest') {
+      const norm = normalizeText(text);
+      if (JOIN_KEYWORDS.has(norm)) return this.joinTruthOrDare(groupJid, playerJid, playerName);
+      let targetJid = null;
+      if (mentionedJids.length > 0) {
+        targetJid = mentionedJids[0];
+      } else if (/^\d+$/.test(norm)) {
+        const idx = Number(norm) - 1;
+        if (idx >= 0 && idx < session.participants.length) {
+          targetJid = session.participants[idx].jid;
+        }
+      }
+      if (!targetJid) return false;
+
+      if (!session.participants.some((p) => p.jid === playerJid)) {
+        session.participants.push({ jid: playerJid, name: playerName });
+      }
+      session.roundVotes.set(playerJid, targetJid);
+
+      const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
+      prev.name = playerName;
+      prev.points += 2;
+      prev.correct += 1;
+      session.scores.set(playerJid, prev);
+
+      if (session.roundVotes.size >= session.participants.length) {
+        await this.resolvePartyVoteRound(session);
+      }
+      return true;
+    }
+
+    if (session.type === 'tupreferes') {
+      const norm = normalizeText(text);
+      if (norm !== 'a' && norm !== 'b') return false;
+      session.roundVotes.set(playerJid, norm.toUpperCase());
+
+      const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
+      prev.name = playerName;
+      prev.points += 2;
+      prev.correct += 1;
+      session.scores.set(playerJid, prev);
+      return true;
     }
 
     if (session.type === 'pendu') {
@@ -1327,6 +1763,19 @@ export class GameManager {
       return;
     }
 
+    if (session.type === 'kmk') {
+      session.turnIndex = (session.turnIndex + 1) % session.participants.length;
+      session.turnNumber += 1;
+      session.currentIndex = session.turnNumber;
+      await this.promptCurrentKmkPlayer(session);
+      return;
+    }
+
+    if (['jenaijamais', 'quiest', 'tupreferes'].includes(session.type)) {
+      await this.resolvePartyVoteRound(session);
+      return;
+    }
+
     if (session.type === 'morpion') {
       await this.stopGame(groupJid);
       return;
@@ -1398,8 +1847,27 @@ export class GameManager {
     this.clearTimers(session);
     this.sessions.delete(groupJid);
 
-    const ranked = [...session.scores.entries()].sort((a, b) => b[1].points - a[1].points);
     const title = stoppedManually ? '🛑 *PARTIE ARRÊTÉE*' : '🏁 *PARTIE TERMINÉE !*';
+
+    // Pour Je n'ai jamais, affiche les titres spéciaux "Plus chaud" et "Plus sage"
+    if (session.type === 'jenaijamais' && session.participants.length > 0) {
+      const rankedYes = session.participants
+        .map((p) => ({ jid: p.jid, yes: session.yesCounts.get(p.jid) || 0 }))
+        .sort((a, b) => b.yes - a.yes);
+      const hottest = rankedYes[0];
+      const purest = rankedYes[rankedYes.length - 1];
+      const mentions = [...new Set([hottest.jid, purest.jid])];
+      await this.sendMessage(
+        groupJid,
+        `${title}\n\n` +
+          `🔥 *Le/la plus chaud(e) :* ${mentionTag(hottest.jid)} (${hottest.yes} "oui")\n` +
+          `😇 *Le/la plus sage :* ${mentionTag(purest.jid)} (${purest.yes} "oui")`,
+        mentions
+      );
+      return;
+    }
+
+    const ranked = [...session.scores.entries()].sort((a, b) => b[1].points - a[1].points);
 
     if (ranked.length === 0) {
       await this.sendMessage(

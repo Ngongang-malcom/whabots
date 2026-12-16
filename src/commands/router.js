@@ -126,7 +126,7 @@ function buildHelpMessage() {
     `• \`${p}indice\` (joker 50/50) • \`${p}skip\` (passer) • \`${p}stop\` (arrêter)\n` +
     `• \`${p}top\` (groupe) • \`${p}top global\` • \`${p}profil\` • \`${p}vip\` (avantages Top 3)\n` +
     `• \`${p}montitre <surnom>\` — Titre perso réservé au Top 3\n` +
-    `• \`${p}savesticker [bravo|ndem|rire|hot|amour]\` • \`${p}st [cat]\` — Tes stickers WhatsApp !\n\n` +
+    `• \`${p}stickersave [yuri|bravo|ndem|rire|hot|amour]\` • \`${p}st [cat]\` — Tes stickers WhatsApp !\n\n` +
     `👑 _Créé par *${config.ownerName}*_`
   );
 }
@@ -168,6 +168,10 @@ export async function handleIncomingMessage({
       normFull
     )
   ) {
+    const yuriSticker = await scoreRepository.getRandomSticker('yuri');
+    if (yuriSticker) {
+      await sendSticker(chatJid, yuriSticker);
+    }
     await sendMessage(chatJid, buildHelpMessage());
     return;
   }
@@ -412,9 +416,14 @@ export async function handleIncomingMessage({
       case 'help':
       case 'menu':
       case 'jeux':
-      case 'yuri':
+      case 'yuri': {
+        if (cmd === 'yuri') {
+          const yuriSticker = await scoreRepository.getRandomSticker('yuri');
+          if (yuriSticker) await sendSticker(chatJid, yuriSticker);
+        }
         await sendMessage(chatJid, buildHelpMessage());
         return;
+      }
 
       case 'regles':
       case 'règles':
@@ -516,6 +525,7 @@ export async function handleIncomingMessage({
         return;
 
       case 'savesticker':
+      case 'stickersave':
       case 'savest': {
         const rawCat = normalizeText(args[0] || 'general');
         const catAliases = {
@@ -525,18 +535,21 @@ export async function handleIncomingMessage({
           compliment: 'amour',
           merci: 'amour',
           doux: 'amour',
+          yuri: 'yuri',
+          salut: 'yuri',
+          appel: 'yuri',
         };
         const mappedCat = catAliases[rawCat] || rawCat;
-        const validCats = ['bravo', 'ndem', 'rire', 'hot', 'amour', 'general'];
+        const validCats = ['bravo', 'ndem', 'rire', 'hot', 'amour', 'yuri', 'general'];
         const category = validCats.includes(mappedCat) ? mappedCat : 'general';
         const buffer = await getStickerBuffer();
         if (!buffer) {
           await sendMessage(
             chatJid,
             `🎨 *Comment enregistrer ton sticker :*\n` +
-              `1️⃣ *Réponds* à n'importe quel sticker avec \`${p}savesticker ${category}\`\n` +
-              `2️⃣ Ou envoie d'abord ton sticker, puis tape juste \`${p}savesticker ${category}\` !\n\n` +
-              `📂 Catégories : \`bravo\`, \`ndem\`, \`rire\`, \`hot\`, \`amour\`, \`general\``
+              `1️⃣ *Réponds* à n'importe quel sticker avec \`${p}stickersave ${category}\`\n` +
+              `2️⃣ Ou envoie d'abord ton sticker, puis tape juste \`${p}stickersave ${category}\` !\n\n` +
+              `📂 Catégories : \`yuri\`, \`bravo\`, \`ndem\`, \`rire\`, \`hot\`, \`amour\`, \`general\``
           );
           return;
         }
@@ -559,7 +572,7 @@ export async function handleIncomingMessage({
       case 'st':
       case 'sticker': {
         const rawCat = normalizeText(args[0] || '');
-        const validCats = ['bravo', 'ndem', 'rire', 'hot', 'amour', 'general'];
+        const validCats = ['bravo', 'ndem', 'rire', 'hot', 'amour', 'yuri', 'general'];
         const category = validCats.includes(rawCat) ? rawCat : null;
         const buf = await scoreRepository.getRandomSticker(category);
         if (!buf) {

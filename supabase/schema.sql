@@ -123,7 +123,7 @@ create index if not exists idx_quiz_questions_difficulty
 -- 8. Collection de stickers WhatsApp enregistrés (.webp en base64, statiques & animés)
 create table if not exists public.bot_stickers (
   id bigint generated always as identity primary key,
-  category text not null check (category in ('bravo', 'ndem', 'rire', 'hot', 'amour', 'general')),
+  category text not null check (category in ('bravo', 'ndem', 'rire', 'hot', 'amour', 'yuri', 'general')),
   webp_base64 text not null,
   added_by text,
   created_at timestamptz not null default now()

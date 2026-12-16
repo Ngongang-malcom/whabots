@@ -411,3 +411,58 @@ test('Nouveaux jeux d’ambiance : Je n’ai jamais, Qui est, KMK et Tu préfèr
   assert.ok(sent.some((m) => m.text.includes('Résultats du vote')));
   await gameManager.stopGame(groupJid);
 });
+
+test('Puissance 4 1v1 fonctionne après confirmation prêt (alignement de 4)', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'c4-test@g.us';
+  const p1 = '33600000031@s.whatsapp.net';
+  const p2 = '33600000032@s.whatsapp.net';
+
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: p1,
+    senderName: 'P1',
+    text: '!p4 @P2',
+    mentionedJids: [p2],
+    gameManager,
+    sendMessage,
+  });
+
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: p1,
+    senderName: 'P1',
+    text: 'prêt',
+    gameManager,
+    sendMessage,
+  });
+
+  // P1 empile 4 jetons en colonne 1 pendant que P2 joue en colonne 2
+  const moves = [
+    [p1, '1'],
+    [p2, '2'],
+    [p1, '1'],
+    [p2, '2'],
+    [p1, '1'],
+    [p2, '2'],
+    [p1, '1'],
+  ];
+  for (const [player, col] of moves) {
+    await handleIncomingMessage({
+      chatJid: groupJid,
+      groupName: 'Test',
+      senderJid: player,
+      senderName: player === p1 ? 'P1' : 'P2',
+      text: col,
+      gameManager,
+      sendMessage,
+    });
+  }
+
+  assert.ok(sent.some((m) => m.text.includes('PUISSANCE 4 ! VICTOIRE')));
+  assert.equal(gameManager.hasActiveGame(groupJid), false);
+});

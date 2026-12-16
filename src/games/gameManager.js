@@ -138,6 +138,82 @@ function pickBotTicTacToeMove(board) {
   return empty[randomInt(0, empty.length - 1)];
 }
 
+// --- Utilitaires Puissance 4 (6 lignes × 7 colonnes) ---
+const C4_ROWS = 6;
+const C4_COLS = 7;
+
+function createC4Board() {
+  return Array.from({ length: C4_ROWS }, () => Array(C4_COLS).fill(null));
+}
+
+function renderC4Board(board) {
+  const rows = board.map((row) =>
+    row.map((cell) => (cell === 'R' ? '🔴' : cell === 'Y' ? '🟡' : '⚪')).join('')
+  );
+  rows.push('1️⃣2️⃣3️⃣4️⃣5️⃣6️⃣7️⃣');
+  return rows.join('\n');
+}
+
+function dropC4Piece(board, col, piece) {
+  for (let r = C4_ROWS - 1; r >= 0; r--) {
+    if (board[r][col] === null) {
+      board[r][col] = piece;
+      return r;
+    }
+  }
+  return -1;
+}
+
+function checkC4Winner(board) {
+  const dirs = [
+    [0, 1],
+    [1, 0],
+    [1, 1],
+    [1, -1],
+  ];
+  for (let r = 0; r < C4_ROWS; r++) {
+    for (let c = 0; c < C4_COLS; c++) {
+      const piece = board[r][c];
+      if (!piece) continue;
+      for (const [dr, dc] of dirs) {
+        let count = 1;
+        for (let step = 1; step < 4; step++) {
+          const nr = r + dr * step;
+          const nc = c + dc * step;
+          if (nr < 0 || nr >= C4_ROWS || nc < 0 || nc >= C4_COLS) break;
+          if (board[nr][nc] !== piece) break;
+          count += 1;
+        }
+        if (count === 4) return piece;
+      }
+    }
+  }
+  const hasEmpty = board[0].some((cell) => cell === null);
+  return hasEmpty ? null : 'DRAW';
+}
+
+function pickBotC4Move(board) {
+  const validCols = [];
+  for (let c = 0; c < C4_COLS; c++) {
+    if (board[0][c] === null) validCols.push(c);
+  }
+  // 1. Gagner immédiatement si possible
+  for (const col of validCols) {
+    const copy = board.map((r) => [...r]);
+    dropC4Piece(copy, col, 'Y');
+    if (checkC4Winner(copy) === 'Y') return col;
+  }
+  // 2. Bloquer l'adversaire s'il gagne au prochain coup
+  for (const col of validCols) {
+    const copy = board.map((r) => [...r]);
+    dropC4Piece(copy, col, 'R');
+    if (checkC4Winner(copy) === 'R') return col;
+  }
+  // 3. Priorité aux colonnes centrales
+  const centerOrder = [3, 2, 4, 1, 5, 0, 6].filter((c) => validCols.includes(c));
+  return centerOrder[0];
+}
+
 /**
  * Construit un indice 50/50 intelligent pour les questions API sans indice rédigé.
  */
@@ -533,6 +609,48 @@ export class GameManager {
     await this.enterReadyLobby(
       session,
       `❌⭕ *MORPION PRÉPARÉ !*\n${versusLine}`,
+      mentions
+    );
+  }
+
+  // =========================================================================
+  // 6B. PUISSANCE 4 (1v1 OU SOLO IA)
+  // =========================================================================
+  async startConnectFour(groupJid, groupName, challengerJid, challengerName, opponentJid = null) {
+    if (!(await this.ensureNoActiveGame(groupJid))) return;
+
+    const vsBot = !opponentJid || opponentJid === challengerJid;
+    const playerY = vsBot ? 'BOT' : opponentJid;
+
+    const session = {
+      type: 'puissance4',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      board: createC4Board(),
+      players: {
+        R: { jid: challengerJid, name: challengerName },
+        Y: { jid: playerY, name: vsBot ? config.botName : playerY.split('@')[0] },
+      },
+      vsBot,
+      turn: 'R',
+      scores: new Map(),
+      currentIndex: 1,
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    const mentions = vsBot ? [challengerJid] : [challengerJid, playerY];
+    const versusLine = vsBot
+      ? `🔴 ${mentionTag(challengerJid)}  🆚  🟡 *${config.botName}*`
+      : `🔴 ${mentionTag(challengerJid)}  🆚  🟡 ${mentionTag(playerY)}`;
+
+    await this.enterReadyLobby(
+      session,
+      `🔴🟡 *PUISSANCE 4 PRÉPARÉ !*\n${versusLine}`,
       mentions
     );
   }
@@ -1109,6 +1227,20 @@ export class GameManager {
       return true;
     }
 
+    if (session.type === 'puissance4') {
+      session.roundActive = true;
+      this.resetInactivityTimer(session, 120);
+      const mentions = session.vsBot ? [session.players.R.jid] : [session.players.R.jid, session.players.Y.jid];
+      await this.sendMessage(
+        groupJid,
+        `🚀 *C’EST PARTI — PUISSANCE 4 !*\n\n` +
+          `${renderC4Board(session.board)}\n\n` +
+          `👉 C'est au tour de 🔴 ${mentionTag(session.players.R.jid)} — tape une colonne de *1 à 7* !`,
+        mentions
+      );
+      return true;
+    }
+
     await this.sendMessage(groupJid, '🚀 *C’est parti ! Bonne chance à tous !*');
     await this.sendCurrentRound(session);
     return true;
@@ -1370,6 +1502,10 @@ export class GameManager {
 
     if (session.type === 'morpion') {
       return this.handleTicTacToeMove(session, playerJid, playerName, text);
+    }
+
+    if (session.type === 'puissance4') {
+      return this.handleConnectFourMove(session, playerJid, playerName, text);
     }
 
     const item = session.items[session.currentIndex];
@@ -1678,6 +1814,108 @@ export class GameManager {
     return true;
   }
 
+  async handleConnectFourMove(session, playerJid, playerName, text) {
+    const trimmed = text.trim();
+    if (!/^[1-7]$/.test(trimmed)) return false;
+
+    const currentPlayer = session.players[session.turn];
+    if (currentPlayer.jid !== playerJid) return false;
+
+    const col = Number(trimmed) - 1;
+    const row = dropC4Piece(session.board, col, session.turn);
+    if (row === -1) {
+      await this.sendMessage(
+        session.groupJid,
+        `⚠️ La colonne *${trimmed}* est pleine ! Choisis une autre colonne (1 à 7).`
+      );
+      return true;
+    }
+
+    currentPlayer.name = playerName;
+    this.resetInactivityTimer(session, 120);
+
+    let outcome = checkC4Winner(session.board);
+    if (outcome) {
+      return this.concludeConnectFour(session, outcome);
+    }
+
+    if (session.vsBot) {
+      const botCol = pickBotC4Move(session.board);
+      dropC4Piece(session.board, botCol, 'Y');
+      outcome = checkC4Winner(session.board);
+      if (outcome) {
+        return this.concludeConnectFour(session, outcome);
+      }
+
+      await this.sendMessage(
+        session.groupJid,
+        `🤖 *${config.botName}* joue en colonne *${botCol + 1}* !\n\n` +
+          `${renderC4Board(session.board)}\n\n` +
+          `👉 À toi 🔴 ${mentionTag(session.players.R.jid)} (colonne 1-7) :`,
+        [session.players.R.jid]
+      );
+      return true;
+    }
+
+    session.turn = session.turn === 'R' ? 'Y' : 'R';
+    const nextPlayer = session.players[session.turn];
+    const nextSymbol = session.turn === 'R' ? '🔴' : '🟡';
+
+    await this.sendMessage(
+      session.groupJid,
+      `${renderC4Board(session.board)}\n\n` +
+        `👉 C'est au tour de ${nextSymbol} ${mentionTag(nextPlayer.jid)} — tape une colonne de *1 à 7* !`,
+      [nextPlayer.jid]
+    );
+    return true;
+  }
+
+  async concludeConnectFour(session, outcome) {
+    session.roundActive = false;
+    this.clearTimers(session);
+
+    const boardStr = renderC4Board(session.board);
+
+    if (outcome === 'DRAW') {
+      await this.sendMessage(
+        session.groupJid,
+        `${boardStr}\n\n🤝 *MATCH NUL !* Grille complète !`
+      );
+      this.sessions.delete(session.groupJid);
+      return true;
+    }
+
+    const winner = session.players[outcome];
+    if (winner.jid === 'BOT') {
+      await this.sendMessage(
+        session.groupJid,
+        `${boardStr}\n\n🤖 *${config.botName} gagne le Puissance 4 !* Retente ta chance avec *${config.prefix}p4* !`
+      );
+      this.sessions.delete(session.groupJid);
+      return true;
+    }
+
+    const pts = 30;
+    session.scores.set(winner.jid, { name: winner.name, points: pts, correct: 1 });
+    await scoreRepository.recordCorrectAnswer({
+      groupJid: session.groupJid,
+      groupName: session.groupName,
+      playerJid: winner.jid,
+      playerName: winner.name,
+      gameType: 'puissance4',
+      points: pts,
+    });
+
+    await this.sendMessage(
+      session.groupJid,
+      `${boardStr}\n\n🏆 *PUISSANCE 4 ! VICTOIRE de ${mentionTag(winner.jid)} !* (*+${pts} pts*)`,
+      [winner.jid]
+    );
+
+    await this.finishGame(session.groupJid);
+    return true;
+  }
+
   // =========================================================================
   // INDICES, SKIP, TIMEOUT, FIN DE PARTIE
   // =========================================================================
@@ -1702,7 +1940,7 @@ export class GameManager {
       return;
     }
 
-    if (session.type === 'morpion' || session.type === 'calcul') {
+    if (session.type === 'morpion' || session.type === 'puissance4' || session.type === 'calcul') {
       await this.sendMessage(groupJid, 'ℹ️ Pas d’indice disponible pour ce jeu !');
       return;
     }
@@ -1890,8 +2128,8 @@ export class GameManager {
       startedAt: session.startedAt,
     });
 
-    // Pour le Morpion, on a déjà annoncé la victoire juste avant
-    if (session.type === 'morpion' && !stoppedManually) return;
+    // Pour le Morpion et Puissance 4, on a déjà annoncé la victoire juste avant
+    if ((session.type === 'morpion' || session.type === 'puissance4') && !stoppedManually) return;
 
     const mentions = [];
     const lines = ranked.map(([jid, stats], idx) => {

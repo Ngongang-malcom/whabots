@@ -59,6 +59,15 @@ export const GAME_RULES = {
       `En solo (*${p}morpion*), tu affrontes l’IA du bot. En duel (*${p}morpion @ami*), tu défies un membre du groupe.`,
     ],
   },
+  puissance4: {
+    title: '🔴🟡 PUISSANCE 4 (1v1 ou Solo IA)',
+    rules: [
+      'Aligne *4 jetons identiques* (🔴 ou 🟡) à l’horizontale, à la verticale ou en diagonale pour gagner !',
+      'À ton tour, tape simplement le *numéro de la colonne (1 à 7)* : ton jeton tombe tout en bas.',
+      'Le gagnant remporte *+30 pts* au classement du groupe !',
+      `En duel (*${p}p4 @ami*), tu défies un membre du groupe. En solo (*${p}p4*), tu affrontes l’IA du bot.`,
+    ],
+  },
   voa: {
     title: '🔥 ACTION OU VÉRITÉ (Édition Hot)',
     rules: [

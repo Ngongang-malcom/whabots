@@ -18,7 +18,7 @@ function buildHelpMessage() {
   const p = config.prefix;
   return (
     `╭────────────────────╮\n` +
-    `   🎮 *${config.botName.toUpperCase()} — 11 JEUX*\n` +
+    `   🎮 *${config.botName.toUpperCase()} — 12 JEUX*\n` +
     `╰────────────────────╯\n\n` +
     `🔥 *JEUX DE SOIRÉE & AMBIANCE (HOT)*\n\n` +
     `1️⃣ *Action ou Vérité 18+* _(200 questions hot, min 2 joueurs)_\n` +
@@ -53,6 +53,9 @@ function buildHelpMessage() {
     `1️⃣1️⃣ *Morpion (Tic-Tac-Toe)* _(grille 3×3, tape 1 à 9)_\n` +
     `   • \`${p}morpion @ami\` — Duel 1v1 contre un membre du groupe\n` +
     `   • \`${p}morpion\` (ou \`${p}11\`) — Mode solo contre l'IA du bot\n\n` +
+    `1️⃣2️⃣ *Puissance 4* _(grille 6×7, aligne 4 jetons, tape 1 à 7)_\n` +
+    `   • \`${p}p4 @ami\` (ou \`${p}puissance4 @ami\`) — Duel 1v1 contre un membre\n` +
+    `   • \`${p}p4\` (ou \`${p}12\`) — Mode solo contre l'IA du bot\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `⚙️ *COMMANDES UTILES & CLASSEMENTS*\n` +
     `• \`${p}regles <jeu>\` — Lire les règles détaillées (ex: \`${p}regles voa\`)\n` +
@@ -97,6 +100,7 @@ export async function handleIncomingMessage({
       9: 'anagramme',
       10: 'calcul',
       11: 'morpion',
+      12: 'p4',
     };
     const cmd = numShortcuts[rawCmd] || rawCmd.toLowerCase();
 
@@ -126,6 +130,9 @@ export async function handleIncomingMessage({
           maths: 'calcul',
           morpion: 'morpion',
           ttt: 'morpion',
+          puissance4: 'puissance4',
+          p4: 'puissance4',
+          c4: 'puissance4',
           voa: 'voa',
           verite: 'voa',
           action: 'voa',
@@ -196,6 +203,15 @@ export async function handleIncomingMessage({
       case 'ttt': {
         const opponentJid = mentionedJids.find((j) => j !== senderJid) || null;
         await gameManager.startTicTacToe(chatJid, groupName, senderJid, senderName, opponentJid);
+        return;
+      }
+
+      case 'puissance4':
+      case 'p4':
+      case 'c4':
+      case 'connect4': {
+        const opponentJid = mentionedJids.find((j) => j !== senderJid) || null;
+        await gameManager.startConnectFour(chatJid, groupName, senderJid, senderName, opponentJid);
         return;
       }
 

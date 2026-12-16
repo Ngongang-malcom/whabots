@@ -590,19 +590,29 @@ test('Avantages VIP Top 3 Groupe & Global (Seconde Chance Quiz, !montitre, 3 Jok
   const kingJid = '237611111111@s.whatsapp.net';
   const rookieJid = '237622222222@s.whatsapp.net';
 
-  // Donne 50 pts à kingJid -> #1 Groupe ET #1 Global
-  await scoreRepository.adjustPlayerPoints({
-    groupJid,
-    groupName: 'VIP Group',
-    playerJid: kingJid,
-    playerName: 'King',
-    delta: 50,
-  });
+  // Donne 50 pts à kingJid (#1), 30 pts à viceJid (#2), 10 pts à thirdJid (#3)
+  const viceJid = '237633333333@s.whatsapp.net';
+  const thirdJid = '237644444444@s.whatsapp.net';
+  await scoreRepository.adjustPlayerPoints({ groupJid, groupName: 'VIP Group', playerJid: kingJid, playerName: 'King', delta: 50 });
+  await scoreRepository.adjustPlayerPoints({ groupJid, groupName: 'VIP Group', playerJid: viceJid, playerName: 'Vice', delta: 30 });
+  await scoreRepository.adjustPlayerPoints({ groupJid, groupName: 'VIP Group', playerJid: thirdJid, playerName: 'Third', delta: 10 });
 
   const kingVip = await scoreRepository.getPlayerVipStatus(groupJid, kingJid);
-  assert.equal(kingVip.groupRank, 1);
-  assert.equal(kingVip.globalRank, 1);
+  const viceVip = await scoreRepository.getPlayerVipStatus(groupJid, viceJid);
+  const thirdVip = await scoreRepository.getPlayerVipStatus(groupJid, thirdJid);
+
+  // Vérifie que #1, #2 et #3 ont des avantages bien différenciés
   assert.equal(kingVip.maxJokers, 3);
+  assert.equal(kingVip.maxQuizSecondChances, 2);
+  assert.equal(kingVip.hasHintProtection, true);
+
+  assert.equal(viceVip.maxJokers, 1);
+  assert.equal(viceVip.maxQuizSecondChances, 1);
+  assert.equal(viceVip.hasHintProtection, true);
+
+  assert.equal(thirdVip.maxJokers, 1);
+  assert.equal(thirdVip.maxQuizSecondChances, 0);
+  assert.equal(thirdVip.hasHintProtection, false);
 
   // !montitre refusé pour rookieJid (hors Top 3), accepté pour kingJid
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: rookieJid, senderName: 'Rookie', text: '!montitre Boss', gameManager, sendMessage });

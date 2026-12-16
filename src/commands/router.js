@@ -563,17 +563,21 @@ export async function handleIncomingMessage({
       case 'avantages': {
         await sendMessage(
           chatJid,
-          `👑 *AVANTAGES EXCLUSIFS TOP 3 — ${config.botName.toUpperCase()}*\n\n` +
+          `👑 *AVANTAGES EXCLUSIFS PAR RANG — ${config.botName.toUpperCase()}*\n\n` +
             `🏆 *TOP 3 DU GROUPE (\`${p}top\`)*\n` +
-            `• Badges VIP : 👑 Roi/Reine (#1), ⚔️ Vice-Champion (#2), 🔥 Élite (#3)\n` +
-            `• 🃏 *+1 Carte Joker* en Action ou Vérité (2 Jokers par partie)\n` +
-            `• 🛡️ *1 Seconde Chance* au Quiz par partie (1re erreur pardonnée)\n` +
-            `• ✨ Titre personnalisé avec \`${p}montitre <ton titre>\`\n\n` +
+            `🥉 *#3 — 🔥 Élite du Groupe*\n` +
+            `   • Badge VIP + titre perso (\`${p}montitre\`)\n` +
+            `🥈 *#2 — ⚔️ Vice-Champion*\n` +
+            `   • Tout du #3 + 🛡️ *1 Seconde Chance* au Quiz / partie\n` +
+            `🥇 *#1 — 👑 Roi/Reine du Groupe*\n` +
+            `   • Tout du #2 + 🛡️ *2 Secondes Chances* au Quiz + 🃏 *+1 Joker* Action/Vérité\n\n` +
             `🌍 *TOP 3 GLOBAL (\`${p}top global\`)*\n` +
-            `• Aura Légende Globale (🌟 #1, 💎 #2, 🔥 #3) dans tous les groupes\n` +
-            `• 💡 *Indice sans perte de points* (garde les +2 pts max même avec \`${p}indice\`)\n` +
-            `• 🃏 *+1 Joker Global* (cumulable → jusqu'à *3 Jokers* en Action ou Vérité !)\n` +
-            `• 👑 *#1 Global* : Immunité automatique (1×/partie) contre \`joker cible\` !`
+            `🥉 *#3 Global — 🔥 #3 Global*\n` +
+            `   • Aura globale dans tous les groupes + \`${p}montitre\`\n` +
+            `🥈 *#2 Global — 💎 #2 Global*\n` +
+            `   • Tout du #3 + 💡 *Indice sans perte de points* (garde +2 pts max)\n` +
+            `🥇 *#1 Global — 🌟 #1 Global*\n` +
+            `   • Tout du #2 + 🃏 *+1 Joker Global* (jusqu'à *3 Jokers* cumulés !) + 👑 *Immunité* 1×/partie contre \`joker cible\``
         );
         return;
       }
@@ -638,7 +642,7 @@ export async function handleIncomingMessage({
             `🧩 Devinettes réussies : *${profile.riddle_correct}*\n` +
             `🏆 Parties gagnées : *${profile.games_won}*\n` +
             `🔥 Série actuelle : *${profile.current_streak}* (record : *${profile.best_streak}*)\n` +
-            `🃏 Jokers Action/Vérité : *${vip.maxJokers}* / partie`,
+            `🛡️ Secondes Chances Quiz : *${vip.maxQuizSecondChances}* | 🃏 Jokers : *${vip.maxJokers}* / partie`,
           [senderJid]
         );
         return;

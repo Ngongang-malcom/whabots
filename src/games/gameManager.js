@@ -354,7 +354,7 @@ export class GameManager {
       difficultyLabel: difficultyFilter || 'Variée',
       items: questions,
       currentIndex: 0,
-      secondChanceUsed: new Set(), // Top 3 Groupe : 1 seconde chance par partie de Quiz
+      secondChanceUsed: new Map(), // playerJid -> nb de secondes chances utilisées (#1 Groupe: 2, #2 Groupe: 1)
       scores: new Map(),
       hintsUsedThisRound: 0,
       roundStartedAt: null,
@@ -1769,14 +1769,15 @@ export class GameManager {
 
       if (isWrongAttempt) {
         if (session.type === 'quiz') {
-          // Avantage Top 3 Groupe : 1 Seconde Chance par partie de Quiz (pas bloqué sur la 1re erreur)
+          // Avantage différencié : #1 Groupe = 2 Secondes Chances, #2 Groupe = 1 Seconde Chance, #3 = 0
           const vip = await scoreRepository.getPlayerVipStatus(groupJid, playerJid);
-          if (vip.isGroupTop3 && session.secondChanceUsed && !session.secondChanceUsed.has(playerJid)) {
-            session.secondChanceUsed.add(playerJid);
+          const usedChances = session.secondChanceUsed?.get(playerJid) || 0;
+          if (vip.maxQuizSecondChances > 0 && usedChances < vip.maxQuizSecondChances) {
+            session.secondChanceUsed.set(playerJid, usedChances + 1);
             await this.reactMessage(groupJid, messageKey, '🛡️');
             await this.sendMessage(
               groupJid,
-              `🛡️ *Seconde Chance Top 3* pour ${mentionTag(playerJid)} ! Tu peux retenter une fois sur cette question.`,
+              `🛡️ *Seconde Chance #${vip.groupRank}* (${usedChances + 1}/${vip.maxQuizSecondChances}) pour ${mentionTag(playerJid)} ! Tu peux retenter sur cette question.`,
               [playerJid]
             );
             return false;
@@ -1794,9 +1795,9 @@ export class GameManager {
 
     const vip = await scoreRepository.getPlayerVipStatus(groupJid, playerJid);
     const elapsedSec = Math.max(0.5, (Date.now() - session.roundStartedAt) / 1000);
-    // Barème équilibré : max 2 pts par manche (Top 3 Global garde les 2 pts même avec !indice)
+    // Barème équilibré : max 2 pts par manche (#1 et #2 Global gardent les 2 pts même avec !indice)
     const isFast = elapsedSec <= maxSec / 2;
-    const hintProtected = session.hintsUsedThisRound === 0 || vip.isGlobalTop3;
+    const hintProtected = session.hintsUsedThisRound === 0 || vip.hasHintProtection;
     const pointsEarned = isFast && hintProtected ? 2 : 1;
 
     const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };

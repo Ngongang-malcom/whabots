@@ -499,7 +499,12 @@ class ScoreRepository {
     if (groupRank) badges.push(groupBadges[groupRank]);
     if (customTitle && (isGroupTop3 || isGlobalTop3)) badges.push(`✨ ${customTitle}`);
 
-    const maxJokers = 1 + (isGroupTop3 ? 1 : 0) + (isGlobalTop3 ? 1 : 0);
+    // Avantages différenciés par rang (#1 > #2 > #3) :
+    // Groupe : #3 = badge + !montitre | #2 = +1 Seconde Chance Quiz | #1 = 2 Secondes Chances + 1 Joker bonus
+    // Global : #3 = aura globale | #2 = +Indice sans perte de pts | #1 = +1 Joker Global + Immunité joker cible
+    const maxQuizSecondChances = groupRank === 1 ? 2 : groupRank === 2 ? 1 : 0;
+    const hasHintProtection = globalRank === 1 || globalRank === 2;
+    const maxJokers = 1 + (groupRank === 1 ? 1 : 0) + (globalRank === 1 ? 1 : 0);
 
     return {
       groupRank,
@@ -510,6 +515,8 @@ class ScoreRepository {
       customTitle,
       badges,
       badgesText: badges.join(' • '),
+      maxQuizSecondChances,
+      hasHintProtection,
       maxJokers,
     };
   }

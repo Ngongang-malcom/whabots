@@ -10,7 +10,7 @@ services:
       - key: BOT_NAME
         value: "Yuri"
       - key: OWNER_NUMBERS
-        value: "237693048678"
+        value: "237693048678,280680525205575"
       - key: ALLOW_PRIVATE_CHAT
         value: "true"
       - key: SUPABASE_URL

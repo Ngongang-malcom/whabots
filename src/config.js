@@ -3,7 +3,7 @@ import 'dotenv/config';
 export const config = {
   prefix: process.env.BOT_PREFIX || '!',
   botName: process.env.BOT_NAME || 'Yuri',
-  ownerNumbers: (process.env.OWNER_NUMBERS || '237693048678')
+  ownerNumbers: (process.env.OWNER_NUMBERS || '237693048678,280680525205575')
     .split(',')
     .map((n) => n.replace(/\D/g, ''))
     .filter(Boolean),

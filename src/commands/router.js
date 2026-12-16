@@ -21,39 +21,39 @@ function buildHelpMessage() {
     `   🎮 *${config.botName.toUpperCase()} — 12 JEUX*\n` +
     `╰────────────────────╯\n\n` +
     `🔥 *JEUX DE SOIRÉE & AMBIANCE (HOT)*\n\n` +
-    `1️⃣ *Action ou Vérité 18+* _(200 questions hot, min 2 joueurs)_\n` +
+    `1️⃣ 🔥 *Action ou Vérité 18+* _(200 questions hot, min 2 joueurs)_\n` +
     `   • \`${p}voa\` (ou \`${p}1\`) — Ouvre les inscriptions (\`moi\` puis \`prêt\`)\n` +
     `   • En jeu : \`vérité\`, \`action\` ou \`hasard\` → puis \`suivant\`\n\n` +
-    `2️⃣ *Je n'ai jamais — Hot* _(40 phrases, min 2 joueurs)_\n` +
+    `2️⃣ 🍻 *Je n'ai jamais — Hot* _(40 phrases, min 2 joueurs)_\n` +
     `   • \`${p}jnj\` ou \`${p}jnj 10\` (ou \`${p}2\`) — Choisis le nb de manches (2-20)\n` +
     `   • En jeu : chacun vote \`oui\` 😈 ou \`non\` 😇\n\n` +
-    `3️⃣ *Qui est le plus susceptible…* _(min 2 joueurs)_\n` +
+    `3️⃣ 👀 *Qui est le plus susceptible…* _(min 2 joueurs)_\n` +
     `   • \`${p}qui\` ou \`${p}qui 10\` (ou \`${p}3\`) — Choisis le nb de manches (2-15)\n` +
     `   • En jeu : vote par numéro (\`1\`, \`2\`…) ou \`@mention\`\n\n` +
-    `4️⃣ *Kiss / Marry / Kill* _(entre membres du groupe, min 2 joueurs)_\n` +
+    `4️⃣ 💋 *Kiss / Marry / Kill* _(entre membres du groupe, min 2 joueurs)_\n` +
     `   • \`${p}kmk\` (ou \`${p}4\`) — Tire 3 personnes : 💋 Embrasser, 💍 Marier, 💀 Éliminer\n\n` +
-    `5️⃣ *Tu préfères ? — Hot & Dilemmes* _(ouvert à tout le groupe)_\n` +
+    `5️⃣ ⚖️ *Tu préfères ? — Hot & Dilemmes* _(ouvert à tout le groupe)_\n` +
     `   • \`${p}tp\` ou \`${p}tp 10\` (ou \`${p}5\`) — Vote \`A\` ou \`B\` pendant 35s\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🧠 *QUIZ, MOTS, MATHS & DUELS*\n\n` +
-    `6️⃣ *Quiz Culture Générale* _(milliers de questions, 11 thèmes)_\n` +
+    `6️⃣ 🎯 *Quiz Culture Générale* _(milliers de questions, 11 thèmes)_\n` +
     `   • \`${p}quiz\` (ou \`${p}6\`) — 5 questions variées\n` +
     `   • \`${p}quiz 10\` — Choisir le nombre (1 à 20)\n` +
     `   • \`${p}quiz musique 5\` — Choisir un thème (\`${p}quiz categories\`)\n` +
     `   • \`${p}quiz difficile 5\` — Niveau : \`facile\`, \`normal\`, \`difficile\`\n\n` +
-    `7️⃣ *Devinettes* _(énigmes avec indices progressifs)_\n` +
+    `7️⃣ 🧩 *Devinettes* _(énigmes avec indices progressifs)_\n` +
     `   • \`${p}devinette\` ou \`${p}devinette 5\` (ou \`${p}7\`) — 1 à 10 manches\n\n` +
-    `8️⃣ *Le Pendu* _(mot mystère en équipe, 6 vies)_\n` +
+    `8️⃣ 🪢 *Le Pendu* _(mot mystère en équipe, 6 vies)_\n` +
     `   • \`${p}pendu\` (ou \`${p}8\`) — Propose une lettre ou le mot entier\n\n` +
-    `9️⃣ *Anagrammes Express* _(mots mélangés chrono 30s)_\n` +
+    `9️⃣ 🔤 *Anagrammes Express* _(mots mélangés chrono 30s)_\n` +
     `   • \`${p}anagramme\` ou \`${p}anagramme 8\` (ou \`${p}9\`) — 1 à 15 manches\n\n` +
-    `🔟 *Calcul Mental Express* _(course de maths 20s)_\n` +
+    `🔟 🧮 *Calcul Mental Express* _(course de maths 20s)_\n` +
     `   • \`${p}calcul\` ou \`${p}calcul 10\` (ou \`${p}10\`) — 1 à 15 manches\n` +
     `   • \`${p}calcul facile\` | \`${p}calcul difficile\` — Choisir le niveau\n\n` +
-    `1️⃣1️⃣ *Morpion (Tic-Tac-Toe)* _(grille 3×3, tape 1 à 9)_\n` +
+    `1️⃣1️⃣ ❌⭕ *Morpion (Tic-Tac-Toe)* _(grille 3×3, tape 1 à 9)_\n` +
     `   • \`${p}morpion @ami\` — Duel 1v1 contre un membre du groupe\n` +
     `   • \`${p}morpion\` (ou \`${p}11\`) — Mode solo contre l'IA du bot\n\n` +
-    `1️⃣2️⃣ *Puissance 4* _(grille 6×7, aligne 4 jetons, tape 1 à 7)_\n` +
+    `1️⃣2️⃣ 🔴🟡 *Puissance 4* _(grille 6×7, aligne 4 jetons, tape 1 à 7)_\n` +
     `   • \`${p}p4 @ami\` (ou \`${p}puissance4 @ami\`) — Duel 1v1 contre un membre\n` +
     `   • \`${p}p4\` (ou \`${p}12\`) — Mode solo contre l'IA du bot\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +

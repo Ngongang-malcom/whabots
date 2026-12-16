@@ -3,6 +3,7 @@ import { scoreRepository } from '../db/repository.js';
 import { DARES, TRUTHS } from '../data/truthOrDare.js';
 import { GAME_RULES, formatRulesMessage } from '../data/rules.js';
 import { normalizeText } from '../utils/normalize.js';
+import { yuriBrain } from '../ai/yuriBrain.js';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
 const disabledGroups = new Set();
@@ -112,6 +113,11 @@ function buildHelpMessage() {
     `   • \`${p}p4 @ami\` (ou \`${p}puissance4 @ami\`) — Duel 1v1 contre un membre\n` +
     `   • \`${p}p4\` (ou \`${p}12\`) — Mode solo contre l'IA du bot\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🧠 *INTELLIGENCE ARTIFICIELLE (${config.botName.toUpperCase()})*\n` +
+    `• \`Yuri, <ta question>\` ou \`${p}ia <question>\` — Discute & raisonne avec Yuri\n` +
+    `• \`${p}quizia <thème> [nb]\` — Quiz infini généré par l'IA (ex: \`${p}quizia mangas 5\`)\n` +
+    `• \`${p}oublie\` — Efface la mémoire de discussion de Yuri dans ce groupe\n\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
     `⚙️ *COMMANDES UTILES & CLASSEMENTS*\n` +
     `• \`${p}regles <jeu>\` — Lire les règles détaillées (ex: \`${p}regles voa\`)\n` +
     `• \`moi\` — S'inscrire à un jeu de soirée • \`prêt\` / \`go\` — Démarrer\n` +
@@ -148,7 +154,9 @@ export async function handleIncomingMessage({
     return;
   }
 
-  // Appel direct du bot par son nom ("yuri", "salut yuri", "hey yuri", etc.) -> affiche le menu !aide
+  // Appel direct du bot par son nom :
+  // - "Yuri" seul (ou "salut yuri") -> affiche le menu !aide
+  // - "Yuri <question>" -> déclenche le cerveau IA de Yuri !
   const normFull = normalizeText(trimmed);
   if (
     ['yuri', 'hey yuri', 'salut yuri', 'bonjour yuri', 'bonsoir yuri', 'coucou yuri', 'yo yuri'].includes(
@@ -156,6 +164,18 @@ export async function handleIncomingMessage({
     )
   ) {
     await sendMessage(chatJid, buildHelpMessage());
+    return;
+  }
+
+  const yuriPromptMatch = trimmed.match(/^(?:hey\s+|salut\s+|yo\s+)?yuri[\s,:\-?!]+(.+)$/i);
+  if (yuriPromptMatch && yuriPromptMatch[1]?.trim()) {
+    const reply = await yuriBrain.ask({
+      groupJid: chatJid,
+      senderName,
+      isOwner,
+      prompt: yuriPromptMatch[1].trim(),
+    });
+    await sendMessage(chatJid, reply);
     return;
   }
 
@@ -416,6 +436,38 @@ export async function handleIncomingMessage({
       case 'quiz':
       case 'quizz':
         await gameManager.startQuiz(chatJid, groupName, args);
+        return;
+
+      case 'quizia':
+      case 'quizai':
+        await gameManager.startAiQuiz(chatJid, groupName, args);
+        return;
+
+      case 'ia':
+      case 'ai':
+      case 'ask': {
+        const prompt = args.join(' ').trim();
+        if (!prompt) {
+          await sendMessage(
+            chatJid,
+            `🧠 Pose-moi une question ! Exemple : \`Yuri, explique-moi les trous noirs\` ou \`${p}ia donne une blague\``
+          );
+          return;
+        }
+        const reply = await yuriBrain.ask({
+          groupJid: chatJid,
+          senderName,
+          isOwner,
+          prompt,
+        });
+        await sendMessage(chatJid, reply);
+        return;
+      }
+
+      case 'oublie':
+      case 'resetia':
+        yuriBrain.clearHistory(chatJid);
+        await sendMessage(chatJid, `🧹 Mémoire de conversation de *${config.botName}* effacée pour ce groupe.`);
         return;
 
       case 'devinette':

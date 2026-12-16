@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import { QUIZ_CATEGORIES } from '../data/quiz.js';
 import { fetchQuizQuestions } from '../data/triviaApi.js';
+import { yuriBrain } from '../ai/yuriBrain.js';
 import { RIDDLES } from '../data/riddles.js';
 import { PENDU_WORDS } from '../data/penduWords.js';
 import { ANAGRAM_WORDS } from '../data/anagramWords.js';
@@ -369,6 +370,86 @@ export class GameManager {
       session,
       `🎯 *NOUVEAU QUIZ PRÉPARÉ !*\n` +
         `📂 Thème : *${session.categoryLabel}* | 🎚️ Niveau : *${session.difficultyLabel}*\n` +
+        `🔢 Manches : *${questions.length}* | ⏱️ Temps : *${config.quizRoundSeconds}s*`
+    );
+  }
+
+  /**
+   * Lance un Quiz généré en direct par l'IA de Yuri sur N'IMPORTE QUEL thème (!quizia mangas 5).
+   */
+  async startAiQuiz(groupJid, groupName, args = []) {
+    if (!(await this.ensureNoActiveGame(groupJid))) return;
+
+    if (!yuriBrain.isEnabled()) {
+      await this.sendMessage(
+        groupJid,
+        `🧠 Le mode *Quiz IA* nécessite \`GEMINI_API_KEY\` sur le serveur. Utilise *${config.prefix}quiz* en attendant !`
+      );
+      return;
+    }
+
+    let roundCount = 5;
+    let difficulty = 'normal';
+    const topicParts = [];
+
+    for (const arg of args) {
+      const clean = normalizeText(arg);
+      if (/^\d+$/.test(clean) && topicParts.length > 0) {
+        roundCount = Math.min(10, Math.max(1, Number(clean)));
+      } else if (['facile', 'normal', 'moyen', 'difficile'].includes(clean) && topicParts.length > 0) {
+        difficulty = clean === 'moyen' ? 'normal' : clean;
+      } else {
+        topicParts.push(arg);
+      }
+    }
+
+    const topic = topicParts.join(' ').trim();
+    if (!topic) {
+      await this.sendMessage(
+        groupJid,
+        `🧠 *Quiz IA sur mesure !*\nExemple : \`${config.prefix}quizia mangas 5\` ou \`${config.prefix}quizia football camerounais 8\``
+      );
+      return;
+    }
+
+    await this.sendMessage(
+      groupJid,
+      `🧠 *${config.botName}* prépare ${roundCount} question(s) inédites sur *« ${topic} »*… ⏳`
+    );
+
+    const questions = await yuriBrain.generateQuiz({ topic, count: roundCount, difficulty });
+    if (questions.length === 0) {
+      await this.sendMessage(
+        groupJid,
+        `❌ Impossible de générer un quiz sur « ${topic} » pour le moment. Réessaie dans quelques secondes !`
+      );
+      return;
+    }
+
+    const session = {
+      type: 'quiz',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      categoryLabel: `🧠 IA : ${topic}`,
+      difficultyLabel: difficulty,
+      items: questions,
+      currentIndex: 0,
+      secondChanceUsed: new Map(),
+      scores: new Map(),
+      hintsUsedThisRound: 0,
+      roundStartedAt: null,
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    await this.enterReadyLobby(
+      session,
+      `🧠 *QUIZ IA PRÉPARÉ PAR ${config.botName.toUpperCase()} !*\n` +
+        `📂 Thème : *${topic}* | 🎚️ Niveau : *${difficulty}*\n` +
         `🔢 Manches : *${questions.length}* | ⏱️ Temps : *${config.quizRoundSeconds}s*`
     );
   }

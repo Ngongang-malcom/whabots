@@ -14,6 +14,8 @@ export const config = {
   pairingPhoneNumber: (process.env.PAIRING_PHONE_NUMBER || '').replace(/\D/g, ''),
   supabaseUrl: process.env.SUPABASE_URL || '',
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+  geminiApiKey: process.env.GEMINI_API_KEY || '',
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
   quizRoundSeconds: Math.max(10, Number(process.env.QUIZ_ROUND_SECONDS) || 30),
   riddleRoundSeconds: Math.max(15, Number(process.env.RIDDLE_ROUND_SECONDS) || 45),
 };

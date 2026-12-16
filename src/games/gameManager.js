@@ -302,10 +302,12 @@ export class GameManager {
         roundCount = Math.min(20, Math.max(1, Number(clean)));
       } else if (QUIZ_CATEGORIES[clean]) {
         categoryFilter = clean;
+      } else if (clean === 'cmr' || clean === 'cameroon' || clean === '237') {
+        categoryFilter = 'cameroun';
       } else if (clean === 'pop') {
         categoryFilter = 'cinema';
-      } else if (clean === 'tech') {
-        categoryFilter = 'gaming';
+      } else if (clean === 'gaming') {
+        categoryFilter = 'tech';
       } else if (['facile', 'normal', 'moyen', 'difficile'].includes(clean)) {
         difficultyFilter = clean === 'moyen' ? 'normal' : clean;
       } else if (clean === 'categories' || clean === 'themes') {
@@ -314,9 +316,9 @@ export class GameManager {
           .join('\n');
         await this.sendMessage(
           groupJid,
-          `📚 *Catégories de Quiz disponibles (milliers de questions !) :*\n\n${list}\n\n` +
+          `🌍 *Catégories Quiz 100 % Afrique & Cameroun :*\n\n${list}\n\n` +
             `🎚️ Difficultés : \`facile\`, \`normal\`, \`difficile\`\n` +
-            `Exemples : *${config.prefix}quiz musique 10* ou *${config.prefix}quiz difficile 5*`
+            `Exemples : *${config.prefix}quiz cameroun 10* ou *${config.prefix}quiz musique 5*`
         );
         return;
       }

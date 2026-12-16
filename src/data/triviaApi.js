@@ -1,69 +1,39 @@
+import { createClient } from '@supabase/supabase-js';
+import { config } from '../config.js';
 import { QUIZ_CATEGORIES, QUIZ_QUESTIONS } from './quiz.js';
 import { shuffle } from '../utils/normalize.js';
 
-const QUIZZ_API_URL = 'https://quizzapi.jomoreschi.fr/api/v2/quiz';
+function getSupabaseClient() {
+  if (!config.supabaseUrl || !config.supabaseServiceRoleKey) return null;
+  return createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+}
 
-/**
- * Correspondance entre les clés simples tapées dans WhatsApp et les catégories QuizzAPI.
- */
-const CATEGORY_TO_API = {
-  culture: 'culture_generale',
-  geo: 'geographie',
-  science: 'science',
-  histoire: 'histoire',
-  cinema: 'tv_cinema',
-  pop: 'tv_cinema',
-  musique: 'musique',
-  sport: 'sport',
-  gaming: 'jeux_videos',
-  tech: 'jeux_videos',
-  art: 'art_litterature',
-  gastro: 'gastronomie',
-  actu: 'actu_politique',
-};
+function mapSupabaseQuestion(row) {
+  const wrong = Array.isArray(row.wrong_answers) ? row.wrong_answers : [];
+  if (!row.question || !row.correct_answer || wrong.length < 3) return null;
 
-const API_TO_LOCAL_CATEGORY = {
-  culture_generale: 'culture',
-  geographie: 'geo',
-  science: 'science',
-  histoire: 'histoire',
-  tv_cinema: 'cinema',
-  musique: 'musique',
-  sport: 'sport',
-  jeux_videos: 'gaming',
-  art_litterature: 'art',
-  gastronomie: 'gastro',
-  actu_politique: 'actu',
-};
-
-/**
- * Normalise une question venant de QuizzAPI au format interne du bot.
- */
-function mapApiQuestion(raw) {
-  if (!raw?.question || !raw?.answer || !Array.isArray(raw.badAnswers) || raw.badAnswers.length < 3) {
-    return null;
-  }
-
-  const options = shuffle([raw.answer, ...raw.badAnswers.slice(0, 3)]);
-  const correctIndex = options.indexOf(raw.answer);
-  const localCategory = API_TO_LOCAL_CATEGORY[raw.category] || 'culture';
+  const options = shuffle([row.correct_answer, ...wrong.slice(0, 3)]);
+  const correctIndex = options.indexOf(row.correct_answer);
+  const category = QUIZ_CATEGORIES[row.category] ? row.category : 'culture';
 
   return {
-    id: `api-${raw.id}`,
-    category: localCategory,
-    categoryLabel: QUIZ_CATEGORIES[localCategory] || 'Culture générale',
-    difficulty: raw.difficulty || 'normal',
-    question: raw.question.trim(),
+    id: `db-${row.id}`,
+    category,
+    categoryLabel: QUIZ_CATEGORIES[category] || '🌍 Afrique & Cameroun',
+    difficulty: row.difficulty || 'normal',
+    question: row.question.trim(),
     options,
     correctIndex,
-    answers: [raw.answer.trim()],
-    hint: null, // Généré dynamiquement (50/50 + 1ère lettre) si demandé
+    answers: [row.correct_answer.trim()],
+    hint: row.hint || null,
   };
 }
 
 /**
- * Récupère un lot de questions variées en français depuis QuizzAPI,
- * puis complète/bascule automatiquement sur la banque locale en cas d'erreur réseau.
+ * Récupère un lot de questions 100 % Afrique & Cameroun depuis Supabase (`public.quiz_questions`),
+ * avec bascule automatique sur la banque locale Afrique & Cameroun en cas de mode mémoire/tests.
  */
 export async function fetchQuizQuestions({
   count = 5,
@@ -75,53 +45,51 @@ export async function fetchQuizQuestions({
   const results = [];
   const usedIds = new Set(excludeIds);
 
-  // 1. Appel à QuizzAPI (milliers de questions françaises variées)
+  // 1. Lecture depuis la banque Supabase 100 % Afrique & Cameroun
   if (!skipRemote && process.env.DISABLE_REMOTE_TRIVIA !== 'true') {
-    try {
-      const fetchLimit = Math.min(30, Math.max(count * 2, 12));
-      const params = new URLSearchParams({ limit: String(fetchLimit) });
-      if (category && CATEGORY_TO_API[category]) {
-        params.set('category', CATEGORY_TO_API[category]);
-      }
-      if (difficulty && ['facile', 'normal', 'difficile'].includes(difficulty)) {
-        params.set('difficulty', difficulty);
-      }
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      try {
+        let query = supabase
+          .from('quiz_questions')
+          .select('id, category, difficulty, question, correct_answer, wrong_answers, hint');
 
-      const response = await fetch(`${QUIZZ_API_URL}?${params.toString()}`, {
-        signal: AbortSignal.timeout(5000),
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        const apiQuizzes = Array.isArray(data?.quizzes) ? data.quizzes : [];
-        for (const raw of shuffle(apiQuizzes)) {
-          const mapped = mapApiQuestion(raw);
-          if (!mapped || usedIds.has(mapped.id)) continue;
-          usedIds.add(mapped.id);
-          results.push(mapped);
-          if (results.length >= count) break;
+        if (category) {
+          query = query.eq('category', category);
         }
+        if (difficulty && ['facile', 'normal', 'difficile'].includes(difficulty)) {
+          query = query.eq('difficulty', difficulty);
+        }
+
+        const { data, error } = await query;
+        if (!error && Array.isArray(data) && data.length > 0) {
+          const unseen = shuffle(data.filter((r) => !usedIds.has(`db-${r.id}`)));
+          const fallback = shuffle(data.filter((r) => usedIds.has(`db-${r.id}`)));
+
+          for (const row of [...unseen, ...fallback]) {
+            const mapped = mapSupabaseQuestion(row);
+            if (!mapped) continue;
+            usedIds.add(mapped.id);
+            results.push(mapped);
+            if (results.length >= count) break;
+          }
+        } else if (error) {
+          console.error('Erreur Supabase (quiz_questions):', error.message);
+        }
+      } catch (err) {
+        console.warn('⚠️ Lecture quiz Supabase échouée, bascule sur fallback local :', err.message);
       }
-    } catch (err) {
-      console.warn('⚠️ QuizzAPI indisponible, bascule sur la banque locale :', err.message);
     }
   }
 
-  // 2. Compléter avec la banque locale si besoin
+  // 2. Fallback local (100 % Afrique & Cameroun)
   if (results.length < count) {
     let localPool = category
       ? QUIZ_QUESTIONS.filter((q) => q.category === category)
       : QUIZ_QUESTIONS;
 
-    if (difficulty) {
-      const diffNormalized = difficulty === 'normal' ? 'moyen' : difficulty;
-      const diffPool = localPool.filter(
-        (q) => q.difficulty === difficulty || q.difficulty === diffNormalized
-      );
-      if (diffPool.length > 0) localPool = diffPool;
-    }
+    if (localPool.length === 0) localPool = QUIZ_QUESTIONS;
 
-    // Priorité aux questions jamais posées récemment dans ce groupe
     const unseen = shuffle(localPool.filter((q) => !usedIds.has(q.id)));
     const fallback = shuffle(localPool.filter((q) => usedIds.has(q.id)));
 
@@ -134,7 +102,7 @@ export async function fetchQuizQuestions({
       const mixed = shuffle(tagged);
       results.push({
         ...q,
-        categoryLabel: QUIZ_CATEGORIES[q.category] || 'Culture générale',
+        categoryLabel: QUIZ_CATEGORIES[q.category] || '🌍 Afrique & Cameroun',
         options: mixed.map((item) => item.text),
         correctIndex: mixed.findIndex((item) => item.isCorrect),
       });

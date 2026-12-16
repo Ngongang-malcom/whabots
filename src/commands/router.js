@@ -36,9 +36,9 @@ function buildHelpMessage() {
     `   • \`${p}tp\` ou \`${p}tp 10\` (ou \`${p}5\`) — Vote \`A\` ou \`B\` pendant 35s\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🧠 *QUIZ, MOTS, MATHS & DUELS*\n\n` +
-    `6️⃣ 🎯 *Quiz Culture Générale* _(milliers de questions, 11 thèmes)_\n` +
-    `   • \`${p}quiz\` (ou \`${p}6\`) — 5 questions variées\n` +
-    `   • \`${p}quiz 10\` — Choisir le nombre (1 à 20)\n` +
+    `6️⃣ 🎯 *Quiz Afrique & Cameroun* _(100 % Afrique & 🇨🇲, 10 thèmes)_\n` +
+    `   • \`${p}quiz\` (ou \`${p}6\`) — 5 questions variées Afrique & Cameroun\n` +
+    `   • \`${p}quiz cameroun 10\` — Spécial Cameroun (1 à 20 questions)\n` +
     `   • \`${p}quiz musique 5\` — Choisir un thème (\`${p}quiz categories\`)\n` +
     `   • \`${p}quiz difficile 5\` — Niveau : \`facile\`, \`normal\`, \`difficile\`\n\n` +
     `7️⃣ 🧩 *Devinettes* _(énigmes avec indices progressifs)_\n` +

@@ -89,7 +89,7 @@ create table if not exists public.whatsapp_auth (
   updated_at timestamptz not null default now()
 );
 
--- 6. Banque de questions Action ou Vérité (110+ questions hot)
+-- 6. Banque de questions Action ou Vérité (200 questions hot)
 create table if not exists public.voa_prompts (
   id bigint generated always as identity primary key,
   type text not null check (type in ('verite', 'action')),
@@ -101,6 +101,24 @@ create table if not exists public.voa_prompts (
 create index if not exists idx_voa_prompts_type
   on public.voa_prompts (type);
 
+-- 7. Banque de questions Quiz 100 % Afrique & Cameroun
+create table if not exists public.quiz_questions (
+  id bigint generated always as identity primary key,
+  category text not null,
+  difficulty text not null default 'normal' check (difficulty in ('facile', 'normal', 'difficile')),
+  question text not null unique,
+  correct_answer text not null,
+  wrong_answers jsonb not null,
+  hint text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_quiz_questions_category
+  on public.quiz_questions (category);
+
+create index if not exists idx_quiz_questions_difficulty
+  on public.quiz_questions (difficulty);
+
 -- Sécurité : activer Row Level Security (RLS) sur toutes les tables exposées
 alter table public.groups enable row level security;
 alter table public.players enable row level security;
@@ -108,6 +126,7 @@ alter table public.group_scores enable row level security;
 alter table public.game_history enable row level security;
 alter table public.whatsapp_auth enable row level security;
 alter table public.voa_prompts enable row level security;
+alter table public.quiz_questions enable row level security;
 
 -- Fonction utilitaire pour mettre à jour updated_at automatiquement
 create or replace function public.set_updated_at()

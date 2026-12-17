@@ -120,8 +120,8 @@ function pickRandom(arr) {
 function buildBannedRebuke(senderJid) {
   const tag = mentionTag(senderJid);
   return pickRandom([
-    `🙄 ${tag}, tu n'as toujours pas compris ? Tu es sur la *liste noire*. Dégage du terrain, on ne joue pas avec toi ici.`,
-    `😒 Encore toi ${tag} ? Tu es sur la *liste noire*, point final. Assieds-toi sur le banc et regarde les autres en silence.`,
+    `🙄 ${tag}, go kass dis donc ! Tu es sur la *liste noire*, on ne joue pas avec toi ici.`,
+    `😒 Encore toi ${tag} ? Go kass dis donc ! Tu es sur la *liste noire*, assieds-toi sur le banc en silence.`,
     `🚫 ${tag}, garde ton souffle. Tant que tu es sur la *liste noire*, tu ne touches à aucun jeu ici. Circule.`,
     `💅 Oups ${tag}, porte fermée. Les bannis de la *liste noire* n'ont pas leur mot à dire ici.`,
   ]);
@@ -402,7 +402,7 @@ export async function handleIncomingMessage({
         await sendMessage(
           chatJid,
           pickRandom([
-            `🙄 ${mentionTag(senderJid)}, mêle-toi de tes affaires. Mon créateur ne te regarde absolument pas — va plutôt jouer.`,
+            `🙄 ${mentionTag(senderJid)}, go kass dis donc ! Mon créateur ne te regarde absolument pas — va plutôt jouer.`,
             `😒 Toujours dans le kongossa ${mentionTag(senderJid)} ? Ce qui concerne mon créateur n'est pas tes oignons. Ferme le dossier.`,
             `💅 ${mentionTag(senderJid)}, curiosité mal placée ! Tu n'as pas besoin de savoir quoi que ce soit sur mon créateur. Retourne jouer.`,
           ]),

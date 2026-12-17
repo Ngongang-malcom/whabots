@@ -589,7 +589,7 @@ test('Commandes créateur : bloquées pour les autres, autorisées pour 23769304
 
   // Taper "aide" sans préfixe affiche le menu des 12 jeux
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: 'aide', gameManager, sendMessage });
-  assert.ok(sent.at(-1).text.includes('13 JEUX'));
+  assert.ok(sent.at(-1).text.includes('14 JEUX'));
 });
 
 test('Avantages VIP Top 3 Groupe & Global (Seconde Chance Quiz, !montitre, 3 Jokers, Immunité #1 Global)', async () => {
@@ -935,4 +935,53 @@ test('Loup-Garou (!lg) : min 4 joueurs, rôles en MP, nuit (Loup/Voyante/Sorciè
 
   assert.equal(gameManager.hasActiveGame(groupJid), false);
   assert.ok(sent.some((m) => m.text.includes('VICTOIRE DU VILLAGE')));
+});
+
+test('L’Infiltré (!infiltre) : min 3 joueurs, mots en MP, indices (interdit le mot secret), vote et victoire Civils', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'infiltre-test@g.us';
+  const players = [
+    { jid: '2001@lid', alt: '237620000001@s.whatsapp.net', name: 'Amina' },
+    { jid: '2002@lid', alt: '237620000002@s.whatsapp.net', name: 'Brice' },
+    { jid: '2003@lid', alt: '237620000003@s.whatsapp.net', name: 'Cedric' },
+  ];
+
+  // 1. Inscriptions (< 3 joueurs -> bloqué)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'SpyGroup', senderJid: players[0].jid, senderAltJid: players[0].alt, senderName: players[0].name, text: '!infiltre', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'SpyGroup', senderJid: players[1].jid, senderAltJid: players[1].alt, senderName: players[1].name, text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'SpyGroup', senderJid: players[0].jid, senderAltJid: players[0].alt, senderName: players[0].name, text: 'prêt', gameManager, sendMessage });
+  assert.equal(gameManager.sessions.get(groupJid).status, 'waiting_ready');
+
+  // 2. 3e joueur rejoint -> démarrage
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'SpyGroup', senderJid: players[2].jid, senderAltJid: players[2].alt, senderName: players[2].name, text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'SpyGroup', senderJid: players[0].jid, senderAltJid: players[0].alt, senderName: players[0].name, text: 'prêt', gameManager, sendMessage });
+
+  const session = gameManager.sessions.get(groupJid);
+  assert.equal(session.status, 'active');
+  assert.equal(session.phase, 'clues');
+  assert.equal(session.players.length, 3);
+  assert.equal(session.players.filter((p) => p.isInfiltre).length, 1);
+
+  // 3. Le 1er joueur essaie de dire le mot secret -> refusé ! Puis donne un vrai indice
+  const firstSpeaker = session.clueOrder[0];
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'SpyGroup', senderJid: firstSpeaker.jid, senderName: firstSpeaker.name, text: session.civilWord, gameManager, sendMessage });
+  assert.equal(session.clueIndex, 0);
+
+  for (const sp of session.clueOrder) {
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'SpyGroup', senderJid: sp.jid, senderName: sp.name, text: 'indice stylé', gameManager, sendMessage });
+  }
+  assert.equal(session.phase, 'vote');
+  assert.ok(sent.some((m) => m.text.includes('RÉCAPITULATIF DES INDICES')));
+
+  // 4. Vote contre l'Infiltré -> Victoire des Civils !
+  const spy = session.players.find((p) => p.isInfiltre);
+  const spyIdx = session.voteTargets.findIndex((p) => p.jid === spy.jid) + 1;
+  for (const p of session.players) {
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'SpyGroup', senderJid: p.jid, senderName: p.name, text: String(spyIdx), gameManager, sendMessage });
+  }
+
+  assert.equal(gameManager.hasActiveGame(groupJid), false);
+  assert.ok(sent.some((m) => m.text.includes('VICTOIRE DES CIVILS')));
 });

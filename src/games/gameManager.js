@@ -15,6 +15,7 @@ import { formatRulesMessage } from '../data/rules.js';
 import { scoreRepository } from '../db/repository.js';
 import { isAnswerMatch, normalizeText, shuffle } from '../utils/normalize.js';
 import { WerewolfController, getAlivePlayers } from './werewolfGame.js';
+import { InfiltreController, getAliveInfiltrePlayers } from './infiltreGame.js';
 
 const READY_KEYWORDS = new Set([
   'pret',
@@ -81,7 +82,7 @@ const VOA_REFUSE_KEYWORDS = new Set([
   'passe',
   'poule mouillee',
 ]);
-const LOBBY_GAME_TYPES = new Set(['voa', 'jenaijamais', 'quiest', 'kmk', 'loupgarou']);
+const LOBBY_GAME_TYPES = new Set(['voa', 'jenaijamais', 'quiest', 'kmk', 'loupgarou', 'infiltre']);
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -307,6 +308,7 @@ export class GameManager {
     this.animatorDisabledGroups = new Set();
     this.lastStickerSentAt = new Map(); // Anti-spam : max 1 sticker auto toutes les 45s par groupe
     this.werewolf = new WerewolfController(this);
+    this.infiltre = new InfiltreController(this);
   }
 
   /**
@@ -389,6 +391,7 @@ export class GameManager {
       p4: '🔴🟡 Puissance 4',
       puissance4: '🔴🟡 Puissance 4',
       loupgarou: '🐺 Loup-Garou',
+      infiltre: '🕵️‍♂️ L’Infiltré',
     };
 
     const title = LABELS[session.type] || `🎮 ${session.type}`;
@@ -467,6 +470,14 @@ export class GameManager {
           hunter_shot: `🏹 Tir du Chasseur en cours`,
         };
         lines.push(`📍 Phase : *${phaseLabels[session.phase] || session.phase}*`);
+        lines.push(`👥 Survivants : *${alive.length}/${session.players.length}*`);
+      } else if (session.type === 'infiltre') {
+        const alive = getAliveInfiltrePlayers(session);
+        const phaseTxt =
+          session.phase === 'clues'
+            ? `🗣️ Manche #${session.roundNumber} — Tour des indices`
+            : `⚖️ Manche #${session.roundNumber} — Débat & Vote`;
+        lines.push(`📍 Phase : *${phaseTxt}*`);
         lines.push(`👥 Survivants : *${alive.length}/${session.players.length}*`);
       } else if (Array.isArray(session.items) && session.items.length > 0) {
         const roundNum = Math.min(session.currentIndex + 1, session.items.length);
@@ -1316,6 +1327,43 @@ export class GameManager {
     );
   }
 
+  // =========================================================================
+  // 14. L'INFILTRÉ (MIN 3 JOUEURS — MOTS SECRETS EN MP, CIVILS VS INFILTRÉ)
+  // =========================================================================
+  async startInfiltre(groupJid, groupName, hostJid, hostName, hostAltJid = '') {
+    if (this.hasActiveGame(groupJid)) {
+      await this.sendMessage(
+        groupJid,
+        `⚠️ Une partie est déjà en cours ! Tape *${config.prefix}stop* pour l'arrêter.`
+      );
+      return;
+    }
+
+    const cleanHost = String(hostJid || '').replace(/:\d+@/, '@');
+    const dmJid = String(hostAltJid || hostJid || '').replace(/:\d+@/, '@');
+    const session = {
+      type: 'infiltre',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      minPlayers: 3,
+      participants: [{ jid: cleanHost, dmJid, name: hostName }],
+      players: [],
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    await this.openMultiplayerLobby(
+      session,
+      `🕵️‍♂️ *L’INFILTRÉ — INSCRIPTIONS OUVERTES !* _(min 3 joueurs)_`,
+      cleanHost
+    );
+  }
+
   async handlePrivateGameMessage({ senderJid, senderAltJid = '', text }) {
     for (const session of this.sessions.values()) {
       if (session.type === 'loupgarou' && session.status === 'active') {
@@ -1396,10 +1444,10 @@ export class GameManager {
       return false;
     }
 
-    if (session.type === 'loupgarou' && session.status === 'active') {
+    if ((session.type === 'loupgarou' || session.type === 'infiltre') && session.status === 'active') {
       await this.sendMessage(
         groupJid,
-        `🐺 ${mentionTag(playerJid)}, cette partie de Loup-Garou a déjà commencé ! Rejoins la prochaine manche.`,
+        `⚠️ ${mentionTag(playerJid)}, cette partie a déjà commencé ! Rejoins la prochaine manche.`,
         [playerJid]
       );
       return true;
@@ -1434,6 +1482,7 @@ export class GameManager {
     const gameNames = {
       voa: 'Action ou Vérité',
       loupgarou: 'Loup-Garou 🐺',
+      infiltre: 'L’Infiltré 🕵️‍♂️',
       jenaijamais: 'Je n’ai jamais',
       quiest: 'Qui est le plus susceptible',
       kmk: 'Kiss / Marry / Kill',
@@ -1843,6 +1892,12 @@ export class GameManager {
       return true;
     }
 
+    if (session.type === 'infiltre') {
+      session.roundActive = true;
+      await this.infiltre.launchGame(session);
+      return true;
+    }
+
     if (session.type === 'voa') {
       session.roundActive = true;
       session.participants = shuffle(session.participants);
@@ -2087,6 +2142,10 @@ export class GameManager {
 
     if (session.type === 'loupgarou') {
       return this.werewolf.handleGroupMessage(session, playerJid, text, mentionedJids, messageKey);
+    }
+
+    if (session.type === 'infiltre') {
+      return this.infiltre.handleGroupMessage(session, playerJid, text, mentionedJids, messageKey);
     }
 
     if (session.type === 'voa') {

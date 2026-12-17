@@ -127,6 +127,26 @@ export const GAME_RULES = {
       '🎭 *Les rôles :* 🐺 *Loup* (choisit 1 victime la nuit) • 🔮 *Voyante* (découvre 1 rôle la nuit) • 🧪 *Sorcière* (peut sauver 1 fois et tuer 1 fois) • 🏹 *Chasseur* (s’il meurt, il élimine 1 personne) • 🛡️ *Garde* (protège 1 personne la nuit) • 🧑‍🌾 *Villageois* (enquête et vote le jour).',
     ],
   },
+  loupgarou: {
+    title: '🐺 LOUP-GAROU — COMMENT JOUER ? (Super simple !)',
+    rules: [
+      '🎯 *Le but :* 2 équipes secrètes ! Les *🐺 Loups* se cachent parmi les *🧑‍🌾 Villageois* et essaient d’éliminer tout le monde. Les *Villageois* doivent démasquer et éliminer tous les Loups !',
+      '1️⃣ *Inscriptions :* minimum *4 joueurs* tapent `moi`, puis un inscrit tape `prêt`. Yuri envoie à chacun son *rôle secret en message privé* (garde-le secret !).',
+      '2️⃣ *🌙 La Nuit (en privé) :* seuls les joueurs qui reçoivent un message privé de Yuri répondent par un *chiffre*. Les autres ne font rien et attendent le matin !',
+      '3️⃣ *☀️ Le Jour (dans le groupe) :* Yuri annonce qui a été éliminé cette nuit. Tout le monde discute, accuse, bluffe… puis chacun tape le *chiffre* (ex: `2`) de la personne qu’il soupçonne !',
+      '🎭 *Les rôles :* 🐺 *Loup* (choisit 1 victime la nuit) • 🔮 *Voyante* (découvre 1 rôle la nuit) • 🧪 *Sorcière* (peut sauver 1 fois et tuer 1 fois) • 🏹 *Chasseur* (s’il meurt, il élimine 1 personne) • 🛡️ *Garde* (protège 1 personne la nuit) • 🧑‍🌾 *Villageois* (enquête et vote le jour).',
+    ],
+  },
+  infiltre: {
+    title: '🕵️‍♂️ L’INFILTRÉ — COMMENT JOUER ? (Super simple !)',
+    rules: [
+      '🎯 *Le principe :* tous les joueurs reçoivent le *même mot secret en MP* (ex: _Ferrari_), sauf *1 Infiltré* qui reçoit un mot très proche (ex: _Lamborghini_) — *sans savoir qu’il est l’Infiltré* !',
+      '1️⃣ *Inscriptions :* minimum *3 joueurs* tapent `moi`, puis un inscrit tape `prêt`. Yuri envoie à chacun son mot secret en message privé !',
+      '2️⃣ *🗣️ Tour des indices :* Yuri appelle chaque joueur un par un pour donner *1 indice court* (1 à 4 mots) sur son mot, sans jamais le prononcer.',
+      '3️⃣ *⚖️ Débat & Vote :* Yuri récapitule tous les indices. Débattez puis votez par *chiffre* (ex: `2`) ou `@mention` pour éliminer le suspect !',
+      '🏆 *Victoire :* les Civils gagnent dès que l’Infiltré est éliminé ; l’Infiltré gagne s’il survit jusqu’aux 2 derniers joueurs (+2 pts aux vainqueurs).',
+    ],
+  },
 };
 
 export function formatRulesMessage(gameKey) {

@@ -149,7 +149,7 @@ function buildHelpMessage() {
   const p = config.prefix;
   return (
     `╭────────────────────╮\n` +
-    `   🎮 *${config.botName.toUpperCase()} — 13 JEUX*\n` +
+    `   🎮 *${config.botName.toUpperCase()} — 14 JEUX*\n` +
     `╰────────────────────╯\n\n` +
     `🔥 *JEUX DE SOIRÉE & AMBIANCE (HOT)*\n\n` +
     `1️⃣ 🔥 *Action ou Vérité 18+* _(200 questions hot, min 2 joueurs)_\n` +
@@ -190,6 +190,9 @@ function buildHelpMessage() {
     `1️⃣3️⃣ 🐺 *Loup-Garou* _(bluff & rôles secrets en MP, min 4 joueurs)_\n` +
     `   • \`${p}lg\` (ou \`${p}loupgarou\` / \`${p}13\`) — Inscriptions (\`moi\` puis \`prêt\`)\n` +
     `   • 🌙 Nuit en privé avec Yuri • ☀️ Débat & vote dans le groupe !\n\n` +
+    `1️⃣4️⃣ 🕵️‍♂️ *L'Infiltré* _(mots secrets en MP, indices & vote, min 3 joueurs)_\n` +
+    `   • \`${p}infiltre\` (ou \`${p}undercover\` / \`${p}14\`) — Inscriptions (\`moi\` puis \`prêt\`)\n` +
+    `   • 🗣️ Chacun donne 1 indice, puis votez pour démasquer l'Infiltré !\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🧠 *INTELLIGENCE ARTIFICIELLE (${config.botName.toUpperCase()})*\n` +
     `• \`Yuri, <ta question>\` ou \`${p}ia <question>\` — Discute & raisonne avec Yuri\n` +
@@ -388,6 +391,7 @@ export async function handleIncomingMessage({
       11: 'morpion',
       12: 'p4',
       13: 'loupgarou',
+      14: 'infiltre',
     };
     const cmd = numShortcuts[rawCmd] || rawCmd.toLowerCase();
 
@@ -845,6 +849,7 @@ export async function handleIncomingMessage({
       'kmk', 'kissmarrykill',
       'tp', 'tupreferes', 'wyr',
       'lg', 'loupgarou', 'loup', 'werewolf',
+      'infiltre', 'infiltré', 'undercover', 'espion',
       'rejoindre', 'join', 'moi',
       'indice', 'hint', 'skip', 'passer', 'stop', 'arreter',
     ]);
@@ -924,6 +929,9 @@ export async function handleIncomingMessage({
           loup: 'loupgarou',
           loupgarou: 'loupgarou',
           werewolf: 'loupgarou',
+          infiltre: 'infiltre',
+          undercover: 'infiltre',
+          espion: 'infiltre',
         };
         const resolved = aliasMap[key];
         if (!resolved) {
@@ -1257,6 +1265,13 @@ export async function handleIncomingMessage({
       case 'loup':
       case 'werewolf':
         await gameManager.startWerewolf(chatJid, groupName, senderJid, senderName, senderAltJid);
+        return;
+
+      case 'infiltre':
+      case 'infiltré':
+      case 'undercover':
+      case 'espion':
+        await gameManager.startInfiltre(chatJid, groupName, senderJid, senderName, senderAltJid);
         return;
 
       case 'moi':

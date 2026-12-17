@@ -578,6 +578,34 @@ class ScoreRepository {
   }
 
   /**
+   * Statistiques globales rapides pour le panneau !statut de l'admin.
+   */
+  async getQuickStats() {
+    if (!this.useSupabase) {
+      return {
+        groups: this.memoryGroups.size,
+        players: this.memoryPlayers.size,
+        voaPrompts: DARES.length + TRUTHS.length,
+        quizQuestions: 0,
+      };
+    }
+
+    const [groupsRes, playersRes, voaRes, quizRes] = await Promise.all([
+      this.supabase.from('groups').select('*', { count: 'exact', head: true }),
+      this.supabase.from('players').select('*', { count: 'exact', head: true }),
+      this.supabase.from('voa_prompts').select('*', { count: 'exact', head: true }),
+      this.supabase.from('quiz_questions').select('*', { count: 'exact', head: true }),
+    ]);
+
+    return {
+      groups: groupsRes.count ?? 0,
+      players: playersRes.count ?? 0,
+      voaPrompts: voaRes.count ?? 0,
+      quizQuestions: quizRes.count ?? 0,
+    };
+  }
+
+  /**
    * Calcule le statut VIP d'un joueur (Top 3 Groupe + Top 3 Global + titre personnalisé).
    */
   async getPlayerVipStatus(groupJid, playerJid) {

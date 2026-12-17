@@ -757,17 +757,64 @@ export async function handleIncomingMessage({
 
         case 'statut':
         case 'botinfo': {
-          const uptimeMin = Math.floor((Date.now() - botStartedAt) / 60000);
+          const totalSec = Math.floor((Date.now() - botStartedAt) / 1000);
+          const hrs = Math.floor(totalSec / 3600);
+          const mins = Math.floor((totalSec % 3600) / 60);
+          const secs = totalSec % 60;
+          const uptimeStr = hrs > 0 ? `${hrs}h ${mins}m ${secs}s` : `${mins}m ${secs}s`;
+
+          const mem = process.memoryUsage();
+          const rssMb = (mem.rss / 1024 / 1024).toFixed(1);
+          const heapMb = (mem.heapUsed / 1024 / 1024).toFixed(1);
+
+          const [dbStats, stickerCounts] = await Promise.all([
+            scoreRepository.getQuickStats?.().catch(() => null),
+            scoreRepository.getStickerCounts?.().catch(() => ({})),
+          ]);
+          const totalStickers = Object.values(stickerCounts || {}).reduce((a, b) => a + b, 0);
+          const stickerDetail =
+            totalStickers > 0
+              ? Object.entries(stickerCounts)
+                  .map(([k, v]) => `${k}:${v}`)
+                  .join(', ')
+              : 'aucun';
+
+          const activeGamesLines =
+            gameManager.sessions.size > 0
+              ? [...gameManager.sessions.values()]
+                  .map((s) => {
+                    const pCount = s.players?.length || s.participants?.length || s.scores?.size || 0;
+                    const phaseStr = s.status === 'waiting_ready' ? 'inscriptions' : s.phase || 'en cours';
+                    return `  • *${s.groupName || 'Groupe'}* → \`${s.type}\` (${phaseStr}, ${pCount} j.)`;
+                  })
+                  .join('\n')
+              : '  • _Aucune partie active_';
+
+          const groupPaused = disabledGroups.has(chatJid);
+          const animOn = gameManager.isAnimatorEnabled(chatJid);
+
           await sendMessage(
             chatJid,
-            `👑 *Statut de ${config.botName}*\n\n` +
-              `• Stockage : *${scoreRepository.getMode()}*\n` +
-              `• Uptime : *${uptimeMin} min*\n` +
-              `• Parties en cours : *${gameManager.sessions.size}*\n` +
-              `• Pause globale : *${globalDisabled ? '🌙 OUI (désactivée partout)' : '🟢 Non'}*\n` +
-              `• Groupes en pause : *${disabledGroups.size}*\n` +
-              `• Liste noire : *${blacklistedPlayers.size} joueur(s)*\n` +
-              `• Créateur : 👑 *${config.ownerName}*`
+            `👑 *STATUT DÉTAILLÉ — ${config.botName.toUpperCase()}*\n\n` +
+              `⚙️ *SYSTÈME & SERVEUR*\n` +
+              `• Uptime : *${uptimeStr}*\n` +
+              `• RAM : *${rssMb} Mo* (Heap : *${heapMb} Mo*)\n` +
+              `• Node.js : *${process.version}* | Stockage : *${scoreRepository.getMode()}*\n\n` +
+              `🧠 *CERVEAU IA & MÉMOIRE*\n` +
+              `• IA : *${yuriBrain.isEnabled() ? `🟢 Active (${config.geminiModel})` : '🔴 Désactivée'}*\n` +
+              `• Mode Animateur (ici) : *${animOn ? '🎙️ Activé' : '🔇 Désactivé'}*\n` +
+              `• Mémoires groupes : *${yuriBrain.historyByGroup.size}* | Relations : *${yuriBrain.relationships.size}*\n\n` +
+              `🚦 *CONTRÔLE & SÉCURITÉ*\n` +
+              `• Pause globale : *${globalDisabled ? '🌙 OUI (coupée partout)' : '🟢 Non'}*\n` +
+              `• Ce groupe : *${groupPaused ? '😴 En pause' : '🟢 Actif'}* _(Total en pause : ${disabledGroups.size})_\n` +
+              `• Liste noire : *${blacklistedPlayers.size} joueur(s)*\n\n` +
+              `🎮 *PARTIES EN COURS (${gameManager.sessions.size})*\n` +
+              `${activeGamesLines}\n\n` +
+              `🗄️ *BASE DE DONNÉES & CONTENU*\n` +
+              `• Groupes : *${dbStats?.groups ?? '?'}* | Joueurs : *${dbStats?.players ?? '?'}*\n` +
+              `• Action/Vérité : *${dbStats?.voaPrompts ?? '?'}* | Quiz : *${dbStats?.quizQuestions ?? '?'}*\n` +
+              `• Stickers (*${totalStickers}*) : _${stickerDetail}_\n\n` +
+              `👑 *Créateur :* ${config.ownerName}`
           );
           return;
         }

@@ -18,6 +18,7 @@ class ScoreRepository {
     this.memoryScores = new Map(); // key: `${groupJid}::${playerJid}`
     this.memoryBlacklist = []; // [{ jid, altJid, reason, addedAt }]
     this.memoryRelationships = {}; // cleanJid -> { jid, name, affinity, vibe, opinion, interactions, updatedAt }
+    this.memoryDisabledGroups = []; // groupJid[]
 
     if (this.useSupabase) {
       this.supabase = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
@@ -517,6 +518,34 @@ class ScoreRepository {
     await this.supabase
       .from('whatsapp_auth')
       .upsert({ key: 'bot::relationships', value: cleanObj }, { onConflict: 'key' });
+  }
+
+  /**
+   * Charge les groupes où Yuri est désactivée (!desactiver) depuis Supabase.
+   */
+  async loadDisabledGroups() {
+    if (!this.useSupabase) return [...this.memoryDisabledGroups];
+    const { data, error } = await this.supabase
+      .from('whatsapp_auth')
+      .select('value')
+      .eq('key', 'bot::disabled_groups')
+      .maybeSingle();
+
+    if (error || !data || !Array.isArray(data.value)) return [];
+    return data.value;
+  }
+
+  /**
+   * Sauvegarde les groupes en pause dans Supabase de façon permanente.
+   */
+  async saveDisabledGroups(groupJids) {
+    const list = Array.isArray(groupJids) ? groupJids : [];
+    this.memoryDisabledGroups = list;
+    if (!this.useSupabase) return;
+
+    await this.supabase
+      .from('whatsapp_auth')
+      .upsert({ key: 'bot::disabled_groups', value: list }, { onConflict: 'key' });
   }
 
   /**

@@ -25,6 +25,13 @@ scoreRepository.loadBlacklist?.().then((entries) => {
   }
 }).catch(() => {});
 
+// Charge les groupes mis en pause (!desactiver) depuis Supabase au démarrage
+scoreRepository.loadDisabledGroups?.().then((groups) => {
+  for (const g of groups || []) {
+    if (g) disabledGroups.add(g);
+  }
+}).catch(() => {});
+
 export function isBlacklistedSender(senderJid = '', senderAltJid = '') {
   if (isOwnerSender(senderJid, senderAltJid)) return false;
   const cleanSender = String(senderJid || '').replace(/:\d+@/, '@');
@@ -458,17 +465,19 @@ export async function handleIncomingMessage({
         case 'desactiver':
         case 'désactiver':
           disabledGroups.add(chatJid);
+          await scoreRepository.saveDisabledGroups?.([...disabledGroups]);
           if (gameManager.hasActiveGame(chatJid)) {
             await gameManager.stopGame(chatJid);
           }
           await sendMessage(
             chatJid,
-            `😴 Bien reçu *${config.ownerName}* ! *${config.botName}* est en pause dans ce groupe. Seul *${config.ownerName}* peut me réactiver avec \`${p}activer\`.`
+            `😴 Bien reçu *${config.ownerName}* ! *${config.botName}* est en pause dans ce groupe (sauvegardé). Seul *${config.ownerName}* peut me réactiver avec \`${p}activer\`.`
           );
           return;
 
         case 'activer':
           disabledGroups.delete(chatJid);
+          await scoreRepository.saveDisabledGroups?.([...disabledGroups]);
           await sendMessage(
             chatJid,
             `✅ Merci *${config.ownerName}* ! *${config.botName}* est de nouveau active dans ce groupe ! 🎮`

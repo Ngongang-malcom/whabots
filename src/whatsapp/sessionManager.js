@@ -142,11 +142,13 @@ export class SessionManager {
       clearState: null,
       stopped: false,
       sentBotMessageIds: new Set(),
+      processedMessageIds: new Set(), // Déduplication des messages traités (upsert + retry/update)
       sentMessageStore: new Map(), // keyId -> proto.IMessage (pour Baileys getMessage / retry receipts)
       chatQueues: new Map(), // chatJid -> Promise (file séquentielle par groupe pour zéro message perdu)
       groupNameCache: new Map(),
       lastStickerByChat: new Map(), // chatJid -> { rawMsg, ts }
     };
+    if (!runtime.processedMessageIds) runtime.processedMessageIds = new Set();
     if (!runtime.sentMessageStore) runtime.sentMessageStore = new Map();
     if (!runtime.chatQueues) runtime.chatQueues = new Map();
     runtime.stopped = false;
@@ -363,105 +365,150 @@ export class SessionManager {
       }
     });
 
-    sock.ev.on('messages.upsert', async ({ messages, type }) => {
-      if (runtime.stopped) return;
-      if (type !== 'notify') return;
-
-      for (const msg of messages) {
-        try {
-          if (!msg.message) {
-            this.logEvent(`[${runtime.label}] msg sans contenu (stub=${msg.messageStubType ?? 'none'})`);
-            continue;
-          }
-          if (msg.key.remoteJid === 'status@broadcast') continue;
-          if (msg.key.id && runtime.sentBotMessageIds.has(msg.key.id)) continue;
-
-          const chatJid = msg.key.remoteJid;
-          const isGroup = chatJid.endsWith('@g.us');
-          if (!isGroup && !config.allowPrivateChat) continue;
-
-          // Mémorise automatiquement le dernier sticker envoyé dans la discussion (pour !savesticker)
-          const directSticker =
-            msg.message?.stickerMessage ||
-            msg.message?.ephemeralMessage?.message?.stickerMessage;
-          if (directSticker) {
-            runtime.lastStickerByChat.set(chatJid, { rawMsg: msg, ts: Date.now() });
-            continue;
-          }
-
-          const text = extractMessageText(msg.message);
-          const msgKeys = Object.keys(msg.message).join(',');
-          if (!text) {
-            this.logEvent(`[${runtime.label}] non-texte (${msgKeys}) dans ${chatJid}`);
-            continue;
-          }
-
-          this.logEvent(`[${runtime.label}] RX (${isGroup ? 'grp' : 'dm'}, fromMe=${Boolean(msg.key.fromMe)}): "${text.slice(0, 40)}"`);
-
-          const senderJid = isGroup
-            ? msg.key.participant || sock.user?.id
-            : msg.key.fromMe
-              ? sock.user?.id
-              : chatJid;
-
-          const normalizedSenderJid = (senderJid || '').replace(/:\d+@/, '@');
-          const groupInfo = await resolveGroupInfo(chatJid);
-          const groupName = groupInfo.name;
-
-          // Résout le numéro réel depuis metadata.participants si WhatsApp envoie un @lid
-          let resolvedAlt = msg.key.participantAlt || (msg.key.fromMe ? sock.user?.id : '') || '';
-          if (!resolvedAlt && isGroup && normalizedSenderJid.endsWith('@lid')) {
-            const match = groupInfo.participants.find(
-              (p) =>
-                (p.lid && p.lid.replace(/:\d+@/, '@') === normalizedSenderJid) ||
-                (p.id && p.id.replace(/:\d+@/, '@') === normalizedSenderJid)
-            );
-            if (match) {
-              resolvedAlt = match.phoneNumber || (match.id?.endsWith('@s.whatsapp.net') ? match.id : '') || '';
-            }
-          }
-          const senderAltJid = String(resolvedAlt).replace(/:\d+@/, '@');
-          const senderName = msg.pushName || normalizedSenderJid.split('@')[0];
-          const mentionedJids = (
-            msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || []
-          ).map((j) => j.replace(/:\d+@/, '@'));
-
-          const enqueueForChat = (targetChat, fn) => {
-            const prev = runtime.chatQueues.get(targetChat) || Promise.resolve();
-            const next = prev
-              .then(fn)
-              .catch((err) => {
-                this.logEvent(`[${runtime.label}] ERR: ${err?.message || err}`);
-                console.error(`[${runtime.label}] Erreur traitement message :`, err);
-              })
-              .finally(() => {
-                if (runtime.chatQueues.get(targetChat) === next) {
-                  runtime.chatQueues.delete(targetChat);
-                }
-              });
-            runtime.chatQueues.set(targetChat, next);
-            return next;
-          };
-
-          await enqueueForChat(chatJid, () =>
-            handleIncomingMessage({
-              chatJid,
-              groupName,
-              senderJid: normalizedSenderJid,
-              senderAltJid,
-              senderName,
-              text,
-              mentionedJids,
-              messageKey: msg.key,
-              gameManager,
-              sendMessage,
-              sendSticker,
-              getStickerBuffer: () => downloadStickerFromMessage(msg, chatJid),
-            })
-          );
-        } catch (err) {
+    const enqueueForChat = (targetChat, fn) => {
+      const prev = runtime.chatQueues.get(targetChat) || Promise.resolve();
+      const next = prev
+        .then(fn)
+        .catch((err) => {
           this.logEvent(`[${runtime.label}] ERR: ${err?.message || err}`);
           console.error(`[${runtime.label}] Erreur traitement message :`, err);
+        })
+        .finally(() => {
+          if (runtime.chatQueues.get(targetChat) === next) {
+            runtime.chatQueues.delete(targetChat);
+          }
+        });
+      runtime.chatQueues.set(targetChat, next);
+      return next;
+    };
+
+    const processIncomingMessage = async (msg, { allowRedelivered = false } = {}) => {
+      try {
+        if (!msg?.key?.remoteJid) return;
+        if (!msg.message) {
+          this.logEvent(`[${runtime.label}] msg sans contenu (stub=${msg.messageStubType ?? 'none'})`);
+          return;
+        }
+        if (msg.key.remoteJid === 'status@broadcast') return;
+        if (msg.key.id && runtime.sentBotMessageIds.has(msg.key.id)) return;
+
+        const isEdited = Boolean(
+          msg.message?.editedMessage || msg.message?.protocolMessage?.editedMessage
+        );
+        if (msg.key.id && !isEdited && runtime.processedMessageIds.has(msg.key.id)) {
+          return;
+        }
+
+        const chatJid = msg.key.remoteJid;
+        const isGroup = chatJid.endsWith('@g.us');
+        if (!isGroup && !config.allowPrivateChat) return;
+
+        // Mémorise automatiquement le dernier sticker envoyé dans la discussion (pour !savesticker)
+        const directSticker =
+          msg.message?.stickerMessage ||
+          msg.message?.ephemeralMessage?.message?.stickerMessage;
+        if (directSticker) {
+          runtime.lastStickerByChat.set(chatJid, { rawMsg: msg, ts: Date.now() });
+          if (msg.key.id) runtime.processedMessageIds.add(msg.key.id);
+          return;
+        }
+
+        const text = extractMessageText(msg.message);
+        const msgKeys = Object.keys(msg.message).join(',');
+        if (!text) {
+          this.logEvent(`[${runtime.label}] non-texte (${msgKeys}) dans ${chatJid}`);
+          return;
+        }
+
+        if (msg.key.id) {
+          runtime.processedMessageIds.add(msg.key.id);
+          if (runtime.processedMessageIds.size > 1000) {
+            const oldest = runtime.processedMessageIds.values().next().value;
+            runtime.processedMessageIds.delete(oldest);
+          }
+        }
+
+        const tag = allowRedelivered ? 'RX-RETRY' : 'RX';
+        this.logEvent(
+          `[${runtime.label}] ${tag} (${isGroup ? 'grp' : 'dm'}, fromMe=${Boolean(msg.key.fromMe)}): "${text.slice(0, 40)}"`
+        );
+
+        const senderJid = isGroup
+          ? msg.key.participant || sock.user?.id
+          : msg.key.fromMe
+            ? sock.user?.id
+            : chatJid;
+
+        const normalizedSenderJid = (senderJid || '').replace(/:\d+@/, '@');
+        const groupInfo = await resolveGroupInfo(chatJid);
+        const groupName = groupInfo.name;
+
+        // Résout le numéro réel depuis metadata.participants si WhatsApp envoie un @lid
+        let resolvedAlt = msg.key.participantAlt || (msg.key.fromMe ? sock.user?.id : '') || '';
+        if (!resolvedAlt && isGroup && normalizedSenderJid.endsWith('@lid')) {
+          const match = groupInfo.participants.find(
+            (p) =>
+              (p.lid && p.lid.replace(/:\d+@/, '@') === normalizedSenderJid) ||
+              (p.id && p.id.replace(/:\d+@/, '@') === normalizedSenderJid)
+          );
+          if (match) {
+            resolvedAlt = match.phoneNumber || (match.id?.endsWith('@s.whatsapp.net') ? match.id : '') || '';
+          }
+        }
+        const senderAltJid = String(resolvedAlt).replace(/:\d+@/, '@');
+        const senderName = msg.pushName || normalizedSenderJid.split('@')[0];
+        const mentionedJids = (
+          msg.message?.extendedTextMessage?.contextInfo?.mentionedJid ||
+          msg.message?.ephemeralMessage?.message?.extendedTextMessage?.contextInfo?.mentionedJid ||
+          []
+        ).map((j) => j.replace(/:\d+@/, '@'));
+
+        await enqueueForChat(chatJid, () =>
+          handleIncomingMessage({
+            chatJid,
+            groupName,
+            senderJid: normalizedSenderJid,
+            senderAltJid,
+            senderName,
+            text,
+            mentionedJids,
+            messageKey: msg.key,
+            gameManager,
+            sendMessage,
+            sendSticker,
+            getStickerBuffer: () => downloadStickerFromMessage(msg, chatJid),
+          })
+        );
+      } catch (err) {
+        this.logEvent(`[${runtime.label}] ERR: ${err?.message || err}`);
+        console.error(`[${runtime.label}] Erreur traitement message :`, err);
+      }
+    };
+
+    sock.ev.on('messages.upsert', async ({ messages, type }) => {
+      if (runtime.stopped) return;
+      if (type !== 'notify' && type !== 'append') return;
+
+      const nowSec = Math.floor(Date.now() / 1000);
+      for (const msg of messages) {
+        // Pour type === 'append' (messages re-déchiffrés après retry Signal), n'accepte que les messages récents (< 60s)
+        if (type === 'append') {
+          const ts = Number(msg.messageTimestamp?.low ?? msg.messageTimestamp ?? 0);
+          if (!ts || nowSec - ts > 60) continue;
+        }
+        await processIncomingMessage(msg, { allowRedelivered: type === 'append' });
+      }
+    });
+
+    // Rattrape les messages qui ont échoué au 1er déchiffrement Signal et arrivent ensuite via messages.update
+    sock.ev.on('messages.update', async (updates) => {
+      if (runtime.stopped) return;
+      for (const item of updates || []) {
+        if (item?.update?.message && item?.key) {
+          await processIncomingMessage(
+            { key: item.key, message: item.update.message, pushName: item.update.pushName },
+            { allowRedelivered: true }
+          );
         }
       }
     });

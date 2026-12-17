@@ -98,25 +98,73 @@ export async function useSupabaseAuthState(sessionId = 'default') {
       keys: {
         get: async (type, ids) => {
           const result = {};
-          await Promise.all(
-            ids.map(async (id) => {
-              let value = await readData(`${type}-${id}`);
-              if (type === 'app-state-sync-key' && value) {
-                value = proto.Message.AppStateSyncKeyData.fromObject(value);
-              }
-              result[id] = value;
-            })
-          );
+          if (!ids || ids.length === 0) return result;
+          const fullKeys = ids.map((id) => `${prefix}${type}-${id}`);
+          const { data, error } = await supabase
+            .from('whatsapp_auth')
+            .select('key, value')
+            .in('key', fullKeys);
+
+          if (error) {
+            console.error(`Erreur Supabase (keys.get ${type}):`, error.message);
+            return result;
+          }
+
+          const byKey = new Map();
+          for (const row of data || []) {
+            byKey.set(row.key, row.value);
+          }
+
+          for (const id of ids) {
+            const raw = byKey.get(`${prefix}${type}-${id}`);
+            if (raw === undefined || raw === null) continue;
+            let value = JSON.parse(JSON.stringify(raw), BufferJSON.reviver);
+            if (type === 'app-state-sync-key' && value) {
+              value = proto.Message.AppStateSyncKeyData.fromObject(value);
+            }
+            result[id] = value;
+          }
           return result;
         },
         set: async (data) => {
-          const tasks = [];
+          const toUpsert = [];
+          const toDelete = [];
           for (const category of Object.keys(data)) {
             for (const id of Object.keys(data[category])) {
               const value = data[category][id];
-              const key = `${category}-${id}`;
-              tasks.push(value ? writeData(key, value) : removeData(key));
+              const fullKey = `${prefix}${category}-${id}`;
+              if (value) {
+                toUpsert.push({
+                  key: fullKey,
+                  value: JSON.parse(JSON.stringify(value, BufferJSON.replacer)),
+                });
+              } else {
+                toDelete.push(fullKey);
+              }
             }
+          }
+
+          const tasks = [];
+          if (toUpsert.length > 0) {
+            tasks.push(
+              supabase
+                .from('whatsapp_auth')
+                .upsert(toUpsert, { onConflict: 'key' })
+                .then(({ error }) => {
+                  if (error) console.error('Erreur Supabase (keys.set upsert):', error.message);
+                })
+            );
+          }
+          if (toDelete.length > 0) {
+            tasks.push(
+              supabase
+                .from('whatsapp_auth')
+                .delete()
+                .in('key', toDelete)
+                .then(({ error }) => {
+                  if (error) console.error('Erreur Supabase (keys.set delete):', error.message);
+                })
+            );
           }
           await Promise.all(tasks);
         },

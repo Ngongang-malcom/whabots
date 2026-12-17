@@ -16,6 +16,8 @@ import { scoreRepository } from '../db/repository.js';
 import { isAnswerMatch, normalizeText, shuffle } from '../utils/normalize.js';
 import { WerewolfController, getAlivePlayers } from './werewolfGame.js';
 import { InfiltreController, getAliveInfiltrePlayers } from './infiltreGame.js';
+import { SpicyGamesController } from './spicyGames.js';
+import { FLAG_PROMPTS } from '../data/spicyGames.js';
 
 const READY_KEYWORDS = new Set([
   'pret',
@@ -82,7 +84,18 @@ const VOA_REFUSE_KEYWORDS = new Set([
   'passe',
   'poule mouillee',
 ]);
-const LOBBY_GAME_TYPES = new Set(['voa', 'jenaijamais', 'quiest', 'kmk', 'loupgarou', 'infiltre']);
+const LOBBY_GAME_TYPES = new Set([
+  'voa',
+  'jenaijamais',
+  'quiest',
+  'kmk',
+  'loupgarou',
+  'infiltre',
+  'confession',
+  'bouteille',
+  'compatibilite',
+  'chrono',
+]);
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -309,6 +322,7 @@ export class GameManager {
     this.lastStickerSentAt = new Map(); // Anti-spam : max 1 sticker auto toutes les 45s par groupe
     this.werewolf = new WerewolfController(this);
     this.infiltre = new InfiltreController(this);
+    this.spicy = new SpicyGamesController(this);
   }
 
   /**
@@ -392,6 +406,11 @@ export class GameManager {
       puissance4: '🔴🟡 Puissance 4',
       loupgarou: '🐺 Loup-Garou',
       infiltre: '🕵️‍♂️ L’Infiltré',
+      confession: '💌 Confessions Anonymes 18+',
+      bouteille: '🍾 La Bouteille Hot',
+      compatibilite: '🔥 Compatibilité au Lit',
+      flag: '🚦 Green Flag / Red Flag 18+',
+      chrono: '⚡ Chrono Express Hot',
     };
 
     const title = LABELS[session.type] || `🎮 ${session.type}`;
@@ -1366,17 +1385,159 @@ export class GameManager {
 
   async handlePrivateGameMessage({ senderJid, senderAltJid = '', text }) {
     for (const session of this.sessions.values()) {
-      if (session.type === 'loupgarou' && session.status === 'active') {
-        const handled = await this.werewolf.handlePrivateMessage(
-          session,
-          senderJid,
-          senderAltJid,
-          text
-        );
+      if (session.status !== 'active') continue;
+      if (session.type === 'loupgarou') {
+        const handled = await this.werewolf.handlePrivateMessage(session, senderJid, senderAltJid, text);
+        if (handled) return true;
+      } else if (session.type === 'confession' || session.type === 'compatibilite') {
+        const handled = await this.spicy.handlePrivateMessage(session, senderJid, senderAltJid, text);
         if (handled) return true;
       }
     }
     return false;
+  }
+
+  // =========================================================================
+  // 15-19. LES 5 NOUVEAUX JEUX 18+ (CONFESSION, BOUTEILLE, COMPATIBILITÉ, FLAG, CHRONO)
+  // =========================================================================
+  async startConfession(groupJid, groupName, hostJid, hostName, hostAltJid = '') {
+    if (this.hasActiveGame(groupJid)) {
+      await this.sendMessage(groupJid, `⚠️ Une partie est déjà en cours ! Tape *${config.prefix}stop* pour l'arrêter.`);
+      return;
+    }
+    const cleanHost = String(hostJid || '').replace(/:\d+@/, '@');
+    const dmJid = String(hostAltJid || hostJid || '').replace(/:\d+@/, '@');
+    const session = {
+      type: 'confession',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      minPlayers: 3,
+      participants: [{ jid: cleanHost, dmJid, name: hostName }],
+      players: [],
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+    await this.openMultiplayerLobby(session, `💌 *CONFESSIONS ANONYMES 18+ — INSCRIPTIONS !* _(min 3 joueurs)_`, cleanHost);
+  }
+
+  async startBottle(groupJid, groupName, hostJid, hostName, hostAltJid = '') {
+    if (this.hasActiveGame(groupJid)) {
+      await this.sendMessage(groupJid, `⚠️ Une partie est déjà en cours ! Tape *${config.prefix}stop* pour l'arrêter.`);
+      return;
+    }
+    const cleanHost = String(hostJid || '').replace(/:\d+@/, '@');
+    const dmJid = String(hostAltJid || hostJid || '').replace(/:\d+@/, '@');
+    const session = {
+      type: 'bouteille',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      minPlayers: 2,
+      participants: [{ jid: cleanHost, dmJid, name: hostName }],
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+    await this.openMultiplayerLobby(session, `🍾 *LA BOUTEILLE HOT — INSCRIPTIONS !* _(min 2 joueurs)_`, cleanHost);
+  }
+
+  async startCompatibility(groupJid, groupName, hostJid, hostName, hostAltJid = '', opponentJid = null) {
+    if (this.hasActiveGame(groupJid)) {
+      await this.sendMessage(groupJid, `⚠️ Une partie est déjà en cours ! Tape *${config.prefix}stop* pour l'arrêter.`);
+      return;
+    }
+    const cleanHost = String(hostJid || '').replace(/:\d+@/, '@');
+    const dmJid = String(hostAltJid || hostJid || '').replace(/:\d+@/, '@');
+    const participants = [{ jid: cleanHost, dmJid, name: hostName }];
+    if (opponentJid && opponentJid !== cleanHost) {
+      const cleanOpp = String(opponentJid).replace(/:\d+@/, '@');
+      participants.push({ jid: cleanOpp, dmJid: cleanOpp, name: cleanOpp.split('@')[0] });
+    }
+    const session = {
+      type: 'compatibilite',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      minPlayers: 2,
+      participants,
+      players: [],
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+    if (participants.length === 2) {
+      await this.enterReadyLobby(
+        session,
+        `🔥 *COMPATIBILITÉ AU LIT PRÉPARÉE !*\n💑 ${mentionTag(participants[0].jid)} ❤️ ${mentionTag(participants[1].jid)}`,
+        participants.map((p) => p.jid)
+      );
+    } else {
+      await this.openMultiplayerLobby(session, `🔥 *COMPATIBILITÉ AU LIT — INSCRIPTIONS !* _(2 joueurs)_`, cleanHost);
+    }
+  }
+
+  async startFlagGame(groupJid, groupName, args = []) {
+    if (this.hasActiveGame(groupJid)) {
+      await this.sendMessage(groupJid, `⚠️ Une partie est déjà en cours ! Tape *${config.prefix}stop* pour l'arrêter.`);
+      return;
+    }
+    const countArg = args.find((a) => /^\d+$/.test(a));
+    const count = Math.min(15, Math.max(3, Number(countArg) || 6));
+    const items = shuffle(FLAG_PROMPTS).slice(0, count);
+    const session = {
+      type: 'flag',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      items,
+      currentIndex: 0,
+      roundVotes: new Map(),
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+    await this.enterReadyLobby(
+      session,
+      `🚦 *GREEN FLAG / RED FLAG 18+ PRÉPARÉ !*\n🔢 Manches : *${items.length}* | ⏱️ Vote : *35s*`
+    );
+  }
+
+  async startChrono(groupJid, groupName, hostJid, hostName, hostAltJid = '') {
+    if (this.hasActiveGame(groupJid)) {
+      await this.sendMessage(groupJid, `⚠️ Une partie est déjà en cours ! Tape *${config.prefix}stop* pour l'arrêter.`);
+      return;
+    }
+    const cleanHost = String(hostJid || '').replace(/:\d+@/, '@');
+    const dmJid = String(hostAltJid || hostJid || '').replace(/:\d+@/, '@');
+    const session = {
+      type: 'chrono',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      minPlayers: 2,
+      participants: [{ jid: cleanHost, dmJid, name: hostName }],
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+    await this.openMultiplayerLobby(session, `⚡ *CHRONO EXPRESS HOT — INSCRIPTIONS !* _(min 2 joueurs)_`, cleanHost);
   }
 
   // =========================================================================
@@ -1483,6 +1644,10 @@ export class GameManager {
       voa: 'Action ou Vérité',
       loupgarou: 'Loup-Garou 🐺',
       infiltre: 'L’Infiltré 🕵️‍♂️',
+      confession: 'Confessions Anonymes 💌',
+      bouteille: 'La Bouteille Hot 🍾',
+      compatibilite: 'Compatibilité au Lit 🔥',
+      chrono: 'Chrono Express Hot ⚡',
       jenaijamais: 'Je n’ai jamais',
       quiest: 'Qui est le plus susceptible',
       kmk: 'Kiss / Marry / Kill',
@@ -1898,6 +2063,35 @@ export class GameManager {
       return true;
     }
 
+    if (session.type === 'confession') {
+      session.roundActive = true;
+      await this.spicy.launchConfession(session);
+      return true;
+    }
+
+    if (session.type === 'bouteille') {
+      session.roundActive = true;
+      await this.spicy.launchBottle(session);
+      return true;
+    }
+
+    if (session.type === 'compatibilite') {
+      session.roundActive = true;
+      await this.spicy.launchCompatibility(session);
+      return true;
+    }
+
+    if (session.type === 'flag') {
+      await this.spicy.sendFlagRound(session);
+      return true;
+    }
+
+    if (session.type === 'chrono') {
+      session.roundActive = true;
+      await this.spicy.launchChrono(session);
+      return true;
+    }
+
     if (session.type === 'voa') {
       session.roundActive = true;
       session.participants = shuffle(session.participants);
@@ -2146,6 +2340,10 @@ export class GameManager {
 
     if (session.type === 'infiltre') {
       return this.infiltre.handleGroupMessage(session, playerJid, text, mentionedJids, messageKey);
+    }
+
+    if (['confession', 'bouteille', 'flag', 'chrono'].includes(session.type)) {
+      return this.spicy.handleGroupMessage(session, playerJid, playerName, text, mentionedJids, messageKey);
     }
 
     if (session.type === 'voa') {

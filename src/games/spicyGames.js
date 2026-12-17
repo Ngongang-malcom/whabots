@@ -1,0 +1,553 @@
+import {
+  BOTTLE_DUO_PROMPTS,
+  CHRONO_PROMPTS,
+  COMPATIBILITY_QUESTIONS,
+  FLAG_PROMPTS,
+} from '../data/spicyGames.js';
+import { scoreRepository } from '../db/repository.js';
+import { normalizeText, shuffle } from '../utils/normalize.js';
+
+const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
+const MEDALS = ['🥇', '🥈', '🥉'];
+
+function mentionTag(jid) {
+  return `@${String(jid || '').split('@')[0]}`;
+}
+
+function cleanJid(jid) {
+  return String(jid || '').replace(/:\d+@/, '@');
+}
+
+function extractDigits(jid) {
+  return cleanJid(jid).split('@')[0].replace(/\D/g, '');
+}
+
+function matchPlayer(players, senderJid, senderAltJid = '') {
+  const c1 = cleanJid(senderJid);
+  const c2 = cleanJid(senderAltJid);
+  const d1 = extractDigits(c1);
+  const d2 = extractDigits(c2);
+
+  return (
+    players.find((p) => {
+      if (p.jid === c1 || p.dmJid === c1) return true;
+      if (c2 && (p.jid === c2 || p.dmJid === c2)) return true;
+      const pd1 = extractDigits(p.jid);
+      const pd2 = extractDigits(p.dmJid);
+      for (const sd of [d1, d2].filter((d) => d.length >= 9)) {
+        for (const pd of [pd1, pd2].filter((d) => d.length >= 9)) {
+          if (sd === pd || sd.endsWith(pd) || pd.endsWith(sd)) return true;
+        }
+      }
+      return false;
+    }) || null
+  );
+}
+
+/**
+ * Contrôleur des 5 nouveaux jeux 18+ :
+ * 1. Confessions Anonymes (!confession)
+ * 2. La Bouteille Hot (!bouteille)
+ * 3. Compatibilité au Lit (!compatibilite)
+ * 4. Green Flag / Red Flag (!flag)
+ * 5. Chrono Express Hot (!chrono)
+ */
+export class SpicyGamesController {
+  constructor(gameManager) {
+    this.gm = gameManager;
+  }
+
+  async sendDM(player, text) {
+    try {
+      await this.gm.sendMessage(player.dmJid, text);
+      return true;
+    } catch {
+      if (player.dmJid !== player.jid) {
+        try {
+          await this.gm.sendMessage(player.jid, text);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    }
+  }
+
+  // =========================================================================
+  // 15. CONFESSIONS ANONYMES 18+ (!confession)
+  // =========================================================================
+  async launchConfession(session) {
+    session.players = session.participants.map((p) => ({
+      jid: cleanJid(p.jid),
+      dmJid: cleanJid(p.dmJid || p.jid),
+      name: p.name || cleanJid(p.jid).split('@')[0],
+    }));
+    session.phase = 'collecting';
+    session.confessions = new Map(); // playerJid -> text
+    session.currentConfessionIdx = 0;
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `💌 *CONFESSIONS ANONYMES 18+ LANCÉ !* (${session.players.length} joueurs)\n\n` +
+        `📩 *Vérifiez vos messages privés avec Yuri !*\n` +
+        `Chacun m'envoie en privé son secret le plus chaud, un fantasme ou une confession gênante (⏳ *90 secondes*).\n` +
+        `_Tout sera publié 100 % anonymement pour deviner qui a écrit quoi !_`,
+      session.players.map((p) => p.jid)
+    );
+
+    for (const p of session.players) {
+      await this.sendDM(
+        p,
+        `💌 *CONFESSION ANONYME (${session.groupName})*\n\n` +
+          `Écris-moi ici ton secret le plus chaud, un fantasme ou une confession gênante !\n` +
+          `🤫 _Personne ne saura que c'est toi avant la révélation. Réponds simplement par ton texte (⏳ 90s) !_`
+      );
+    }
+
+    session.roundTimer = setTimeout(() => {
+      this.startConfessionGuessing(session);
+    }, 90 * 1000);
+  }
+
+  async startConfessionGuessing(session) {
+    if (!this.gm.sessions.has(session.groupJid) || session.phase !== 'collecting') return;
+    this.gm.clearTimers(session);
+
+    const list = shuffle(
+      [...session.confessions.entries()].map(([authorJid, text]) => ({ authorJid, text }))
+    );
+
+    if (list.length < 2) {
+      this.gm.sessions.delete(session.groupJid);
+      await this.gm.sendMessage(
+        session.groupJid,
+        `⏰ Pas assez de confessions reçues en privé (${list.length}/2 min). Partie annulée !`
+      );
+      return;
+    }
+
+    session.confessionQueue = list;
+    session.currentConfessionIdx = 0;
+    await this.sendNextConfession(session);
+  }
+
+  async sendNextConfession(session) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+    this.gm.clearTimers(session);
+
+    if (session.currentConfessionIdx >= session.confessionQueue.length) {
+      await this.gm.finishGame(session.groupJid);
+      return;
+    }
+
+    session.phase = 'guessing';
+    session.roundVotes = new Map();
+    const item = session.confessionQueue[session.currentConfessionIdx];
+    const numList = session.players.map((p, i) => `*${i + 1}.* ${mentionTag(p.jid)}`).join('\n');
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `💌 *CONFESSION ANONYME ${session.currentConfessionIdx + 1}/${session.confessionQueue.length}*\n\n` +
+        `🔥 _« ${item.text} »_\n\n` +
+        `👀 *Qui a écrit ça ?*\n${numList}\n\n` +
+        `👉 Vote par *chiffre* (1-${session.players.length}) ou *@mention* ! (⏳ 45s)`,
+      session.players.map((p) => p.jid)
+    );
+
+    session.roundTimer = setTimeout(() => {
+      this.resolveConfessionRound(session);
+    }, 45 * 1000);
+  }
+
+  async resolveConfessionRound(session) {
+    if (!this.gm.sessions.has(session.groupJid) || session.phase !== 'guessing') return;
+    this.gm.clearTimers(session);
+
+    const item = session.confessionQueue[session.currentConfessionIdx];
+    const winners = [];
+    for (const [voterJid, guessedJid] of session.roundVotes.entries()) {
+      if (voterJid !== item.authorJid && guessedJid === item.authorJid) {
+        winners.push(voterJid);
+        const voter = session.players.find((p) => p.jid === voterJid);
+        const prev = session.scores.get(voterJid) || {
+          name: voter?.name || voterJid.split('@')[0],
+          points: 0,
+          correct: 0,
+        };
+        prev.points += 1;
+        prev.correct += 1;
+        session.scores.set(voterJid, prev);
+        await scoreRepository.recordCorrectAnswer({
+          groupJid: session.groupJid,
+          groupName: session.groupName,
+          playerJid: voterJid,
+          playerName: prev.name,
+          gameType: 'confession',
+          points: 1,
+        });
+      }
+    }
+
+    const foundText =
+      winners.length > 0
+        ? `🎯 *Bien vu (+1 pt) :* ${winners.map(mentionTag).join(', ')}`
+        : `😈 *Personne n'a trouvé !* Bien caché !`;
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🎭 *RÉVÉLATION :* cette confession venait de ${mentionTag(item.authorJid)} ! 🔥\n${foundText}`,
+      [item.authorJid, ...winners]
+    );
+
+    session.currentConfessionIdx += 1;
+    session.nextRoundTimer = setTimeout(() => {
+      this.sendNextConfession(session);
+    }, 2500);
+  }
+
+  // =========================================================================
+  // 16. LA BOUTEILLE HOT (!bouteille)
+  // =========================================================================
+  async launchBottle(session) {
+    session.turnNumber = 1;
+    session.usedPrompts = new Set();
+    await this.spinBottle(session);
+  }
+
+  async spinBottle(session) {
+    this.gm.resetInactivityTimer(session, 480);
+    const picked = shuffle(session.participants);
+    const p1 = picked[0];
+    const p2 = picked[1] || picked[0];
+
+    const fresh = BOTTLE_DUO_PROMPTS.filter((_, i) => !session.usedPrompts.has(i));
+    if (fresh.length === 0) session.usedPrompts.clear();
+    const candidates = BOTTLE_DUO_PROMPTS.map((text, idx) => ({ idx, text })).filter(
+      (c) => !session.usedPrompts.has(c.idx)
+    );
+    const chosen = shuffle(candidates)[0];
+    session.usedPrompts.add(chosen.idx);
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🍾 *LA BOUTEILLE TOURNE… (Tour #${session.turnNumber})*\n\n` +
+        `🎯 *Duo désigné :*\n` +
+        `1️⃣ *Joueur 1 :* ${mentionTag(p1.jid)}\n` +
+        `2️⃣ *Joueur 2 :* ${mentionTag(p2.jid)}\n\n` +
+        `🔥 _${chosen.text}_\n\n` +
+        `👉 Une fois fait, tapez *\`suivant\`* (ou *\`valide\`*) pour relancer la bouteille !`,
+      [p1.jid, p2.jid]
+    );
+  }
+
+  // =========================================================================
+  // 17. COMPATIBILITÉ AU LIT (!compatibilite @ami)
+  // =========================================================================
+  async launchCompatibility(session) {
+    session.players = session.participants.slice(0, 2).map((p) => ({
+      jid: cleanJid(p.jid),
+      dmJid: cleanJid(p.dmJid || p.jid),
+      name: p.name || cleanJid(p.jid).split('@')[0],
+      answers: [],
+    }));
+    session.questions = shuffle(COMPATIBILITY_QUESTIONS).slice(0, 5);
+    session.phase = 'answering';
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🔥 *TEST DE COMPATIBILITÉ AU LIT LANCÉ !*\n` +
+        `💑 ${mentionTag(session.players[0].jid)} ❤️ ${mentionTag(session.players[1].jid)}\n\n` +
+        `📩 *Vérifiez vos messages privés avec Yuri !*\n` +
+        `Répondez chacun aux mêmes 5 questions chaudes en privé (A, B, C ou D) — verdict dans le groupe dès que vous avez fini ! (⏳ 3 min)`,
+      session.players.map((p) => p.jid)
+    );
+
+    for (const p of session.players) {
+      await this.sendCompatQuestion(session, p);
+    }
+
+    session.roundTimer = setTimeout(() => {
+      this.concludeCompatibility(session, true);
+    }, 180 * 1000);
+  }
+
+  async sendCompatQuestion(session, player) {
+    const idx = player.answers.length;
+    if (idx >= session.questions.length) return;
+    const item = session.questions[idx];
+    const opts = item.options.map((o, i) => `*${OPTION_LETTERS[i]}.* ${o}`).join('\n');
+
+    await this.sendDM(
+      player,
+      `🔥 *Compatibilité — Question ${idx + 1}/${session.questions.length}*\n\n` +
+        `*${item.q}*\n\n${opts}\n\n👉 Réponds *A*, *B*, *C* ou *D* !`
+    );
+  }
+
+  async concludeCompatibility(session, timedOut = false) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+    this.gm.clearTimers(session);
+    this.gm.sessions.delete(session.groupJid);
+
+    const [p1, p2] = session.players;
+    const compared = Math.min(p1.answers.length, p2.answers.length);
+    if (compared === 0) {
+      await this.gm.sendMessage(
+        session.groupJid,
+        `⏰ Test de compatibilité annulé : les réponses en privé n'ont pas été reçues à temps !`
+      );
+      return;
+    }
+
+    let matches = 0;
+    for (let i = 0; i < compared; i++) {
+      if (p1.answers[i] === p2.answers[i]) matches += 1;
+    }
+    const pct = Math.round((matches / compared) * 100);
+
+    let verdict = '';
+    if (pct >= 80) verdict = '🔥 *ALCHIMIE EXPLOSIVE !* Vous êtes clairement faits pour passer la nuit ensemble 😏💋';
+    else if (pct >= 60) verdict = '😈 *TRÈS CHAUD !* Grosse compatibilité, il y a clairement moyen que ça fasse des étincelles !';
+    else if (pct >= 40) verdict = '👀 *MOYEN MAIS CURIEUX !* Quelques compromis à faire, mais la curiosité est là !';
+    else verdict = '😂 *OPPOSÉS TOTAUX !* Les contraires s’attirent… ou alors vous allez juste vous disputer sur la lumière !';
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🔥 *VERDICT COMPATIBILITÉ AU LIT*\n\n` +
+        `💑 ${mentionTag(p1.jid)} ❤️ ${mentionTag(p2.jid)}\n` +
+        `📊 Score : *${pct}%* (${matches}/${compared} réponses identiques${timedOut ? ' — fin du chrono' : ''})\n\n` +
+        `${verdict}`,
+      [p1.jid, p2.jid]
+    );
+    this.gm.sendMoodSticker(session.groupJid, pct >= 60 ? 'hot' : 'rire', { force: true });
+  }
+
+  // =========================================================================
+  // 18. GREEN FLAG / RED FLAG 18+ (!flag)
+  // =========================================================================
+  async sendFlagRound(session) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+    this.gm.clearTimers(session);
+
+    if (session.currentIndex >= session.items.length) {
+      await this.gm.finishGame(session.groupJid);
+      return;
+    }
+
+    session.roundActive = true;
+    session.roundVotes = new Map();
+    const item = session.items[session.currentIndex];
+    const roundLabel = `${session.currentIndex + 1}/${session.items.length}`;
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🚦 *GREEN FLAG ou RED FLAG ? (${roundLabel})*\n\n` +
+        `🔥 _« ${item} »_\n\n` +
+        `👉 Vote *\`green\`* (🟢 J'adore / ça m'excite) ou *\`red\`* (🔴 Tue-l'amour) ! (⏳ 35s)`
+    );
+
+    session.roundTimer = setTimeout(() => {
+      this.resolveFlagRound(session);
+    }, 35 * 1000);
+  }
+
+  async resolveFlagRound(session) {
+    if (!this.gm.sessions.has(session.groupJid) || !session.roundActive) return;
+    session.roundActive = false;
+    this.gm.clearTimers(session);
+
+    const greens = [];
+    const reds = [];
+    for (const [jid, vote] of session.roundVotes.entries()) {
+      if (vote === 'green') greens.push(jid);
+      else reds.push(jid);
+    }
+
+    const total = greens.length + reds.length;
+    const gPct = total ? Math.round((greens.length / total) * 100) : 0;
+    const rPct = total ? 100 - gPct : 0;
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `📊 *Verdict du groupe :*\n` +
+        `🟢 *Green Flag (${gPct}%) :* ${greens.length ? greens.map(mentionTag).join(', ') : '_Personne_'}\n` +
+        `🔴 *Red Flag (${rPct}%) :* ${reds.length ? reds.map(mentionTag).join(', ') : '_Personne_'}`,
+      [...greens, ...reds]
+    );
+
+    session.currentIndex += 1;
+    session.nextRoundTimer = setTimeout(() => {
+      this.sendFlagRound(session);
+    }, 2500);
+  }
+
+  // =========================================================================
+  // 19. CHRONO EXPRESS HOT — CITE 3... (!chrono)
+  // =========================================================================
+  async launchChrono(session) {
+    session.participants = shuffle(session.participants);
+    session.turnIndex = 0;
+    session.turnNumber = 1;
+    session.usedPrompts = new Set();
+    await this.promptChronoPlayer(session);
+  }
+
+  async promptChronoPlayer(session) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+    this.gm.clearTimers(session);
+
+    const player = session.participants[session.turnIndex % session.participants.length];
+    const candidates = CHRONO_PROMPTS.map((text, idx) => ({ idx, text })).filter(
+      (c) => !session.usedPrompts.has(c.idx)
+    );
+    const chosen = shuffle(candidates.length > 0 ? candidates : CHRONO_PROMPTS.map((text, idx) => ({ idx, text })))[0];
+    session.usedPrompts.add(chosen.idx);
+    session.currentTarget = player;
+    session.awaitingValidation = true;
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `⚡ *CHRONO HOT — Tour #${session.turnNumber} pour ${mentionTag(player.jid)} !*\n\n` +
+        `🔥 *${chosen.text}*\n\n` +
+        `⏱️ *Tu as 25 secondes* pour balancer tes 3 réponses dans le chat !\n` +
+        `_Un autre joueur tape *\`valide\`* (✅) ou *\`rate\`* (❌) pour passer au suivant !_`,
+      [player.jid]
+    );
+
+    this.gm.resetInactivityTimer(session, 300);
+  }
+
+  // =========================================================================
+  // ROUTAGE DES MESSAGES PRIVÉS (CONFESSION & COMPATIBILITÉ)
+  // =========================================================================
+  async handlePrivateMessage(session, senderJid, senderAltJid, text) {
+    const player = matchPlayer(session.players || [], senderJid, senderAltJid);
+    if (!player) return false;
+
+    if (session.type === 'confession' && session.phase === 'collecting') {
+      const cleanText = (text || '').trim();
+      if (cleanText.length < 4) {
+        await this.sendDM(player, `⚠️ Écris une vraie confession (au moins quelques mots) !`);
+        return true;
+      }
+      session.confessions.set(player.jid, cleanText.slice(0, 350));
+      await this.sendDM(
+        player,
+        `✅ Confession enregistrée en mode *100 % anonyme* ! Retourne dans le groupe, les révélations arrivent 🔥`
+      );
+      if (session.confessions.size >= session.players.length) {
+        await this.startConfessionGuessing(session);
+      }
+      return true;
+    }
+
+    if (session.type === 'compatibilite' && session.phase === 'answering') {
+      if (player.answers.length >= session.questions.length) {
+        await this.sendDM(player, `✅ Tu as déjà répondu aux 5 questions ! On attend ton/ta partenaire…`);
+        return true;
+      }
+      const norm = normalizeText(text);
+      const m = norm.match(/^(?:(?:reponse|option|choix)\s+)?([abcd])$/);
+      if (!m) {
+        await this.sendDM(player, `⚠️ Réponds simplement par *A*, *B*, *C* ou *D* !`);
+        return true;
+      }
+      player.answers.push(m[1].toUpperCase());
+
+      if (player.answers.length < session.questions.length) {
+        await this.sendCompatQuestion(session, player);
+      } else {
+        await this.sendDM(player, `✅ C'est tout bon ! Retourne dans le groupe pour découvrir votre score 🔥`);
+        if (session.players.every((p) => p.answers.length >= session.questions.length)) {
+          await this.concludeCompatibility(session, false);
+        }
+      }
+      return true;
+    }
+
+    return false;
+  }
+
+  // =========================================================================
+  // ROUTAGE DES MESSAGES DE GROUPE
+  // =========================================================================
+  async handleGroupMessage(session, playerJid, playerName, text, mentionedJids = [], messageKey = null) {
+    const cleanSender = cleanJid(playerJid);
+    const norm = normalizeText(text);
+
+    if (session.type === 'confession' && session.phase === 'guessing') {
+      let target = null;
+      if (mentionedJids.length > 0) {
+        target = session.players.find((p) => p.jid === cleanJid(mentionedJids[0]));
+      } else if (/^\d+$/.test(norm)) {
+        target = session.players[Number(norm) - 1];
+      }
+      if (!target) return false;
+
+      session.roundVotes.set(cleanSender, target.jid);
+      await this.gm.reactMessage(session.groupJid, messageKey, '✅');
+      if (session.roundVotes.size >= session.players.length) {
+        await this.resolveConfessionRound(session);
+      }
+      return true;
+    }
+
+    if (session.type === 'bouteille') {
+      if (['suivant', 'valide', 'validee', 'je valide', 'c est valide', 'fait', 'next', 'tourner', 'tourne'].includes(norm)) {
+        await this.gm.reactMessage(session.groupJid, messageKey, '🍾');
+        session.turnNumber += 1;
+        await this.spinBottle(session);
+        return true;
+      }
+      return false;
+    }
+
+    if (session.type === 'flag') {
+      let vote = null;
+      if (['green', 'green flag', 'vert', 'g', 'oui', 'jadore', 'j adore'].includes(norm)) vote = 'green';
+      else if (['red', 'red flag', 'rouge', 'r', 'non', 'beurk'].includes(norm)) vote = 'red';
+      if (!vote) return false;
+
+      session.roundVotes.set(cleanSender, vote);
+      await this.gm.reactMessage(session.groupJid, messageKey, vote === 'green' ? '🟢' : '🔴');
+      return true;
+    }
+
+    if (session.type === 'chrono') {
+      const target = session.currentTarget;
+      const isValidate = ['valide', 'validee', 'je valide', 'c est valide', 'ok', 'gg', 'reussi', 'suivant'].includes(norm);
+      const isFail = ['rate', 'raté', 'echoue', 'perdu', 'refus', 'nul', 'temps ecoule'].includes(norm);
+      if (!isValidate && !isFail) return false;
+      if (target && cleanSender === target.jid && isValidate) {
+        await this.gm.reactMessage(session.groupJid, messageKey, '🚫');
+        return true;
+      }
+
+      if (isValidate && target) {
+        await this.gm.reactMessage(session.groupJid, messageKey, '✅');
+        const prev = session.scores.get(target.jid) || { name: target.name, points: 0, correct: 0 };
+        prev.points += 1;
+        prev.correct += 1;
+        session.scores.set(target.jid, prev);
+        await scoreRepository.recordCorrectAnswer({
+          groupJid: session.groupJid,
+          groupName: session.groupName,
+          playerJid: target.jid,
+          playerName: target.name,
+          gameType: 'chrono',
+          points: 1,
+        });
+      } else {
+        await this.gm.reactMessage(session.groupJid, messageKey, '❌');
+      }
+
+      session.turnIndex = (session.turnIndex + 1) % session.participants.length;
+      session.turnNumber += 1;
+      await this.promptChronoPlayer(session);
+      return true;
+    }
+
+    return false;
+  }
+}

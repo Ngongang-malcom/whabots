@@ -149,7 +149,7 @@ function buildHelpMessage() {
   const p = config.prefix;
   return (
     `╭────────────────────╮\n` +
-    `   🎮 *${config.botName.toUpperCase()} — 14 JEUX*\n` +
+    `   🎮 *${config.botName.toUpperCase()} — 19 JEUX*\n` +
     `╰────────────────────╯\n\n` +
     `🔥 *JEUX DE SOIRÉE & AMBIANCE (HOT)*\n\n` +
     `1️⃣ 🔥 *Action ou Vérité 18+* _(200 questions hot, min 2 joueurs)_\n` +
@@ -193,6 +193,16 @@ function buildHelpMessage() {
     `1️⃣4️⃣ 🕵️‍♂️ *L'Infiltré* _(mots secrets en MP, indices & vote, min 3 joueurs)_\n` +
     `   • \`${p}infiltre\` (ou \`${p}undercover\` / \`${p}14\`) — Inscriptions (\`moi\` puis \`prêt\`)\n` +
     `   • 🗣️ Chacun donne 1 indice, puis votez pour démasquer l'Infiltré !\n\n` +
+    `1️⃣5️⃣ 💌 *Confessions Anonymes 18+* _(secrets en MP, devinez l'auteur, min 3 j.)_\n` +
+    `   • \`${p}confession\` (ou \`${p}15\`) — Envoie ton secret en MP, tout le monde devine !\n\n` +
+    `1️⃣6️⃣ 🍾 *La Bouteille Hot* _(duos aléatoires & défis chauds, min 2 j.)_\n` +
+    `   • \`${p}bouteille\` (ou \`${p}16\`) — Tourne la bouteille pour un gage à deux !\n\n` +
+    `1️⃣7️⃣ 🔥 *Compatibilité au Lit* _(test secret en MP à 2 joueurs)_\n` +
+    `   • \`${p}compatibilite @ami\` (ou \`${p}compat\` / \`${p}17\`) — Verdict en % dans le groupe !\n\n` +
+    `1️⃣8️⃣ 🚦 *Green Flag / Red Flag 18+* _(ouvert à tout le groupe)_\n` +
+    `   • \`${p}flag\` ou \`${p}flag 10\` (ou \`${p}18\`) — Vote \`green\` 🟢 ou \`red\` 🔴 !\n\n` +
+    `1️⃣9️⃣ ⚡ *Chrono Express Hot* _(Cite 3… en 25s, min 2 j.)_\n` +
+    `   • \`${p}chrono\` (ou \`${p}19\`) — Balance 3 réponses chaudes avant la fin du chrono !\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🧠 *INTELLIGENCE ARTIFICIELLE (${config.botName.toUpperCase()})*\n` +
     `• \`Yuri, <ta question>\` ou \`${p}ia <question>\` — Discute & raisonne avec Yuri\n` +
@@ -392,6 +402,11 @@ export async function handleIncomingMessage({
       12: 'p4',
       13: 'loupgarou',
       14: 'infiltre',
+      15: 'confession',
+      16: 'bouteille',
+      17: 'compatibilite',
+      18: 'flag',
+      19: 'chrono',
     };
     const cmd = numShortcuts[rawCmd] || rawCmd.toLowerCase();
 
@@ -850,6 +865,11 @@ export async function handleIncomingMessage({
       'tp', 'tupreferes', 'wyr',
       'lg', 'loupgarou', 'loup', 'werewolf',
       'infiltre', 'infiltré', 'undercover', 'espion',
+      'confession', 'confessions',
+      'bouteille', 'bottle',
+      'compatibilite', 'compatibilité', 'compat',
+      'flag', 'greenflag', 'redflag',
+      'chrono', 'top3hot',
       'rejoindre', 'join', 'moi',
       'indice', 'hint', 'skip', 'passer', 'stop', 'arreter',
     ]);
@@ -932,6 +952,13 @@ export async function handleIncomingMessage({
           infiltre: 'infiltre',
           undercover: 'infiltre',
           espion: 'infiltre',
+          confession: 'confession',
+          confessions: 'confession',
+          bouteille: 'bouteille',
+          compatibilite: 'compatibilite',
+          compat: 'compatibilite',
+          flag: 'flag',
+          chrono: 'chrono',
         };
         const resolved = aliasMap[key];
         if (!resolved) {
@@ -1272,6 +1299,40 @@ export async function handleIncomingMessage({
       case 'undercover':
       case 'espion':
         await gameManager.startInfiltre(chatJid, groupName, senderJid, senderName, senderAltJid);
+        return;
+
+      case 'confession':
+      case 'confessions':
+        await gameManager.startConfession(chatJid, groupName, senderJid, senderName, senderAltJid);
+        return;
+
+      case 'bouteille':
+      case 'bottle':
+        await gameManager.startBottle(chatJid, groupName, senderJid, senderName, senderAltJid);
+        return;
+
+      case 'compatibilite':
+      case 'compatibilité':
+      case 'compat':
+        await gameManager.startCompatibility(
+          chatJid,
+          groupName,
+          senderJid,
+          senderName,
+          senderAltJid,
+          mentionedJids[0] || null
+        );
+        return;
+
+      case 'flag':
+      case 'greenflag':
+      case 'redflag':
+        await gameManager.startFlagGame(chatJid, groupName, args);
+        return;
+
+      case 'chrono':
+      case 'top3hot':
+        await gameManager.startChrono(chatJid, groupName, senderJid, senderName, senderAltJid);
         return;
 
       case 'moi':

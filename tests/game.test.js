@@ -589,7 +589,7 @@ test('Commandes créateur : bloquées pour les autres, autorisées pour 23769304
 
   // Taper "aide" sans préfixe affiche le menu des 12 jeux
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: 'aide', gameManager, sendMessage });
-  assert.ok(sent.at(-1).text.includes('14 JEUX'));
+  assert.ok(sent.at(-1).text.includes('19 JEUX'));
 });
 
 test('Avantages VIP Top 3 Groupe & Global (Seconde Chance Quiz, !montitre, 3 Jokers, Immunité #1 Global)', async () => {
@@ -984,4 +984,58 @@ test('L’Infiltré (!infiltre) : min 3 joueurs, mots en MP, indices (interdit l
 
   assert.equal(gameManager.hasActiveGame(groupJid), false);
   assert.ok(sent.some((m) => m.text.includes('VICTOIRE DES CIVILS')));
+});
+
+test('5 nouveaux jeux 18+ : Confessions, Bouteille, Compatibilité, Green/Red Flag et Chrono Hot', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'spicy-test@g.us';
+  const p1 = { jid: '3001@lid', alt: '237630000001@s.whatsapp.net', name: 'Eva' };
+  const p2 = { jid: '3002@lid', alt: '237630000002@s.whatsapp.net', name: 'Franck' };
+  const p3 = { jid: '3003@lid', alt: '237630000003@s.whatsapp.net', name: 'Grace' };
+
+  // 1. Confessions Anonymes (!confession)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderAltJid: p1.alt, senderName: p1.name, text: '!confession', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p2.jid, senderAltJid: p2.alt, senderName: p2.name, text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p3.jid, senderAltJid: p3.alt, senderName: p3.name, text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderAltJid: p1.alt, senderName: p1.name, text: 'prêt', gameManager, sendMessage });
+  for (const p of [p1, p2, p3]) {
+    await handleIncomingMessage({ chatJid: p.alt, groupName: 'DM', senderJid: p.alt, senderName: p.name, text: `Mon secret chaud de ${p.name}`, gameManager, sendMessage });
+  }
+  assert.ok(sent.some((m) => m.text.includes('CONFESSION ANONYME 1/3')));
+  await gameManager.stopGame(groupJid);
+
+  // 2. La Bouteille Hot (!bouteille)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderName: p1.name, text: '!bouteille', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p2.jid, senderName: p2.name, text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderName: p1.name, text: 'prêt', gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('LA BOUTEILLE TOURNE')));
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p2.jid, senderName: p2.name, text: 'suivant', gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('Tour #2')));
+  await gameManager.stopGame(groupJid);
+
+  // 3. Compatibilité au Lit (!compatibilite @ami)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderAltJid: p1.alt, senderName: p1.name, text: '!compatibilite @Franck', mentionedJids: [p2.jid], gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderAltJid: p1.alt, senderName: p1.name, text: 'prêt', gameManager, sendMessage });
+  for (let i = 0; i < 5; i++) {
+    await handleIncomingMessage({ chatJid: p1.alt, groupName: 'DM', senderJid: p1.alt, senderName: p1.name, text: 'A', gameManager, sendMessage });
+    await handleIncomingMessage({ chatJid: p2.jid, groupName: 'DM', senderJid: p2.jid, senderName: p2.name, text: 'A', gameManager, sendMessage });
+  }
+  assert.ok(sent.some((m) => m.text.includes('VERDICT COMPATIBILITÉ') && m.text.includes('100%')));
+  assert.equal(gameManager.hasActiveGame(groupJid), false);
+
+  // 4. Green Flag / Red Flag (!flag)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderName: p1.name, text: '!flag 3', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderName: p1.name, text: 'prêt', gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('GREEN FLAG ou RED FLAG')));
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderName: p1.name, text: 'green', gameManager, sendMessage });
+  await gameManager.stopGame(groupJid);
+
+  // 5. Chrono Express Hot (!chrono)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderName: p1.name, text: '!chrono', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p2.jid, senderName: p2.name, text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderName: p1.name, text: 'prêt', gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('CHRONO HOT')));
+  await gameManager.stopGame(groupJid);
 });

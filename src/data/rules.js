@@ -147,6 +147,47 @@ export const GAME_RULES = {
       '🏆 *Victoire :* les Civils gagnent dès que l’Infiltré est éliminé ; l’Infiltré gagne s’il survit jusqu’aux 2 derniers joueurs (+2 pts aux vainqueurs).',
     ],
   },
+  confession: {
+    title: '💌 CONFESSIONS ANONYMES 18+',
+    rules: [
+      'Il faut *au moins 3 joueurs* inscrits (`moi`) avant qu’un inscrit tape `prêt`.',
+      'Yuri envoie un *message privé* à chacun : réponds-lui ton secret le plus chaud, ton fantasme ou une confession gênante (90s).',
+      'Yuri publie ensuite chaque confession *100 % anonymement* dans le groupe !',
+      'Chacun vote par *chiffre* ou `@mention` pour deviner qui l’a écrite (+1 pt par bonne déduction).',
+    ],
+  },
+  bouteille: {
+    title: '🍾 LA BOUTEILLE HOT',
+    rules: [
+      'Il faut *au moins 2 joueurs* inscrits (`moi`) avant de taper `prêt`.',
+      'Yuri fait tourner la bouteille et désigne *un duo* (2 joueurs) + un défi ou aveu chaud à deux !',
+      'Une fois le défi réalisé, tapez `valide` ou `suivant` pour relancer la bouteille.',
+    ],
+  },
+  compatibilite: {
+    title: '🔥 COMPATIBILITÉ AU LIT',
+    rules: [
+      'Se joue à *2 joueurs* (`!compatibilite @ami`, ou 2 joueurs tapent `moi`) puis un inscrit tape `prêt`.',
+      'Yuri envoie *en privé* les mêmes 5 questions chaudes (A/B/C/D) aux deux joueurs.',
+      'Dès que vous avez répondu, Yuri révèle votre *% de compatibilité* et son verdict dans le groupe !',
+    ],
+  },
+  flag: {
+    title: '🚦 GREEN FLAG / RED FLAG 18+',
+    rules: [
+      'Ouvert à tout le groupe dès que quelqu’un tape `prêt` !',
+      'Yuri propose des situations chaudes ou comportements intimes.',
+      'Chacun vote `green` (🟢 J’adore / ça m’excite) ou `red` (🔴 Tue-l’amour) pendant 35s !',
+    ],
+  },
+  chrono: {
+    title: '⚡ CHRONO EXPRESS HOT (Cite 3…)',
+    rules: [
+      'Il faut *au moins 2 joueurs* inscrits (`moi`) avant de taper `prêt`.',
+      'À chaque tour, Yuri désigne un joueur qui a *25 secondes* pour citer 3 réponses chaudes dans le chat !',
+      'Un autre joueur tape `valide` (✅ +1 pt) ou `rate` (❌) pour passer au joueur suivant.',
+    ],
+  },
 };
 
 export function formatRulesMessage(gameKey) {

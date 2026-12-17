@@ -28,6 +28,21 @@ function extractMessageText(message) {
   if (message.extendedTextMessage?.text) return message.extendedTextMessage.text;
   if (message.imageMessage?.caption) return message.imageMessage.caption;
   if (message.videoMessage?.caption) return message.videoMessage.caption;
+  if (message.editedMessage?.message?.protocolMessage?.editedMessage) {
+    return extractMessageText(message.editedMessage.message.protocolMessage.editedMessage);
+  }
+  if (message.protocolMessage?.editedMessage) {
+    return extractMessageText(message.protocolMessage.editedMessage);
+  }
+  if (message.deviceSentMessage?.message) {
+    return extractMessageText(message.deviceSentMessage.message);
+  }
+  if (message.groupMentionedMessage?.message) {
+    return extractMessageText(message.groupMentionedMessage.message);
+  }
+  if (message.associatedChildMessage?.message) {
+    return extractMessageText(message.associatedChildMessage.message);
+  }
   if (message.ephemeralMessage?.message) {
     return extractMessageText(message.ephemeralMessage.message);
   }
@@ -127,9 +142,13 @@ export class SessionManager {
       clearState: null,
       stopped: false,
       sentBotMessageIds: new Set(),
+      sentMessageStore: new Map(), // keyId -> proto.IMessage (pour Baileys getMessage / retry receipts)
+      chatQueues: new Map(), // chatJid -> Promise (file séquentielle par groupe pour zéro message perdu)
       groupNameCache: new Map(),
       lastStickerByChat: new Map(), // chatJid -> { rawMsg, ts }
     };
+    if (!runtime.sentMessageStore) runtime.sentMessageStore = new Map();
+    if (!runtime.chatQueues) runtime.chatQueues = new Map();
     runtime.stopped = false;
     runtime.label = label || runtime.label;
     runtime.pairingPhone = pairingPhone || '';
@@ -160,6 +179,11 @@ export class SessionManager {
       printQRInTerminal: false,
       markOnlineOnConnect: false,
       syncFullHistory: false,
+      retryRequestDelayMs: 350,
+      getMessage: async (key) => {
+        if (!key?.id) return undefined;
+        return runtime.sentMessageStore.get(key.id) || undefined;
+      },
       browser: [`${config.botName} (${runtime.label})`, 'Chrome', '1.0.0'],
     });
     if (runtime.sock && runtime.sock !== sock) {
@@ -192,6 +216,13 @@ export class SessionManager {
         });
         if (sent?.key?.id) {
           runtime.sentBotMessageIds.add(sent.key.id);
+          if (sent.message) {
+            runtime.sentMessageStore.set(sent.key.id, sent.message);
+            if (runtime.sentMessageStore.size > 500) {
+              const oldestKey = runtime.sentMessageStore.keys().next().value;
+              runtime.sentMessageStore.delete(oldestKey);
+            }
+          }
           if (runtime.sentBotMessageIds.size > 500) {
             const first = runtime.sentBotMessageIds.values().next().value;
             runtime.sentBotMessageIds.delete(first);
@@ -395,20 +426,39 @@ export class SessionManager {
             msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || []
           ).map((j) => j.replace(/:\d+@/, '@'));
 
-          await handleIncomingMessage({
-            chatJid,
-            groupName,
-            senderJid: normalizedSenderJid,
-            senderAltJid,
-            senderName,
-            text,
-            mentionedJids,
-            messageKey: msg.key,
-            gameManager,
-            sendMessage,
-            sendSticker,
-            getStickerBuffer: () => downloadStickerFromMessage(msg, chatJid),
-          });
+          const enqueueForChat = (targetChat, fn) => {
+            const prev = runtime.chatQueues.get(targetChat) || Promise.resolve();
+            const next = prev
+              .then(fn)
+              .catch((err) => {
+                this.logEvent(`[${runtime.label}] ERR: ${err?.message || err}`);
+                console.error(`[${runtime.label}] Erreur traitement message :`, err);
+              })
+              .finally(() => {
+                if (runtime.chatQueues.get(targetChat) === next) {
+                  runtime.chatQueues.delete(targetChat);
+                }
+              });
+            runtime.chatQueues.set(targetChat, next);
+            return next;
+          };
+
+          await enqueueForChat(chatJid, () =>
+            handleIncomingMessage({
+              chatJid,
+              groupName,
+              senderJid: normalizedSenderJid,
+              senderAltJid,
+              senderName,
+              text,
+              mentionedJids,
+              messageKey: msg.key,
+              gameManager,
+              sendMessage,
+              sendSticker,
+              getStickerBuffer: () => downloadStickerFromMessage(msg, chatJid),
+            })
+          );
         } catch (err) {
           this.logEvent(`[${runtime.label}] ERR: ${err?.message || err}`);
           console.error(`[${runtime.label}] Erreur traitement message :`, err);

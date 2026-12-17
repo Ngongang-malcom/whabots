@@ -15,11 +15,71 @@ import { formatRulesMessage } from '../data/rules.js';
 import { scoreRepository } from '../db/repository.js';
 import { isAnswerMatch, normalizeText, shuffle } from '../utils/normalize.js';
 
-const READY_KEYWORDS = new Set(['pret', 'prete', 'prets', 'pretes', 'go', 'ready', 'ok', 'oui', 'commencer', 'demarrer', 'start']);
-const JOIN_KEYWORDS = new Set(['moi', 'je joue', 'present', 'presente', 'in', 'rejoindre', 'participe', 'je participe']);
-const VOA_NEXT_KEYWORDS = new Set(['suivant', 'fait', 'next', 'ok', 'valide', 'termine', 'done', 'tour suivant']);
-const VOA_VALIDATE_KEYWORDS = new Set(['valide', 'valider', 'valid', 'ok valide', 'confirme', 'approuve', 'gg']);
-const VOA_REFUSE_KEYWORDS = new Set(['refus', 'refuse', 'abandon', 'abandonne', 'poule mouillee']);
+const READY_KEYWORDS = new Set([
+  'pret',
+  'prete',
+  'prets',
+  'pretes',
+  'on est pret',
+  'on est prets',
+  'je suis pret',
+  'je suis prete',
+  'go',
+  'ready',
+  'ok',
+  'oui',
+  'c est bon',
+  'c est parti',
+  'on y va',
+  'vas y',
+  'lance',
+  'lancer',
+  'commencer',
+  'demarrer',
+  'start',
+]);
+const JOIN_KEYWORDS = new Set([
+  'moi',
+  'moi aussi',
+  'moi je joue',
+  'je joue',
+  'je veux jouer',
+  'je suis la',
+  'present',
+  'presente',
+  'in',
+  'rejoindre',
+  'participe',
+  'je participe',
+]);
+const VOA_NEXT_KEYWORDS = new Set(['suivant', 'fait', 'next', 'ok', 'valide', 'validee', 'termine', 'done', 'tour suivant']);
+const VOA_VALIDATE_KEYWORDS = new Set([
+  'valide',
+  'validee',
+  'valider',
+  'valid',
+  'je valide',
+  'c est valide',
+  'ok valide',
+  'ok c est valide',
+  'ok c est bon',
+  'bien joue',
+  'confirme',
+  'je confirme',
+  'approuve',
+  'gg',
+]);
+const VOA_REFUSE_KEYWORDS = new Set([
+  'refus',
+  'refuse',
+  'je refuse',
+  'abandon',
+  'abandonne',
+  'j abandonne',
+  'je passe',
+  'passe',
+  'poule mouillee',
+]);
 const LOBBY_GAME_TYPES = new Set(['voa', 'jenaijamais', 'quiest', 'kmk']);
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
@@ -1336,12 +1396,23 @@ export class GameManager {
     if (session.awaitingChoice) {
       let chosenType = null;
       let wasRandom = false;
-      if (norm === 'verite' || norm === 'v' || norm === 'truth') {
+      if (
+        norm === 'verite' ||
+        norm === 'v' ||
+        norm === 'truth' ||
+        /^(?:je prends |une |je choisis |va pour )?verite(?:\s+(?:stp|svp|please))?$/.test(norm)
+      ) {
         chosenType = 'verite';
-      } else if (norm === 'action' || norm === 'a' || norm === 'dare') {
+      } else if (
+        norm === 'action' ||
+        norm === 'a' ||
+        norm === 'dare' ||
+        /^(?:je prends |une |je choisis |va pour )?action(?:\s+(?:stp|svp|please))?$/.test(norm)
+      ) {
         chosenType = 'action';
       } else if (
-        ['hasard', 'au hasard', 'h', 'random', 'aleatoire', 'alea', 'surprise', 'n importe'].includes(norm)
+        ['hasard', 'au hasard', 'h', 'random', 'aleatoire', 'alea', 'surprise', 'n importe'].includes(norm) ||
+        /^(?:au )?hasard(?:\s+(?:stp|svp|please))?$/.test(norm)
       ) {
         wasRandom = true;
         if (!session.randomBag || session.randomBag.length === 0) {
@@ -1894,8 +1965,13 @@ export class GameManager {
       const norm = normalizeText(text);
       if (JOIN_KEYWORDS.has(norm)) return this.joinTruthOrDare(groupJid, playerJid, playerName);
       let vote = null;
-      if (['oui', 'deja', 'deja fait', 'o', 'yes', 'moi'].includes(norm)) vote = 'oui';
-      else if (['non', 'jamais', 'n', 'no'].includes(norm)) vote = 'non';
+      if (
+        ['oui', 'deja', 'deja fait', 'oui deja', 'oui moi', 'j ai deja', 'j ai deja fait', 'o', 'yes', 'moi'].includes(norm)
+      ) {
+        vote = 'oui';
+      } else if (['non', 'jamais', 'non jamais', 'jamais fait', 'pas moi', 'n', 'no'].includes(norm)) {
+        vote = 'non';
+      }
       if (!vote) return false;
 
       if (!session.participants.some((p) => p.jid === playerJid)) {
@@ -1948,8 +2024,14 @@ export class GameManager {
 
     if (session.type === 'tupreferes') {
       const norm = normalizeText(text);
-      if (norm !== 'a' && norm !== 'b') return false;
-      session.roundVotes.set(playerJid, norm.toUpperCase());
+      let choice = null;
+      if (norm === 'a' || norm === '1' || /^(?:choix|option|je prefere|le|la|c est)\s+a$/.test(norm)) {
+        choice = 'A';
+      } else if (norm === 'b' || norm === '2' || /^(?:choix|option|je prefere|le|la|c est)\s+b$/.test(norm)) {
+        choice = 'B';
+      }
+      if (!choice) return false;
+      session.roundVotes.set(playerJid, choice);
 
       const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
       prev.name = playerName;
@@ -1985,8 +2067,10 @@ export class GameManager {
       displayAnswer = correctLetter ? `${correctLetter}. ${correctOptionText}` : correctOptionText;
 
       const norm = normalizeText(text);
+      const letterMatch = norm.match(/^(?:(?:reponse|option|choix|la|le|c est|je dis)\s+)?([abcd])$/);
+      const pickedLetter = letterMatch ? letterMatch[1] : null;
       const isQuizAttempt =
-        ['a', 'b', 'c', 'd'].includes(norm) ||
+        Boolean(pickedLetter) ||
         isAnswerMatch(text, [...(item.options || []), ...(item.answers || [])]);
 
       // Anti-triche : un joueur qui s'est déjà trompé sur cette question est bloqué jusqu'à la suivante
@@ -1997,7 +2081,7 @@ export class GameManager {
         return false;
       }
 
-      if (correctLetter && norm === correctLetter.toLowerCase()) {
+      if (correctLetter && pickedLetter === correctLetter.toLowerCase()) {
         isCorrect = true;
       } else {
         const allAccepted = [...(item.answers || [])];
@@ -2041,7 +2125,8 @@ export class GameManager {
 
       if (session.type === 'quiz') {
         const wrongOptions = (item.options || []).filter((_, idx) => idx !== item.correctIndex);
-        if (['a', 'b', 'c', 'd'].includes(norm) || isAnswerMatch(text, wrongOptions)) {
+        const letterMatch = norm.match(/^(?:(?:reponse|option|choix|la|le|c est|je dis)\s+)?([abcd])$/);
+        if (Boolean(letterMatch) || isAnswerMatch(text, wrongOptions)) {
           isWrongAttempt = true;
         }
       } else if (session.type === 'calcul') {
@@ -2289,8 +2374,10 @@ export class GameManager {
   }
 
   async handleTicTacToeMove(session, playerJid, playerName, text) {
-    const trimmed = text.trim();
-    if (!/^[1-9]$/.test(trimmed)) return false;
+    const norm = normalizeText(text);
+    const m = norm.match(/^(?:(?:case|je joue|joue|numero)\s+)?([1-9])$/);
+    if (!m) return false;
+    const trimmed = m[1];
 
     const currentPlayer = session.players[session.turn];
     if (currentPlayer.jid !== playerJid) return false;
@@ -2390,8 +2477,10 @@ export class GameManager {
   }
 
   async handleConnectFourMove(session, playerJid, playerName, text) {
-    const trimmed = text.trim();
-    if (!/^[1-7]$/.test(trimmed)) return false;
+    const norm = normalizeText(text);
+    const m = norm.match(/^(?:(?:colonne|col|je joue|joue|numero)\s+)?([1-7])$/);
+    if (!m) return false;
+    const trimmed = m[1];
 
     const currentPlayer = session.players[session.turn];
     if (currentPlayer.jid !== playerJid) return false;

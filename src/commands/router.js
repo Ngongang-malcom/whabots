@@ -109,6 +109,9 @@ function buildAdminHelpMessage() {
     `• \`${p}ban @joueur [raison]\` — Ajouter un joueur à la liste noire\n` +
     `• \`${p}unban @joueur\` — Retirer un joueur de la liste noire\n` +
     `• \`${p}banlist\` — Voir tous les joueurs sur la liste noire\n` +
+    `• \`${p}stickersave [cat]\` — Enregistrer un sticker WhatsApp\n` +
+    `• \`${p}oublie\` — Effacer la mémoire IA de ce groupe\n` +
+    `• \`${p}animateur on/off\` — Activer/désactiver les réactions d'animatrice\n` +
     `• \`${p}statut\` — Voir l'état technique de ${config.botName}`
   );
 }
@@ -177,9 +180,7 @@ function buildHelpMessage() {
     `• \`Yuri, <ta question>\` ou \`${p}ia <question>\` — Discute & raisonne avec Yuri\n` +
     `• \`${p}quiz <thème libre> [nb]\` — Quiz IA infini (ex: \`${p}quiz mangas 5\`, \`${p}quiz biologie 5\`)\n` +
     `• \`${p}devinette <thème> [nb]\` — Devinettes IA sur mesure + arbitre intelligent\n` +
-    `• \`${p}animateur on/off\` — Active/désactive les réactions drôles de Yuri en jeu\n` +
-    `• \`${p}avis [@joueur]\` — Voir la relation et l'avis tranché de Yuri sur quelqu'un\n` +
-    `• \`${p}oublie\` — Efface la mémoire de discussion de Yuri dans ce groupe\n\n` +
+    `• \`${p}avis [@joueur]\` — Voir la relation et l'avis tranché de Yuri sur quelqu'un\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `⚙️ *COMMANDES UTILES & CLASSEMENTS*\n` +
     `• \`${p}regles <jeu>\` — Lire les règles détaillées (ex: \`${p}regles voa\`)\n` +
@@ -187,7 +188,7 @@ function buildHelpMessage() {
     `• \`${p}indice\` (joker 50/50) • \`${p}skip\` (passer) • \`${p}stop\` (arrêter) • \`${p}partie\` (statut en cours)\n` +
     `• \`${p}top\` (groupe) • \`${p}top global\` • \`${p}profil\` • \`${p}vip\` (avantages Top 3)\n` +
     `• \`${p}montitre <surnom>\` — Titre perso réservé au Top 3\n` +
-    `• \`${p}stickersave [yuri|bravo|ndem|rire|hot|amour]\` • \`${p}st [cat]\` — Tes stickers WhatsApp !\n\n` +
+    `• \`${p}st [cat]\` • \`${p}stickers\` — Stickers de Yuri\n\n` +
     `👑 _Créée par *${config.ownerName}*_`
   );
 }
@@ -937,6 +938,10 @@ export async function handleIncomingMessage({
 
       case 'oublie':
       case 'resetia':
+        if (!isOwner) {
+          await sendMessage(chatJid, `🔒 Commande réservée exclusivement à l'admin.`);
+          return;
+        }
         yuriBrain.clearHistory(chatJid);
         await sendMessage(chatJid, `🧹 Mémoire de conversation de *${config.botName}* effacée pour ce groupe.`);
         return;
@@ -944,6 +949,10 @@ export async function handleIncomingMessage({
       case 'savesticker':
       case 'stickersave':
       case 'savest': {
+        if (!isOwner) {
+          await sendMessage(chatJid, `🔒 Commande réservée exclusivement à l'admin.`);
+          return;
+        }
         const rawCat = normalizeText(args[0] || 'general');
         const catAliases = {
           amour: 'amour',
@@ -1022,6 +1031,10 @@ export async function handleIncomingMessage({
       }
 
       case 'animateur': {
+        if (!isOwner) {
+          await sendMessage(chatJid, `🔒 Commande réservée exclusivement à l'admin.`);
+          return;
+        }
         const mode = normalizeText(args[0] || '');
         if (mode === 'off' || mode === 'non' || mode === 'desactiver') {
           gameManager.setAnimatorEnabled(chatJid, false);

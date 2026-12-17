@@ -1028,7 +1028,13 @@ test('5 nouveaux jeux 18+ : Confessions, Bouteille, Compatibilité, Green/Red Fl
   assert.ok(sent.some((m) => m.text.includes('Tour #2')));
   await gameManager.stopGame(groupJid);
 
-  // 3. Compatibilité au Lit (!compatibilite @ami)
+  // 3. Compatibilité au Lit (!compatibilite @ami) — exige 1 Homme + 1 Femme (p1=F, p2=H)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderAltJid: p1.alt, senderName: p1.name, text: '!compatibilite @Grace', mentionedJids: [p3.jid], gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderAltJid: p1.alt, senderName: p1.name, text: 'prêt', gameManager, sendMessage });
+  assert.equal(gameManager.sessions.get(groupJid).status, 'waiting_ready');
+  assert.ok(sent.at(-1).text.includes('Homme (♂️) et Femme (♀️)'));
+  await gameManager.stopGame(groupJid);
+
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderAltJid: p1.alt, senderName: p1.name, text: '!compatibilite @Franck', mentionedJids: [p2.jid], gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderAltJid: p1.alt, senderName: p1.name, text: 'prêt', gameManager, sendMessage });
   for (let i = 0; i < 5; i++) {

@@ -1329,9 +1329,10 @@ export class GameManager {
     const active = session.participants[session.turnIndex % session.participants.length];
     const allOthers = session.participants.filter((p) => p.jid !== active.jid);
     const oppGender = active.gender === 'H' ? 'F' : active.gender === 'F' ? 'H' : null;
-    const oppositeOthers = oppGender ? shuffle(allOthers.filter((p) => p.gender === oppGender)) : [];
-    const sameOrUnknown = shuffle(allOthers.filter((p) => !oppGender || p.gender !== oppGender));
-    const others = [...oppositeOthers, ...sameOrUnknown];
+    // Uniquement des joueurs du sexe opposé (jamais du même sexe)
+    const others = oppGender
+      ? shuffle(allOthers.filter((p) => p.gender === oppGender))
+      : shuffle(allOthers);
     const picks = [];
     const mentions = [active.jid];
 
@@ -1341,7 +1342,10 @@ export class GameManager {
     }
 
     if (picks.length < 3) {
-      const extras = shuffle(KMK_CELEBRITIES).slice(0, 3 - picks.length);
+      const maleCelebs = ['Samuel Eto’o', 'Francis Ngannou', 'Tayc', 'Dadju', 'Burna Boy', 'Kylian Mbappé', 'Michael B. Jordan', 'Idris Elba'];
+      const femaleCelebs = ['Rihanna', 'Beyoncé', 'Aya Nakamura', 'Charlotte Dipanda', 'Yemi Alade', 'Tems', 'Zendaya', 'Shakira'];
+      const celebPool = oppGender === 'F' ? femaleCelebs : oppGender === 'H' ? maleCelebs : KMK_CELEBRITIES;
+      const extras = shuffle(celebPool).slice(0, 3 - picks.length);
       for (const celeb of extras) picks.push(`⭐ ${celeb}`);
     }
 
@@ -1573,10 +1577,15 @@ export class GameManager {
     }
     const cleanHost = String(hostJid || '').replace(/:\d+@/, '@');
     const dmJid = String(hostAltJid || hostJid || '').replace(/:\d+@/, '@');
-    const participants = [{ jid: cleanHost, dmJid, name: hostName }];
+    const participants = [{ jid: cleanHost, dmJid, name: hostName, gender: this.playerGenders.get(cleanHost) || null }];
     if (opponentJid && opponentJid !== cleanHost) {
       const cleanOpp = String(opponentJid).replace(/:\d+@/, '@');
-      participants.push({ jid: cleanOpp, dmJid: cleanOpp, name: cleanOpp.split('@')[0] });
+      participants.push({
+        jid: cleanOpp,
+        dmJid: cleanOpp,
+        name: cleanOpp.split('@')[0],
+        gender: this.playerGenders.get(cleanOpp) || null,
+      });
     }
     const session = {
       type: 'compatibilite',
@@ -1594,13 +1603,18 @@ export class GameManager {
       nextRoundTimer: null,
     };
     if (participants.length === 2) {
+      const missing = participants.filter((p) => !p.gender);
+      const genderHint =
+        missing.length > 0
+          ? `\n👉 Précisez votre sexe (*\`H\`* ou *\`F\`*) : ${missing.map((p) => mentionTag(p.jid)).join(', ')}`
+          : '';
       await this.enterReadyLobby(
         session,
-        `🔥 *COMPATIBILITÉ AU LIT PRÉPARÉE !*\n💑 ${mentionTag(participants[0].jid)} ❤️ ${mentionTag(participants[1].jid)}`,
+        `🔥 *COMPATIBILITÉ AU LIT PRÉPARÉE !* _(duo mixte ♂️ + ♀️)_\n💑 ${mentionTag(participants[0].jid)}${genderBadge(participants[0].gender)} ❤️ ${mentionTag(participants[1].jid)}${genderBadge(participants[1].gender)}${genderHint}`,
         participants.map((p) => p.jid)
       );
     } else {
-      await this.openMultiplayerLobby(session, `🔥 *COMPATIBILITÉ AU LIT — INSCRIPTIONS !* _(2 joueurs)_`, cleanHost);
+      await this.openMultiplayerLobby(session, `🔥 *COMPATIBILITÉ AU LIT — INSCRIPTIONS !* _(1 ♂️ + 1 ♀️)_`, cleanHost);
     }
   }
 
@@ -2193,7 +2207,7 @@ export class GameManager {
     }
 
     // Pour les jeux hot à inscription, chaque joueur doit avoir révélé son sexe (H ou F)
-    if (HOT_GENDER_GAMES.has(session.type) && session.type !== 'compatibilite') {
+    if (HOT_GENDER_GAMES.has(session.type)) {
       const missingGender = session.participants.filter((p) => !p.gender);
       if (missingGender.length > 0) {
         await this.sendMessage(
@@ -2203,6 +2217,19 @@ export class GameManager {
           missingGender.map((p) => p.jid)
         );
         return false;
+      }
+
+      // Jeux en duo mixte obligatoire (1 Homme + 1 Femme minimum) : Compatibilité & La Bouteille Hot
+      if (session.type === 'compatibilite' || session.type === 'bouteille') {
+        const hasMan = session.participants.some((p) => p.gender === 'H');
+        const hasWoman = session.participants.some((p) => p.gender === 'F');
+        if (!hasMan || !hasWoman) {
+          await this.sendMessage(
+            groupJid,
+            `🚫 Ce jeu se joue uniquement entre *Homme (♂️) et Femme (♀️)* ! Il faut au moins 1 Homme et 1 Femme inscrits pour lancer.`
+          );
+          return false;
+        }
       }
     }
 

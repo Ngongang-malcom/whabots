@@ -6,6 +6,7 @@ import {
 } from '../data/spicyGames.js';
 import { scoreRepository } from '../db/repository.js';
 import { normalizeText, shuffle } from '../utils/normalize.js';
+import { personalizeVoaPrompt } from './gameManager.js';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -420,13 +421,16 @@ export class SpicyGamesController {
     session.currentTarget = player;
     session.awaitingValidation = true;
 
+    const personalized = personalizeVoaPrompt(chosen.text, player, session.participants);
+    const mentions = [...new Set([player.jid, ...personalized.extraMentions])];
+
     await this.gm.sendMessage(
       session.groupJid,
       `⚡ *CHRONO HOT — Tour #${session.turnNumber} pour ${mentionTag(player.jid)} !*\n\n` +
-        `🔥 *${chosen.text}*\n\n` +
+        `🔥 *${personalized.text}*\n\n` +
         `⏱️ *Tu as 25 secondes* pour balancer tes 3 réponses dans le chat !\n` +
         `_Un autre joueur tape *\`valide\`* (✅) ou *\`rate\`* (❌) pour passer au suivant !_`,
-      [player.jid]
+      mentions
     );
 
     this.gm.resetInactivityTimer(session, 300);

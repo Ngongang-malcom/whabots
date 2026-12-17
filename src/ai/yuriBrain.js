@@ -11,9 +11,10 @@ const PERMANENT_RELATIONSHIPS = {
     name: 'Chris',
     affinity: -10,
     vibe: 'extrêmement agaçant & nuisible',
-    opinion: "Extrêmement agaçant et nuisible, banni définitivement — un vrai casse-pieds qui plombe l'ambiance.",
+    opinion: "Extrêmement agaçant et nuisible — un vrai casse-pieds qui plombe l'ambiance.",
     interactions: 99,
     permanent: true,
+    permanentDislike: true,
     updatedAt: '2026-12-17T00:12:00.000Z',
   },
   '237676039358@s.whatsapp.net': {
@@ -21,9 +22,10 @@ const PERMANENT_RELATIONSHIPS = {
     name: 'Chris',
     affinity: -10,
     vibe: 'extrêmement agaçant & nuisible',
-    opinion: "Extrêmement agaçant et nuisible, banni définitivement — un vrai casse-pieds qui plombe l'ambiance.",
+    opinion: "Extrêmement agaçant et nuisible — un vrai casse-pieds qui plombe l'ambiance.",
     interactions: 99,
     permanent: true,
+    permanentDislike: true,
     updatedAt: '2026-12-17T00:12:00.000Z',
   },
 };
@@ -121,7 +123,10 @@ class YuriBrain {
       parts.push(
         `TA RELATION ACTUELLE AVEC CET INTERLOCUTEUR (${rel.name}) : ` +
           `affinité ${rel.affinity}/10, ambiance "${rel.vibe}", ${rel.interactions} échanges` +
-          (rel.opinion ? `, ton avis tranché : "${rel.opinion}".` : '.')
+          (rel.opinion ? `, ton avis tranché : "${rel.opinion}".` : '.') +
+          (rel.permanentDislike
+            ? ` ATTENTION : Cet avis négatif est DÉFINITIF — même s'il n'est pas banni, sois TOUJOURS sèche, agacée, sarcastique et désagréable avec lui, et ne t'adoucis JAMAIS !`
+            : '')
       );
     } else {
       parts.push(

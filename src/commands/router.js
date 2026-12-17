@@ -8,17 +8,7 @@ import { yuriBrain } from '../ai/yuriBrain.js';
 const MEDALS = ['🥇', '🥈', '🥉'];
 const disabledGroups = new Set();
 const dynamicOwnerJids = new Set();
-const PERMANENT_BLACKLIST = [
-  {
-    jid: '83056849326305@lid',
-    altJid: '237676039358@s.whatsapp.net',
-    name: 'Chris',
-    reason: 'Extrêmement agaçant et nuisible (bannissement définitif)',
-    permanent: true,
-    addedAt: '2026-12-16T22:42:13.948Z',
-  },
-];
-const blacklistedPlayers = new Map(PERMANENT_BLACKLIST.map((e) => [e.jid, e])); // cleanJid -> { jid, altJid, reason, addedAt, permanent? }
+const blacklistedPlayers = new Map(); // cleanJid -> { jid, altJid, reason, addedAt }
 const blacklistNoticeCooldown = new Map(); // cleanJid -> timestamp
 const botStartedAt = Date.now();
 const OWNER_CLAIM_CODE = (process.env.OWNER_CLAIM_CODE || 'YURI237').trim().toUpperCase();
@@ -28,12 +18,10 @@ scoreRepository.loadOwnerJids?.().then((jids) => {
   for (const j of jids || []) dynamicOwnerJids.add(j);
 }).catch(() => {});
 
-// Charge la liste noire persistée dans Supabase au démarrage (en conservant les bannis définitifs)
+// Charge la liste noire persistée dans Supabase au démarrage
 scoreRepository.loadBlacklist?.().then((entries) => {
   for (const entry of entries || []) {
-    if (entry?.jid && !blacklistedPlayers.get(entry.jid)?.permanent) {
-      blacklistedPlayers.set(entry.jid, entry);
-    }
+    if (entry?.jid) blacklistedPlayers.set(entry.jid, entry);
   }
 }).catch(() => {});
 
@@ -69,9 +57,6 @@ export function isBlacklistedSender(senderJid = '', senderAltJid = '') {
 
 export function clearBlacklistCache() {
   blacklistedPlayers.clear();
-  for (const entry of PERMANENT_BLACKLIST) {
-    blacklistedPlayers.set(entry.jid, entry);
-  }
   blacklistNoticeCooldown.clear();
 }
 
@@ -673,15 +658,6 @@ export async function handleIncomingMessage({
             await sendMessage(
               chatJid,
               `ℹ️ ${mentionTag(targetJid)} n'est pas sur la liste noire.`,
-              [targetJid]
-            );
-            return;
-          }
-
-          if (blacklistedPlayers.get(targetJid)?.permanent) {
-            await sendMessage(
-              chatJid,
-              `🔒 ${mentionTag(targetJid)} est en *bannissement définitif* sur la liste noire — impossible de le retirer.`,
               [targetJid]
             );
             return;

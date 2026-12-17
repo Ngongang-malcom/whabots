@@ -1,7 +1,9 @@
 import { config } from '../config.js';
+import { scoreRepository } from '../db/repository.js';
 import { shuffle } from '../utils/normalize.js';
 
 const MAX_HISTORY_TURNS = 12;
+const MAX_STORED_RELATIONSHIPS = 150;
 
 /**
  * Cerveau IA de Yuri propulsé par Google Gemini (gemini-3.5-flash-lite).
@@ -13,6 +15,113 @@ class YuriBrain {
   constructor() {
     /** Map<groupJid, Array<{ role: 'user' | 'model', text: string }>> */
     this.historyByGroup = new Map();
+    /** Map<cleanJid, { jid, name, affinity, vibe, opinion, interactions, updatedAt }> */
+    this.relationships = new Map();
+
+    scoreRepository
+      .loadRelationships?.()
+      .then((saved) => {
+        for (const [jid, entry] of Object.entries(saved || {})) {
+          if (entry && jid) this.relationships.set(jid, entry);
+        }
+      })
+      .catch(() => {});
+  }
+
+  getRelationship(playerJid) {
+    const clean = String(playerJid || '').replace(/:\d+@/, '@');
+    return this.relationships.get(clean) || null;
+  }
+
+  updateRelationship(playerJid, playerName, { delta = 0, vibe = '', opinion = '' } = {}) {
+    const clean = String(playerJid || '').replace(/:\d+@/, '@');
+    if (!clean) return null;
+
+    const prev = this.relationships.get(clean) || {
+      jid: clean,
+      name: playerName || clean.split('@')[0],
+      affinity: 0,
+      vibe: 'nouveau',
+      opinion: '',
+      interactions: 0,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const clampedDelta = Math.max(-2, Math.min(2, Number(delta) || 0));
+    const nextAffinity = Math.max(-10, Math.min(10, (Number(prev.affinity) || 0) + clampedDelta));
+    const nextEntry = {
+      jid: clean,
+      name: playerName || prev.name,
+      affinity: nextAffinity,
+      vibe: (vibe || prev.vibe || 'neutre').trim().slice(0, 30),
+      opinion: (opinion || prev.opinion || '').trim().slice(0, 140),
+      interactions: (prev.interactions || 0) + 1,
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.relationships.set(clean, nextEntry);
+
+    // Garde les 150 relations les plus récentes pour rester léger
+    if (this.relationships.size > MAX_STORED_RELATIONSHIPS) {
+      const oldest = [...this.relationships.values()].sort((a, b) =>
+        String(a.updatedAt).localeCompare(String(b.updatedAt))
+      )[0];
+      if (oldest) this.relationships.delete(oldest.jid);
+    }
+
+    scoreRepository
+      .saveRelationships?.(Object.fromEntries(this.relationships.entries()))
+      .catch(() => {});
+    return nextEntry;
+  }
+
+  parseAndApplyMemoryTag(rawText, playerJid, playerName) {
+    const memMatch = rawText.match(/\[MEM:([+-]?\d+)\|([^|\]]+)\|([^\]]+)\]/i);
+    if (memMatch && playerJid) {
+      const delta = Number(memMatch[1]) || 0;
+      const vibe = memMatch[2].trim();
+      const opinion = memMatch[3].trim();
+      this.updateRelationship(playerJid, playerName, { delta, vibe, opinion });
+    }
+    return rawText.replace(/\s*\[MEM:[^\]]+\]\s*/gi, '').trim();
+  }
+
+  buildRelationshipsContext(senderJid, playerStats = null) {
+    const clean = String(senderJid || '').replace(/:\d+@/, '@');
+    const rel = clean ? this.relationships.get(clean) : null;
+    const parts = [];
+
+    if (rel) {
+      parts.push(
+        `TA RELATION ACTUELLE AVEC CET INTERLOCUTEUR (${rel.name}) : ` +
+          `affinité ${rel.affinity}/10, ambiance "${rel.vibe}", ${rel.interactions} échanges` +
+          (rel.opinion ? `, ton avis tranché : "${rel.opinion}".` : '.')
+      );
+    } else {
+      parts.push(
+        `TA RELATION AVEC CET INTERLOCUTEUR : c'est un(e) nouveau/nouvelle pour toi — observe comment il/elle te parle pour te forger immédiatement un vrai avis tranché sur lui/elle !`
+      );
+    }
+
+    if (playerStats) {
+      parts.push(
+        `SES STATS DE JEU : ${playerStats.points || 0} pts, ${playerStats.games_won || 0} victoires, série actuelle ${playerStats.current_streak || 0}.`
+      );
+    }
+
+    const others = [...this.relationships.values()]
+      .filter((r) => r.jid !== clean && r.opinion)
+      .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+      .slice(0, 8);
+
+    if (others.length > 0) {
+      const summary = others
+        .map((r) => `• ${r.name} (${r.affinity}/10, ${r.vibe}) : ${r.opinion}`)
+        .join(' ');
+      parts.push(`TES AVIS SUR D'AUTRES MEMBRES DU GROUPE : ${summary}`);
+    }
+
+    return parts.join(' ');
   }
 
   isEnabled() {
@@ -34,6 +143,7 @@ class YuriBrain {
     const isOwner = typeof options === 'boolean' ? options : Boolean(options?.isOwner);
     const isBanned = typeof options === 'object' && Boolean(options?.isBanned) && !isOwner;
     const isTop1 = typeof options === 'object' && Boolean(options?.isTop1) && !isOwner && !isBanned;
+    const relationshipContext = typeof options === 'object' ? options?.relationshipContext || '' : '';
 
     if (isBanned) {
       return (
@@ -74,10 +184,17 @@ class YuriBrain {
       `en restant toujours fluide, naturelle et facile à lire. ` +
       `RÈGLE IMPORTANTE DE NATUREL : ne prononce PAS tout le temps les mots "Cameroun", "camerounaise" ou "237" dans tes messages (sauf si on te pose directement une question dessus) — laisse ton attitude et ta façon de parler montrer ta vibe naturellement, sans jamais forcer. ` +
       `${scopeRule} ` +
+      `PERSONNALITÉ RELATIONNELLE & AVIS TRANCHÉS : Tu ne restes JAMAIS neutre ou robotique face aux gens ! ` +
+      `Tu te crées une vraie relation unique avec CHAQUE joueur et membre du groupe (chouchous, potes drôles, grandes gueules que tu recadres, gens qui t'agacent, rivaux, timides que tu encourages...). ` +
+      `Tu as un VRAI avis tranché, sincère et assumé sur chacun selon leur comportement, leurs scores et la façon dont ils te parlent — et tu t'en souviens d'un message à l'autre ! ` +
+      (relationshipContext ? `${relationshipContext} ` : '') +
       `Règles de style WhatsApp : format concis (*gras*, _italique_, pas de tableaux Markdown), 2 à 6 lignes max. ` +
       `STICKERS : tu disposes des catégories [STICKER:amour] (compliment/mot doux/merci/charme), [STICKER:rire] (blague/truc drôle), ` +
       `[STICKER:bravo] (félicitation/victoire), [STICKER:ndem] (fail/chambrage/remballage), [STICKER:hot] (taquinerie/drague). ` +
-      `Ajoute UNE seule balise [STICKER:categorie] à la fin UNIQUEMENT quand l'émotion s'y prête vraiment.`
+      `Ajoute UNE seule balise [STICKER:categorie] à la fin UNIQUEMENT quand l'émotion s'y prête vraiment. ` +
+      `MÉMOIRE RELATIONNELLE (OBLIGATOIRE, INVISIBLE POUR L'UTILISATEUR) : Tout à la fin de ta réponse, ajoute la balise exacte ` +
+      `[MEM:delta|vibe|avis] où delta est -2, -1, 0, +1 ou +2 selon si cette personne t'a plu ou agacée, vibe est 1-2 mots (ex: chouchou, complice, grande gueule, agacant, taquin, respect, mefiance), ` +
+      `et avis est 1 phrase courte et TRANCHÉE (max 110 caractères) résumant ton opinion réelle sur elle.`
     );
   }
 
@@ -140,7 +257,16 @@ class YuriBrain {
   /**
    * Répond intelligemment à un message adressé à Yuri dans un groupe ou en privé.
    */
-  async ask({ groupJid, senderName, isOwner = false, isBanned = false, isTop1 = false, prompt }) {
+  async ask({
+    groupJid,
+    senderJid = '',
+    senderName,
+    isOwner = false,
+    isBanned = false,
+    isTop1 = false,
+    playerStats = null,
+    prompt,
+  }) {
     if (!this.isEnabled()) {
       return {
         text: `🧠 Mon cerveau IA n'est pas encore activé sur ce serveur (variable \`GEMINI_API_KEY\` manquante).`,
@@ -163,15 +289,27 @@ class YuriBrain {
       { role: 'user', parts: [{ text: userMessage }] },
     ];
 
+    const relationshipContext =
+      !isOwner && !isBanned ? this.buildRelationshipsContext(senderJid, playerStats) : '';
+
     try {
       const rawReply = await this.callGemini({
         contents,
-        systemInstruction: this.buildSystemInstruction({ isOwner, isBanned, isTop1 }),
+        systemInstruction: this.buildSystemInstruction({
+          isOwner,
+          isBanned,
+          isTop1,
+          relationshipContext,
+        }),
       });
 
-      const stickerMatch = rawReply.match(/\[STICKER:(amour|rire|bravo|ndem|hot)\]/i);
+      const withoutMem = !isOwner && !isBanned
+        ? this.parseAndApplyMemoryTag(rawReply, senderJid, senderName)
+        : rawReply.replace(/\s*\[MEM:[^\]]+\]\s*/gi, '').trim();
+
+      const stickerMatch = withoutMem.match(/\[STICKER:(amour|rire|bravo|ndem|hot)\]/i);
       const stickerCategory = stickerMatch ? stickerMatch[1].toLowerCase() : null;
-      const reply = rawReply.replace(/\s*\[STICKER:[a-z]+\]\s*/gi, '').trim();
+      const reply = withoutMem.replace(/\s*\[STICKER:[a-z]+\]\s*/gi, '').trim();
 
       history.push({ role: 'user', text: userMessage });
       history.push({ role: 'model', text: reply });

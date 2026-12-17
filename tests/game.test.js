@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { isAnswerMatch, normalizeText } from '../src/utils/normalize.js';
 import { GameManager } from '../src/games/gameManager.js';
 import { clearBlacklistCache, handleIncomingMessage } from '../src/commands/router.js';
+import { yuriBrain } from '../src/ai/yuriBrain.js';
 import { scoreRepository } from '../src/db/repository.js';
 
 // Isole les tests unitaires en mémoire (sans écrire dans la vraie base Supabase)
@@ -789,4 +790,39 @@ test('Commande !partie indique s’il y a une partie en cours et son statut dét
   assert.ok(sent.at(-1).text.includes('En cours'));
   assert.ok(sent.at(-1).text.includes('Tour : *#1*'));
   await gameManager.stopGame(groupJid);
+});
+
+test('Relations & avis tranchés de Yuri : parse [MEM:...] et répond à !avis', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'rel-test@g.us';
+  const p1 = '237633333333@s.whatsapp.net';
+
+  // Simule une réponse IA avec balise [MEM:...]
+  const cleaned = yuriBrain.parseAndApplyMemoryTag(
+    'Haha tu te crois malin hein ! [MEM:+2|taquin|Toujours drôle mais trop grande gueule au quiz]',
+    p1,
+    'Junior'
+  );
+  assert.equal(cleaned, 'Haha tu te crois malin hein !');
+
+  const rel = yuriBrain.getRelationship(p1);
+  assert.ok(rel);
+  assert.equal(rel.affinity, 2);
+  assert.equal(rel.vibe, 'taquin');
+  assert.ok(rel.opinion.includes('grande gueule'));
+
+  // !avis affiche la relation et l'avis tranché
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: p1,
+    senderName: 'Junior',
+    text: '!avis',
+    gameManager,
+    sendMessage,
+  });
+  assert.ok(sent.at(-1).text.includes('+2/10'));
+  assert.ok(sent.at(-1).text.includes('grande gueule'));
 });

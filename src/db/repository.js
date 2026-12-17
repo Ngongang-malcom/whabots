@@ -17,6 +17,7 @@ class ScoreRepository {
     this.memoryPlayers = new Map();
     this.memoryScores = new Map(); // key: `${groupJid}::${playerJid}`
     this.memoryBlacklist = []; // [{ jid, altJid, reason, addedAt }]
+    this.memoryRelationships = {}; // cleanJid -> { jid, name, affinity, vibe, opinion, interactions, updatedAt }
 
     if (this.useSupabase) {
       this.supabase = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
@@ -488,6 +489,34 @@ class ScoreRepository {
     await this.supabase
       .from('whatsapp_auth')
       .upsert({ key: 'bot::blacklist', value: cleanList }, { onConflict: 'key' });
+  }
+
+  /**
+   * Charge les relations et avis de Yuri sur chaque membre depuis Supabase.
+   */
+  async loadRelationships() {
+    if (!this.useSupabase) return { ...this.memoryRelationships };
+    const { data, error } = await this.supabase
+      .from('whatsapp_auth')
+      .select('value')
+      .eq('key', 'bot::relationships')
+      .maybeSingle();
+
+    if (error || !data || typeof data.value !== 'object' || Array.isArray(data.value)) return {};
+    return data.value;
+  }
+
+  /**
+   * Sauvegarde les relations et avis de Yuri dans Supabase de façon permanente.
+   */
+  async saveRelationships(mapObj) {
+    const cleanObj = mapObj && typeof mapObj === 'object' ? mapObj : {};
+    this.memoryRelationships = cleanObj;
+    if (!this.useSupabase) return;
+
+    await this.supabase
+      .from('whatsapp_auth')
+      .upsert({ key: 'bot::relationships', value: cleanObj }, { onConflict: 'key' });
   }
 
   /**

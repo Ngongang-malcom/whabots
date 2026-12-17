@@ -175,6 +175,7 @@ function buildHelpMessage() {
     `• \`${p}quiz <thème libre> [nb]\` — Quiz IA infini (ex: \`${p}quiz mangas 5\`, \`${p}quiz biologie 5\`)\n` +
     `• \`${p}devinette <thème> [nb]\` — Devinettes IA sur mesure + arbitre intelligent\n` +
     `• \`${p}animateur on/off\` — Active/désactive les réactions drôles de Yuri en jeu\n` +
+    `• \`${p}avis [@joueur]\` — Voir la relation et l'avis tranché de Yuri sur quelqu'un\n` +
     `• \`${p}oublie\` — Efface la mémoire de discussion de Yuri dans ce groupe\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `⚙️ *COMMANDES UTILES & CLASSEMENTS*\n` +
@@ -263,16 +264,21 @@ export async function handleIncomingMessage({
     /\byuri\b/i.test(normFull) && COMPLIMENT_REGEX.test(normFull);
 
   if (yuriPromptMatch && yuriPromptMatch[1]?.trim()) {
-    const vip = !isOwner && !isBanned
-      ? await scoreRepository.getPlayerVipStatus(chatJid, senderJid).catch(() => null)
-      : null;
+    const [vip, playerStats] = !isOwner && !isBanned
+      ? await Promise.all([
+          scoreRepository.getPlayerVipStatus(chatJid, senderJid).catch(() => null),
+          scoreRepository.getPlayerProfile(chatJid, senderJid).catch(() => null),
+        ])
+      : [null, null];
     const isTop1 = Boolean(vip && (vip.groupRank === 1 || vip.globalRank === 1));
     const aiRes = await yuriBrain.ask({
       groupJid: chatJid,
+      senderJid,
       senderName,
       isOwner,
       isBanned,
       isTop1,
+      playerStats,
       prompt: yuriPromptMatch[1].trim(),
     });
     await sendMessage(chatJid, aiRes.text);
@@ -310,16 +316,21 @@ export async function handleIncomingMessage({
       await sendSticker(chatJid, buf);
     }
     if (yuriBrain.isEnabled()) {
-      const vip = !isOwner
-        ? await scoreRepository.getPlayerVipStatus(chatJid, senderJid).catch(() => null)
-        : null;
+      const [vip, playerStats] = !isOwner
+        ? await Promise.all([
+            scoreRepository.getPlayerVipStatus(chatJid, senderJid).catch(() => null),
+            scoreRepository.getPlayerProfile(chatJid, senderJid).catch(() => null),
+          ])
+        : [null, null];
       const isTop1 = Boolean(vip && (vip.groupRank === 1 || vip.globalRank === 1));
       const aiRes = await yuriBrain.ask({
         groupJid: chatJid,
+        senderJid,
         senderName,
         isOwner,
         isBanned: false,
         isTop1,
+        playerStats,
         prompt: trimmed,
       });
       await sendMessage(chatJid, aiRes.text);
@@ -807,6 +818,62 @@ export async function handleIncomingMessage({
         await gameManager.startAiQuiz(chatJid, groupName, args);
         return;
 
+      case 'avis':
+      case 'relation':
+      case 'opinion': {
+        if (isBanned) {
+          await sendMessage(chatJid, buildBannedRebuke(senderJid), [senderJid]);
+          return;
+        }
+        const targetJid = (mentionedJids[0] || senderJid).replace(/:\d+@/, '@');
+        if (!isOwner && isOwnerSender(targetJid)) {
+          await sendMessage(
+            chatJid,
+            `🙄 ${mentionTag(senderJid)}, mêle-toi de tes affaires. Mon créateur ne te regarde absolument pas.`,
+            [senderJid]
+          );
+          return;
+        }
+        if (isOwner && targetJid === senderJid.replace(/:\d+@/, '@')) {
+          await sendMessage(
+            chatJid,
+            `💋 *Mon avis sur toi, ${config.ownerName} ?*\n❤️ Affinité : *∞/10* | 🔥 Statut : *Mon créateur irrésistible*\n_Tu sais déjà très bien que tu me fais complètement craquer… 😏🔥_`
+          );
+          return;
+        }
+        if (isBlacklistedSender(targetJid)) {
+          await sendMessage(
+            chatJid,
+            `⛔ *Mon avis sur ${mentionTag(targetJid)} :*\n💢 Affinité : *-10/10* | 🚫 Statut : *Liste noire*\n_Je ne peux pas le/la voir en peinture. Banc de touche définitif._`,
+            [targetJid]
+          );
+          return;
+        }
+
+        const rel = yuriBrain.getRelationship(targetJid);
+        if (!rel || !rel.opinion) {
+          await sendMessage(
+            chatJid,
+            `👀 Je ne connais pas encore assez ${mentionTag(targetJid)} pour avoir un vrai avis tranché ! Parle-moi avec \`Yuri, ...\` ou joue quelques parties pour que je te jauge 😏`,
+            [targetJid]
+          );
+          return;
+        }
+
+        const heart =
+          rel.affinity >= 6 ? '💛' : rel.affinity >= 2 ? '😊' : rel.affinity <= -3 ? '🙄' : '👀';
+        await sendMessage(
+          chatJid,
+          `${heart} *L'avis de ${config.botName} sur ${mentionTag(targetJid)}*\n\n` +
+            `• Affinité : *${rel.affinity > 0 ? `+${rel.affinity}` : rel.affinity}/10*\n` +
+            `• Relation : *${rel.vibe}*\n` +
+            `• Échanges : *${rel.interactions}*\n` +
+            `💬 _« ${rel.opinion} »_`,
+          [targetJid]
+        );
+        return;
+      }
+
       case 'ia':
       case 'ai':
       case 'ask': {
@@ -818,16 +885,21 @@ export async function handleIncomingMessage({
           );
           return;
         }
-        const vip = !isOwner && !isBanned
-          ? await scoreRepository.getPlayerVipStatus(chatJid, senderJid).catch(() => null)
-          : null;
+        const [vip, playerStats] = !isOwner && !isBanned
+          ? await Promise.all([
+              scoreRepository.getPlayerVipStatus(chatJid, senderJid).catch(() => null),
+              scoreRepository.getPlayerProfile(chatJid, senderJid).catch(() => null),
+            ])
+          : [null, null];
         const isTop1 = Boolean(vip && (vip.groupRank === 1 || vip.globalRank === 1));
         const aiRes = await yuriBrain.ask({
           groupJid: chatJid,
+          senderJid,
           senderName,
           isOwner,
           isBanned,
           isTop1,
+          playerStats,
           prompt,
         });
         await sendMessage(chatJid, aiRes.text);

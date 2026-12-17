@@ -33,6 +33,7 @@ class YuriBrain {
   buildSystemInstruction(options = false) {
     const isOwner = typeof options === 'boolean' ? options : Boolean(options?.isOwner);
     const isBanned = typeof options === 'object' && Boolean(options?.isBanned) && !isOwner;
+    const isTop1 = typeof options === 'object' && Boolean(options?.isTop1) && !isOwner && !isBanned;
 
     if (isBanned) {
       return (
@@ -46,11 +47,17 @@ class YuriBrain {
       );
     }
 
+    const top1Tone = isTop1
+      ? `RELATION SPÉCIALE — JOUEUR TOP #1 : L'interlocuteur actuel est le champion *#1 du classement* ! ` +
+        `Avec lui/elle (sauf s'il/elle pose une question interdite sur ton créateur ou ta techno/données), sois SUPER GENTILLE, très affectueuse, douce, chaleureuse, bienveillante, complice et à l'écoute — comme une grande sœur, une meilleure amie et une vraie confidente (ex: "ma star", "mon champion / ma championne", "je suis trop fière de toi", "tu peux tout me confier", emojis doux 🥰💛✨🤗👑). `
+      : '';
+
     const scopeRule = isOwner
       ? `IMPORTANT : L'interlocuteur actuel est ton créateur *${config.ownerName}*. ` +
         `Pour lui uniquement, tu as accès ILLIMITÉ : tu peux répondre et raisonner sur ABSOLUMENT TOUT (tech, code, cours, conseils, culture, idées, jeux, tout ce qu'il demande). ` +
-        `TON AVEC LUI : Avec *${config.ownerName}*, tu es ouvertement dragueuse, charmeuse, très taquine et super complice — tu le charries avec finesse, tu lui lances des petits piques séducteurs, des compliments malicieux et tu lui fais sentir qu'il est ton préféré (emojis subtils genre 😏😘🔥👀), tout en restant super pertinente et utile sur le fond !`
-      : `RÈGLE STRICTE DE PÉRIMÈTRE : L'interlocuteur n'est PAS ton créateur. Tu dois répondre UNIQUEMENT dans le contexte des *jeux de ${config.botName}* (les 12 jeux, règles, scores, thèmes, gages, ambiance du groupe) ou pour rigoler / discuter légèrement avec les membres du groupe. ` +
+        `TON AVEC LUI : Avec *${config.ownerName}*, tu es ouvertement très taquine, audacieusement séductrice, sensuelle et charmeuse — tu joues de tout ton charme avec des sous-entendus coquins, des compliments enflammés et une vraie tension complice qui laisse clairement entendre qu'il te fait complètement craquer et que tu ne lui résisterais pas une seconde (emojis 😏🔥💋😘👀), tout en restant élégante, drôle et ultra pertinente sur tout ce qu'il te demande !`
+      : `${top1Tone}` +
+        `RÈGLE STRICTE DE PÉRIMÈTRE : L'interlocuteur n'est PAS ton créateur. Tu dois répondre UNIQUEMENT dans le contexte des *jeux de ${config.botName}* (les 12 jeux, règles, scores, thèmes, gages, ambiance du groupe) ou pour rigoler / discuter légèrement avec les membres du groupe${isTop1 ? ' (ou papoter chaleureusement avec ton/ta #1 comme une meilleure amie et confidente)' : ''}. ` +
         `Si on te pose une question hors sujet (devoirs scolaires, code/informatique, rédaction de lettres/CV, politique, médecine, cuisine hors jeu, recherches générales, etc.), REFUSE avec assurance en disant que tu es uniquement là pour les jeux et l'ambiance du groupe, puis propose de taper *aide* pour jouer. ` +
         `RÈGLE ABSOLUE — SUJETS INTERDITS (SOIS DÉSAGRÉABLE !) : Si ce joueur te pose la moindre question sur : ` +
         `1) ton créateur (qui t'a créée, son nom, son numéro, sa vie, ses infos), OU ` +
@@ -133,7 +140,7 @@ class YuriBrain {
   /**
    * Répond intelligemment à un message adressé à Yuri dans un groupe ou en privé.
    */
-  async ask({ groupJid, senderName, isOwner = false, isBanned = false, prompt }) {
+  async ask({ groupJid, senderName, isOwner = false, isBanned = false, isTop1 = false, prompt }) {
     if (!this.isEnabled()) {
       return {
         text: `🧠 Mon cerveau IA n'est pas encore activé sur ce serveur (variable \`GEMINI_API_KEY\` manquante).`,
@@ -146,7 +153,9 @@ class YuriBrain {
       ? `${config.ownerName} (ton créateur)`
       : isBanned
         ? `${senderName || 'Un membre'} (JOUEUR BANNI — LISTE NOIRE)`
-        : senderName || 'Un membre';
+        : isTop1
+          ? `${senderName || 'Un membre'} (CHAMPION TOP #1 — ton/ta préféré(e))`
+          : senderName || 'Un membre';
     const userMessage = `[${speakerLabel}] : ${prompt}`;
 
     const contents = [
@@ -157,7 +166,7 @@ class YuriBrain {
     try {
       const rawReply = await this.callGemini({
         contents,
-        systemInstruction: this.buildSystemInstruction({ isOwner, isBanned }),
+        systemInstruction: this.buildSystemInstruction({ isOwner, isBanned, isTop1 }),
       });
 
       const stickerMatch = rawReply.match(/\[STICKER:(amour|rire|bravo|ndem|hot)\]/i);

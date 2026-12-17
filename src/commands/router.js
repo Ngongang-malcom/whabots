@@ -263,11 +263,16 @@ export async function handleIncomingMessage({
     /\byuri\b/i.test(normFull) && COMPLIMENT_REGEX.test(normFull);
 
   if (yuriPromptMatch && yuriPromptMatch[1]?.trim()) {
+    const vip = !isOwner && !isBanned
+      ? await scoreRepository.getPlayerVipStatus(chatJid, senderJid).catch(() => null)
+      : null;
+    const isTop1 = Boolean(vip && (vip.groupRank === 1 || vip.globalRank === 1));
     const aiRes = await yuriBrain.ask({
       groupJid: chatJid,
       senderName,
       isOwner,
       isBanned,
+      isTop1,
       prompt: yuriPromptMatch[1].trim(),
     });
     await sendMessage(chatJid, aiRes.text);
@@ -305,11 +310,16 @@ export async function handleIncomingMessage({
       await sendSticker(chatJid, buf);
     }
     if (yuriBrain.isEnabled()) {
+      const vip = !isOwner
+        ? await scoreRepository.getPlayerVipStatus(chatJid, senderJid).catch(() => null)
+        : null;
+      const isTop1 = Boolean(vip && (vip.groupRank === 1 || vip.globalRank === 1));
       const aiRes = await yuriBrain.ask({
         groupJid: chatJid,
         senderName,
         isOwner,
         isBanned: false,
+        isTop1,
         prompt: trimmed,
       });
       await sendMessage(chatJid, aiRes.text);
@@ -808,11 +818,16 @@ export async function handleIncomingMessage({
           );
           return;
         }
+        const vip = !isOwner && !isBanned
+          ? await scoreRepository.getPlayerVipStatus(chatJid, senderJid).catch(() => null)
+          : null;
+        const isTop1 = Boolean(vip && (vip.groupRank === 1 || vip.globalRank === 1));
         const aiRes = await yuriBrain.ask({
           groupJid: chatJid,
           senderName,
           isOwner,
           isBanned,
+          isTop1,
           prompt,
         });
         await sendMessage(chatJid, aiRes.text);

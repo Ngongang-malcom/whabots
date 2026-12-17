@@ -93,18 +93,22 @@ export class InfiltreController {
     await this.gm.sendMessage(
       session.groupJid,
       `🕵️‍♂️ *L'INFILTRÉ LANCÉ !* (${session.players.length} joueurs • *${spyCount} Infiltré${spyCount > 1 ? 's' : ''}*)\n\n` +
-        `📩 *Je viens d'envoyer à chacun son mot secret en message privé !*\n` +
-        `🤫 _Personne ne sait s'il est Civil ou Infiltré — ne montre ton mot à personne !_`,
+        `📩 *Je viens d'envoyer à chacun son rôle et son mot secret en message privé !*\n` +
+        `🤫 _Ne montre ton message privé à personne — que le bluff commence !_`,
       session.players.map((p) => p.jid)
     );
 
     for (const p of session.players) {
-      await this.sendDM(
-        p,
-        `🕵️‍♂️ *L'INFILTRÉ (${session.groupName})*\n\n` +
+      const dmText = p.isInfiltre
+        ? `🕵️‍♂️ *L'INFILTRÉ (${session.groupName})*\n\n` +
+          `🚨 *TU ES L'INFILTRÉ !*\n` +
           `🔑 Ton mot secret est : *${p.word.toUpperCase()}*\n\n` +
-          `🤫 _Retourne dans le groupe ! À ton tour, donne un indice court sans jamais prononcer ce mot._`
-      );
+          `🤫 _Les Civils ont un autre mot très proche du tien ! Écoute leurs indices, bluffe pour ne pas te faire griller et survis jusqu'au bout !_`
+        : `🕵️‍♂️ *L'INFILTRÉ (${session.groupName})*\n\n` +
+          `🧑‍🤝‍🧑 *Tu es CIVIL !*\n` +
+          `🔑 Ton mot secret est : *${p.word.toUpperCase()}*\n\n` +
+          `🤫 _Retourne dans le groupe ! À ton tour, donne un indice court sans jamais prononcer ce mot et démasque l'Infiltré !_`;
+      await this.sendDM(p, dmText);
     }
 
     await this.startClueRound(session);

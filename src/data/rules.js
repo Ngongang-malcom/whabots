@@ -140,7 +140,7 @@ export const GAME_RULES = {
   infiltre: {
     title: '🕵️‍♂️ L’INFILTRÉ — COMMENT JOUER ? (Super simple !)',
     rules: [
-      '🎯 *Le principe :* tous les joueurs reçoivent le *même mot secret en MP* (ex: _Ferrari_), sauf *1 Infiltré* qui reçoit un mot très proche (ex: _Lamborghini_) — *sans savoir qu’il est l’Infiltré* !',
+      '🎯 *Le principe :* les Civils reçoivent tous le *même mot secret en MP* (ex: _Ferrari_), et *l’Infiltré* reçoit un mot proche (ex: _Lamborghini_) tout en *sachant qu’il est l’Infiltré* et qu’il doit bluffer !',
       '1️⃣ *Inscriptions :* minimum *3 joueurs* tapent `moi`, puis un inscrit tape `prêt`. Yuri envoie à chacun son mot secret en message privé !',
       '2️⃣ *🗣️ Tour des indices :* Yuri appelle chaque joueur un par un pour donner *1 indice court* (1 à 4 mots) sur son mot, sans jamais le prononcer.',
       '3️⃣ *⚖️ Débat & Vote :* Yuri récapitule tous les indices. Débattez puis votez par *chiffre* (ex: `2`) ou `@mention` pour éliminer le suspect !',

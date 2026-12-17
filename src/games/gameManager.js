@@ -96,6 +96,44 @@ const LOBBY_GAME_TYPES = new Set([
   'compatibilite',
   'chrono',
 ]);
+const HOT_GENDER_GAMES = new Set([
+  'voa',
+  'bouteille',
+  'jenaijamais',
+  'quiest',
+  'kmk',
+  'confession',
+  'compatibilite',
+  'chrono',
+]);
+
+function parseGenderWord(word) {
+  const w = normalizeText(word || '');
+  if (['h', 'm', 'homme', 'garcon', 'mec', 'gars', 'masculin', 'boy', 'male'].includes(w)) return 'H';
+  if (['f', 'femme', 'fille', 'feminin', 'girl', 'meuf', 'femelle'].includes(w)) return 'F';
+  return null;
+}
+
+function parseJoinWithGender(norm) {
+  if (JOIN_KEYWORDS.has(norm)) return { isJoin: true, gender: null };
+  const parts = norm.split(' ').filter(Boolean);
+  if (parts.length >= 2) {
+    const maybeGender = parseGenderWord(parts[parts.length - 1]);
+    if (maybeGender) {
+      const prefix = parts.slice(0, -1).join(' ');
+      if (JOIN_KEYWORDS.has(prefix)) {
+        return { isJoin: true, gender: maybeGender };
+      }
+    }
+  }
+  return { isJoin: false, gender: null };
+}
+
+function genderBadge(gender) {
+  if (gender === 'H') return ' ♂️';
+  if (gender === 'F') return ' ♀️';
+  return ' ❓';
+}
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -320,6 +358,7 @@ export class GameManager {
     this.recentIdsByGroup = new Map();
     this.animatorDisabledGroups = new Set();
     this.lastStickerSentAt = new Map(); // Anti-spam : max 1 sticker auto toutes les 45s par groupe
+    this.playerGenders = new Map(); // cleanJid -> 'H' | 'F'
     this.werewolf = new WerewolfController(this);
     this.infiltre = new InfiltreController(this);
     this.spicy = new SpicyGamesController(this);
@@ -1194,12 +1233,23 @@ export class GameManager {
     const rulesBlock = formatRulesMessage(session.type) || '';
 
     const minP = session.minPlayers || 2;
+    const isHot = HOT_GENDER_GAMES.has(session.type);
+    const hostEntry = session.participants?.[0];
+    if (isHot && hostEntry && !hostEntry.gender) {
+      hostEntry.gender = this.playerGenders.get(hostEntry.jid) || null;
+    }
+    const hostBadge = isHot ? genderBadge(hostEntry?.gender) : '';
+    const joinLine = isHot
+      ? `✋ *Tape \`moi H\` (homme ♂️) ou \`moi F\` (femme ♀️) pour t’inscrire !*\n` +
+        (!hostEntry?.gender ? `👉 ${mentionTag(hostJid)}, précise ton sexe en tapant *\`H\`* ou *\`F\`* !\n` : '')
+      : `✋ *Tape \`moi\` (ou \`je joue\`) pour t’inscrire !*\n`;
+
     await this.sendMessage(
       session.groupJid,
       `${header}\n\n${rulesBlock}\n\n` +
-        `👥 *Joueurs inscrits (1/${minP} min) :*\n1. ${mentionTag(hostJid)}\n\n` +
+        `👥 *Joueurs inscrits (1/${minP} min) :*\n1. ${mentionTag(hostJid)}${hostBadge}\n\n` +
         `━━━━━━━━━━━━━━━━━━\n` +
-        `✋ *Tape \`moi\` (ou \`je joue\`) pour t’inscrire !*\n` +
+        `${joinLine}` +
         `🚀 *Une fois au moins ${minP} joueurs inscrits, tape \`prêt\` (ou \`go\`) pour lancer !*`,
       [hostJid]
     );
@@ -1214,7 +1264,11 @@ export class GameManager {
   async promptCurrentKmkPlayer(session) {
     this.resetInactivityTimer(session, 900);
     const active = session.participants[session.turnIndex % session.participants.length];
-    const others = shuffle(session.participants.filter((p) => p.jid !== active.jid));
+    const allOthers = session.participants.filter((p) => p.jid !== active.jid);
+    const oppGender = active.gender === 'H' ? 'F' : active.gender === 'F' ? 'H' : null;
+    const oppositeOthers = oppGender ? shuffle(allOthers.filter((p) => p.gender === oppGender)) : [];
+    const sameOrUnknown = shuffle(allOthers.filter((p) => !oppGender || p.gender !== oppGender));
+    const others = [...oppositeOthers, ...sameOrUnknown];
     const picks = [];
     const mentions = [active.jid];
 
@@ -1575,15 +1629,18 @@ export class GameManager {
     this.clearTimers(session);
 
     const rulesBlock = formatRulesMessage('voa') || '';
+    const hostGender = this.playerGenders.get(hostJid) || null;
+    session.participants[0].gender = hostGender;
 
     await this.sendMessage(
       groupJid,
       `🔥 *ACTION OU VÉRITÉ — INSCRIPTIONS OUVERTES !*\n\n` +
         `${rulesBlock}\n\n` +
         `👥 *Joueurs inscrits (1/2 min) :*\n` +
-        `1. ${mentionTag(hostJid)}\n\n` +
+        `1. ${mentionTag(hostJid)}${genderBadge(hostGender)}\n\n` +
         `━━━━━━━━━━━━━━━━━━\n` +
-        `✋ *Tape \`moi\` (ou \`je joue\`) pour t’inscrire !*\n` +
+        `✋ *Tape \`moi H\` (homme ♂️) ou \`moi F\` (femme ♀️) pour t’inscrire !*\n` +
+        (!hostGender ? `👉 ${mentionTag(hostJid)}, précise ton sexe en tapant *\`H\`* ou *\`F\`* !\n` : '') +
         `🚀 *Une fois au moins 2 joueurs inscrits, tape \`prêt\` (ou \`go\`) pour lancer !*`,
       [hostJid]
     );
@@ -1595,7 +1652,7 @@ export class GameManager {
     );
   }
 
-  async joinTruthOrDare(groupJid, playerJid, playerName, playerAltJid = '') {
+  async joinTruthOrDare(groupJid, playerJid, playerName, playerAltJid = '', explicitGender = null) {
     const session = this.sessions.get(groupJid);
     if (!session || !LOBBY_GAME_TYPES.has(session.type)) {
       await this.sendMessage(
@@ -1614,7 +1671,22 @@ export class GameManager {
       return true;
     }
 
-    if (session.participants.some((p) => p.jid === playerJid)) {
+    const isHot = HOT_GENDER_GAMES.has(session.type);
+    if (explicitGender) {
+      this.playerGenders.set(playerJid, explicitGender);
+    }
+
+    const existing = session.participants.find((p) => p.jid === playerJid);
+    if (existing) {
+      if (isHot && explicitGender) {
+        existing.gender = explicitGender;
+        await this.sendMessage(
+          groupJid,
+          `✅ ${mentionTag(playerJid)}, ton sexe est enregistré : *${explicitGender === 'H' ? 'Homme ♂️' : 'Femme ♀️'}* !`,
+          [playerJid]
+        );
+        return true;
+      }
       await this.sendMessage(
         groupJid,
         `ℹ️ ${mentionTag(playerJid)}, tu es déjà inscrit(e) dans la partie ! (${session.participants.length} joueur${session.participants.length > 1 ? 's' : ''})`,
@@ -1624,7 +1696,8 @@ export class GameManager {
     }
 
     const dmJid = String(playerAltJid || playerJid || '').replace(/:\d+@/, '@');
-    session.participants.push({ jid: playerJid, dmJid, name: playerName });
+    const resolvedGender = explicitGender || this.playerGenders.get(playerJid) || null;
+    session.participants.push({ jid: playerJid, dmJid, name: playerName, gender: resolvedGender });
     if (session.status === 'waiting_ready') {
       this.resetLobbyTimer(
         session,
@@ -1635,6 +1708,10 @@ export class GameManager {
     const count = session.participants.length;
     const minP = session.minPlayers || 2;
     const missing = Math.max(0, minP - count);
+    const genderAsk =
+      isHot && !resolvedGender
+        ? `\n👉 ${mentionTag(playerJid)}, précise ton sexe en tapant *\`H\`* (homme ♂️) ou *\`F\`* (femme ♀️) !`
+        : '';
     const readyHint =
       count >= minP
         ? `\n🚀 Vous êtes *${count} joueurs* — un inscrit peut taper *\`prêt\`* (ou *\`go\`*) quand vous voulez commencer !`
@@ -1655,13 +1732,14 @@ export class GameManager {
     const label = gameNames[session.type] || 'la partie';
 
     const list = session.participants
-      .map((p, idx) => `${idx + 1}. ${mentionTag(p.jid)}`)
+      .map((p, idx) => `${idx + 1}. ${mentionTag(p.jid)}${isHot ? genderBadge(p.gender) : ''}`)
       .join('\n');
 
     await this.sendMessage(
       groupJid,
       `✅ ${mentionTag(playerJid)} a rejoint ${label} !\n\n` +
         `👥 *Inscrits (${count}) :*\n${list}` +
+        genderAsk +
         (session.status === 'waiting_ready' ? readyHint : ''),
       session.participants.map((p) => p.jid)
     );
@@ -1767,6 +1845,18 @@ export class GameManager {
           ? `${prefixRandom}💬 *VÉRITÉ pour ${mentionTag(currentPlayer.jid)} :*`
           : `${prefixRandom}🔥 *ACTION pour ${mentionTag(currentPlayer.jid)} :*`;
 
+      const oppGender = currentPlayer.gender === 'H' ? 'F' : currentPlayer.gender === 'F' ? 'H' : null;
+      const oppCandidates = oppGender
+        ? session.participants.filter((p) => p.jid !== currentPlayer.jid && p.gender === oppGender)
+        : [];
+      const mentions = [currentPlayer.jid];
+      let suggestedTargetLine = '';
+      if (/sexe oppos/i.test(picked.prompt) && oppCandidates.length > 0) {
+        const suggested = shuffle(oppCandidates)[0];
+        mentions.push(suggested.jid);
+        suggestedTargetLine = `\n🎯 _Cible du sexe opposé suggérée : ${mentionTag(suggested.jid)}_`;
+      }
+
       const jokerHint =
         remainingJokers > 0
           ? `\n🃏 _Jokers restants (${remainingJokers}/${vip.maxJokers}) : \`joker renvoi\` 🔄 | \`joker cible @ami\` 🎯 | \`joker bouclier\` 🛡️_`
@@ -1774,10 +1864,10 @@ export class GameManager {
 
       await this.sendMessage(
         session.groupJid,
-        `${header}\n\n_${picked.prompt}_\n\n` +
+        `${header}\n\n_${picked.prompt}_${suggestedTargetLine}\n\n` +
           `✅ _Un *autre joueur* doit taper *\`valide\`* une fois le défi fait pour passer au tour suivant !_` +
           jokerHint,
-        [currentPlayer.jid]
+        mentions
       );
       return true;
     }
@@ -2045,6 +2135,20 @@ export class GameManager {
           `Actuellement : *${session.participants.length}/${minP} joueur${session.participants.length > 1 ? 's' : ''}* inscrit${session.participants.length > 1 ? 's' : ''}. Tapez *\`moi\`* pour rejoindre !`
       );
       return false;
+    }
+
+    // Pour les jeux hot à inscription, chaque joueur doit avoir révélé son sexe (H ou F)
+    if (HOT_GENDER_GAMES.has(session.type) && session.type !== 'compatibilite') {
+      const missingGender = session.participants.filter((p) => !p.gender);
+      if (missingGender.length > 0) {
+        await this.sendMessage(
+          groupJid,
+          `⚠️ Avant de démarrer, chaque joueur doit indiquer son sexe pour que Yuri adapte les défis !\n` +
+            `👉 En attente de *\`H\`* (homme ♂️) ou *\`F\`* (femme ♀️) : ${missingGender.map((p) => mentionTag(p.jid)).join(', ')}`,
+          missingGender.map((p) => p.jid)
+        );
+        return false;
+      }
     }
 
     this.clearTimers(session);
@@ -2323,8 +2427,27 @@ export class GameManager {
 
     if (session.status === 'waiting_ready') {
       const norm = normalizeText(text);
-      if (LOBBY_GAME_TYPES.has(session.type) && JOIN_KEYWORDS.has(norm)) {
-        return this.joinTruthOrDare(groupJid, playerJid, playerName, playerAltJid);
+      const joinParsed = parseJoinWithGender(norm);
+      if (LOBBY_GAME_TYPES.has(session.type) && joinParsed.isJoin) {
+        return this.joinTruthOrDare(groupJid, playerJid, playerName, playerAltJid, joinParsed.gender);
+      }
+      // Déclaration du sexe (H/F) en lobby pour les jeux hot
+      if (HOT_GENDER_GAMES.has(session.type)) {
+        const declared = parseGenderWord(norm);
+        if (declared) {
+          const participant = session.participants?.find((p) => p.jid === playerJid);
+          if (participant) {
+            participant.gender = declared;
+            this.playerGenders.set(playerJid, declared);
+            await this.reactMessage(groupJid, messageKey, declared === 'H' ? '♂️' : '♀️');
+            await this.sendMessage(
+              groupJid,
+              `✅ ${mentionTag(playerJid)} enregistré(e) comme *${declared === 'H' ? 'Homme ♂️' : 'Femme ♀️'}* !`,
+              [playerJid]
+            );
+            return true;
+          }
+        }
       }
       if (READY_KEYWORDS.has(norm)) {
         return this.confirmReady(groupJid, playerJid, norm);

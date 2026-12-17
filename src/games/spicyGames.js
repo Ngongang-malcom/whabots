@@ -217,9 +217,20 @@ export class SpicyGamesController {
 
   async spinBottle(session) {
     this.gm.resetInactivityTimer(session, 480);
-    const picked = shuffle(session.participants);
-    const p1 = picked[0];
-    const p2 = picked[1] || picked[0];
+    const men = shuffle(session.participants.filter((p) => p.gender === 'H'));
+    const women = shuffle(session.participants.filter((p) => p.gender === 'F'));
+    let p1;
+    let p2;
+    if (men.length > 0 && women.length > 0) {
+      // Priorise un duo mixte (1 Homme + 1 Femme) quand les deux sexes sont présents !
+      const flip = Math.random() < 0.5;
+      p1 = flip ? men[0] : women[0];
+      p2 = flip ? women[0] : men[0];
+    } else {
+      const picked = shuffle(session.participants);
+      p1 = picked[0];
+      p2 = picked[1] || picked[0];
+    }
 
     const fresh = BOTTLE_DUO_PROMPTS.filter((_, i) => !session.usedPrompts.has(i));
     if (fresh.length === 0) session.usedPrompts.clear();

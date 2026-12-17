@@ -260,6 +260,15 @@ test('Action ou Vérité : impose au moins 2 joueurs inscrits avant de lancer', 
   assert.equal(gameManager.sessions.get(groupJid).status, 'waiting_ready');
   assert.ok(sent.at(-1).text.includes('pas inscrit'));
 
+  // Sans déclaration de sexe (H/F), "prêt" est bloqué !
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: 'prêt', gameManager, sendMessage });
+  assert.equal(gameManager.sessions.get(groupJid).status, 'waiting_ready');
+  assert.ok(sent.at(-1).text.includes('indiquer son sexe'));
+
+  // Les 2 joueurs déclarent leur sexe (H / F)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: 'H', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2, senderName: 'P2', text: 'F', gameManager, sendMessage });
+
   // Maintenant "prêt" par un joueur inscrit lance la partie
   await handleIncomingMessage({
     chatJid: groupJid,
@@ -426,7 +435,8 @@ test('Nouveaux jeux d’ambiance : Je n’ai jamais, Qui est, KMK et Tu préfèr
 
   // 1. Je n'ai jamais (lobby min 2 joueurs -> votes oui/non)
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: '!jnj 2', gameManager, sendMessage });
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2, senderName: 'P2', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: 'H', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2, senderName: 'P2', text: 'moi F', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: 'prêt', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: 'oui', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2, senderName: 'P2', text: 'non', gameManager, sendMessage });
@@ -655,7 +665,8 @@ test('Avantages VIP Top 3 Groupe & Global (Seconde Chance Quiz, !montitre, 3 Jok
 
   // Immunité du #1 Global contre joker cible dans Action ou Vérité
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: rookieJid, senderName: 'Rookie', text: '!voa', gameManager, sendMessage });
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: kingJid, senderName: 'King', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: rookieJid, senderName: 'Rookie', text: 'H', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: kingJid, senderName: 'King', text: 'moi F', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: rookieJid, senderName: 'Rookie', text: 'prêt', gameManager, sendMessage });
   const voaSession = gameManager.sessions.get(groupJid);
   // Force le tour sur rookieJid pour tester joker cible @kingJid
@@ -792,7 +803,8 @@ test('Commande !partie indique s’il y a une partie en cours et son statut dét
 
   // 2. Partie VoA en attente d'inscriptions
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: '!voa', gameManager, sendMessage });
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2, senderName: 'P2', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: 'H', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p2, senderName: 'P2', text: 'moi F', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: p1, senderName: 'P1', text: '!partie', gameManager, sendMessage });
   assert.ok(sent.at(-1).text.includes('Action ou Vérité'));
   assert.ok(sent.at(-1).text.includes('En attente de démarrage'));
@@ -997,8 +1009,9 @@ test('5 nouveaux jeux 18+ : Confessions, Bouteille, Compatibilité, Green/Red Fl
 
   // 1. Confessions Anonymes (!confession)
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderAltJid: p1.alt, senderName: p1.name, text: '!confession', gameManager, sendMessage });
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p2.jid, senderAltJid: p2.alt, senderName: p2.name, text: 'moi', gameManager, sendMessage });
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p3.jid, senderAltJid: p3.alt, senderName: p3.name, text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderAltJid: p1.alt, senderName: p1.name, text: 'F', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p2.jid, senderAltJid: p2.alt, senderName: p2.name, text: 'moi H', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p3.jid, senderAltJid: p3.alt, senderName: p3.name, text: 'moi F', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderAltJid: p1.alt, senderName: p1.name, text: 'prêt', gameManager, sendMessage });
   for (const p of [p1, p2, p3]) {
     await handleIncomingMessage({ chatJid: p.alt, groupName: 'DM', senderJid: p.alt, senderName: p.name, text: `Mon secret chaud de ${p.name}`, gameManager, sendMessage });

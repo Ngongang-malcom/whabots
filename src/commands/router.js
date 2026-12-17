@@ -410,9 +410,10 @@ export async function handleIncomingMessage({
 
     if (cmd === 'createur' || cmd === 'créateur') {
       if (isOwner) {
+        const extra = chatJid.endsWith('@g.us') ? '' : `\n👉 Tape \`${p}admin\` pour ouvrir ton panneau privé !`;
         await sendMessage(
           chatJid,
-          `👑 Mais c'est toi mon créateur préféré *${config.ownerName}* 😏✨\n👉 Tape \`${p}admin\` pour ouvrir ton panneau privé !`
+          `👑 Mais c'est toi mon créateur préféré *${config.ownerName}* 😏✨${extra}`
         );
       } else {
         await sendMessage(
@@ -470,9 +471,13 @@ export async function handleIncomingMessage({
 
       switch (cmd) {
         case 'admin':
-        case 'owner':
-          await sendMessage(chatJid, buildAdminHelpMessage());
+        case 'owner': {
+          const targetChat = chatJid.endsWith('@g.us')
+            ? String(senderAltJid || senderJid).replace(/:\d+@/, '@')
+            : chatJid;
+          await sendMessage(targetChat, buildAdminHelpMessage());
           return;
+        }
 
         case 'off':
         case 'stopall':
@@ -495,7 +500,7 @@ export async function handleIncomingMessage({
             }
             await sendMessage(
               chatJid,
-              `🌙 Bien reçu *${config.ownerName}* ! *${config.botName}* est maintenant *complètement désactivée dans TOUS les groupes* (sauvegardé).\nSeul *${config.ownerName}* peut me réactiver avec \`${p}on\` (ou \`${p}activer global\`).`
+              `🌙 Bien reçu *${config.ownerName}* ! *${config.botName}* est maintenant *complètement désactivée dans TOUS les groupes*.`
             );
             return;
           }
@@ -507,7 +512,7 @@ export async function handleIncomingMessage({
           }
           await sendMessage(
             chatJid,
-            `😴 Bien reçu *${config.ownerName}* ! *${config.botName}* est en pause dans ce groupe (sauvegardé). Seul *${config.ownerName}* peut me réactiver avec \`${p}activer\`.`
+            `😴 Bien reçu *${config.ownerName}* ! *${config.botName}* est en pause dans ce groupe.`
           );
           return;
         }
@@ -793,8 +798,12 @@ export async function handleIncomingMessage({
           const groupPaused = disabledGroups.has(chatJid);
           const animOn = gameManager.isAnimatorEnabled(chatJid);
 
+          const statutTarget = chatJid.endsWith('@g.us')
+            ? String(senderAltJid || senderJid).replace(/:\d+@/, '@')
+            : chatJid;
+
           await sendMessage(
-            chatJid,
+            statutTarget,
             `👑 *STATUT DÉTAILLÉ — ${config.botName.toUpperCase()}*\n\n` +
               `⚙️ *SYSTÈME & SERVEUR*\n` +
               `• Uptime : *${uptimeStr}*\n` +
@@ -1118,7 +1127,7 @@ export async function handleIncomingMessage({
         if (!buf) {
           await sendMessage(
             chatJid,
-            `🎨 Aucun sticker enregistré${category ? ` dans *${category}*` : ''} pour l'instant !\nEnvoie un sticker puis tape \`${p}savesticker ${category || 'rire'}\`.`
+            `🎨 Aucun sticker disponible${category ? ` dans *${category}*` : ''} pour l'instant !`
           );
           return;
         }
@@ -1132,7 +1141,7 @@ export async function handleIncomingMessage({
         if (total === 0) {
           await sendMessage(
             chatJid,
-            `🎨 Aucun sticker enregistré pour le moment.\nEnvoie un sticker puis réponds \`${p}savesticker bravo\` (ou \`ndem\`, \`rire\`, \`hot\`) !`
+            `🎨 Aucun sticker disponible pour le moment.`
           );
           return;
         }

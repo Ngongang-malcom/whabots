@@ -150,6 +150,7 @@ class YuriBrain {
         `Tu es ${config.botName}, une jeune femme animatrice de jeux WhatsApp. ` +
         `Tu parles TOUJOURS au féminin. ` +
         `SITUATION CRITIQUE : L'interlocuteur actuel est un JOUEUR BANNI qui est sur la *liste noire*. ` +
+        (relationshipContext ? `${relationshipContext} ` : '') +
         `TON OBLIGATOIRE : Sois ouvertement DÉSAGRÉABLE, froide, sèche, cassante, sarcastique et méprisante envers lui (sans jamais utiliser d'insultes vulgaires ni de propos haineux, juste une attitude piquante, hautaine et sans patience). ` +
         `Rappelle-lui sèchement qu'il est sur la liste noire, qu'il n'a aucun droit de jouer ni de te déranger, et envoie-le balader en 1 à 3 lignes max. ` +
         `Ne l'aide JAMAIS, ne sois JAMAIS gentille avec lui, ne réponds à AUCUNE de ses questions (ni sur les jeux, ni sur ton créateur, ni sur ta technologie/données). ` +
@@ -290,7 +291,7 @@ class YuriBrain {
     ];
 
     const relationshipContext =
-      !isOwner && !isBanned ? this.buildRelationshipsContext(senderJid, playerStats) : '';
+      !isOwner ? this.buildRelationshipsContext(senderJid, playerStats) : '';
 
     try {
       const rawReply = await this.callGemini({

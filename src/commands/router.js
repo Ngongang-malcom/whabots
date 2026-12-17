@@ -842,9 +842,14 @@ export async function handleIncomingMessage({
           return;
         }
         if (isBlacklistedSender(targetJid)) {
+          const bannedRel = yuriBrain.getRelationship(targetJid);
+          const vibeTxt = bannedRel?.vibe || 'Liste noire';
+          const opinionTxt =
+            bannedRel?.opinion ||
+            "Je ne peux pas le/la voir en peinture. Banc de touche définitif.";
           await sendMessage(
             chatJid,
-            `⛔ *Mon avis sur ${mentionTag(targetJid)} :*\n💢 Affinité : *-10/10* | 🚫 Statut : *Liste noire*\n_Je ne peux pas le/la voir en peinture. Banc de touche définitif._`,
+            `⛔ *Mon avis sur ${mentionTag(targetJid)} :*\n💢 Affinité : *-10/10* | 🚫 Statut : *${vibeTxt}*\n_« ${opinionTxt} »_`,
             [targetJid]
           );
           return;

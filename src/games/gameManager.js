@@ -135,6 +135,69 @@ function genderBadge(gender) {
   return ' ❓';
 }
 
+/**
+ * Remplace automatiquement les formules génériques ("un membre du sexe opposé du groupe", etc.)
+ * par la vraie @mention d'un joueur du sexe opposé inscrit (ou "une fille" / "un mec" si même sexe).
+ */
+export function personalizeVoaPrompt(rawPrompt, currentPlayer, participants = []) {
+  let text = String(rawPrompt || '');
+  const extraMentions = [];
+  const oppGender = currentPlayer?.gender === 'H' ? 'F' : currentPlayer?.gender === 'F' ? 'H' : null;
+  const oppCandidates = oppGender
+    ? shuffle(participants.filter((p) => p.jid !== currentPlayer.jid && p.gender === oppGender))
+    : [];
+  const pickedOpp = oppCandidates[0] || null;
+  const targetLabel = pickedOpp
+    ? mentionTag(pickedOpp.jid)
+    : oppGender === 'F'
+      ? 'une fille du groupe'
+      : oppGender === 'H'
+        ? 'un mec du groupe'
+        : 'un membre du groupe';
+
+  const pluralLabel =
+    oppGender === 'F' ? 'les filles' : oppGender === 'H' ? 'les mecs' : 'les autres membres';
+
+  const before = text;
+
+  // Pluriel : "les membres du sexe opposé (du groupe)" / "chez le sexe opposé"
+  text = text.replace(
+    /\b(?:tous\s+)?les\s+membres\s+du\s+sexe\s+oppos[eé](?:\s+(?:de\s+ce|du)\s+groupe)?\b/gi,
+    pluralLabel
+  );
+  text = text.replace(
+    /\bchez\s+le\s+sexe\s+oppos[eé]\b/gi,
+    oppGender === 'F' ? 'chez les filles' : oppGender === 'H' ? 'chez les mecs' : 'chez l’autre'
+  );
+
+  // Singulier : "un/une/le membre/personne/joueur/quelqu'un du sexe opposé (du groupe)"
+  const singularRegex =
+    /\b(?:un|une|le|la|d['’]un|d['’]une|à\s+un|à\s+une|avec\s+un|avec\s+une|pour\s+un|pour\s+une)\s+(?:membre|personne|joueur|joueuse|participant|participante)\s+du\s+sexe\s+oppos[eé](?:\s+(?:de\s+ce|du)\s+groupe)?\b/gi;
+  text = text.replace(singularRegex, (match) => {
+    const lower = match.toLowerCase();
+    if (lower.startsWith("d'") || lower.startsWith('d’')) return `de ${targetLabel}`;
+    if (lower.startsWith('à ')) return `à ${targetLabel}`;
+    if (lower.startsWith('avec ')) return `avec ${targetLabel}`;
+    if (lower.startsWith('pour ')) return `pour ${targetLabel}`;
+    return targetLabel;
+  });
+
+  text = text.replace(
+    /\bquelqu['’]un\s+du\s+sexe\s+oppos[eé](?:\s+(?:de\s+ce|du)\s+groupe)?\b/gi,
+    targetLabel
+  );
+
+  // Nettoyage de secours si une formule "(du sexe opposé)" ou "du sexe opposé" subsiste
+  text = text.replace(/\s*\(du\s+sexe\s+oppos[eé]\)/gi, '');
+  text = text.replace(/\s+du\s+sexe\s+oppos[eé]/gi, '');
+
+  if (pickedOpp && text !== before && text.includes(mentionTag(pickedOpp.jid))) {
+    extraMentions.push(pickedOpp.jid);
+  }
+
+  return { text: text.trim(), extraMentions };
+}
+
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 const MEDALS = ['🥇', '🥈', '🥉'];
 const MAX_RECENT_IDS = 600;
@@ -1833,7 +1896,9 @@ export class GameManager {
       const recentIds = this.getRecentIds(session.groupJid);
       const picked = await scoreRepository.getVoaPrompt(chosenType, recentIds);
       this.rememberQuestionId(session.groupJid, picked.id);
-      session.currentPrompt = picked;
+
+      const personalized = personalizeVoaPrompt(picked.prompt, currentPlayer, session.participants);
+      session.currentPrompt = { ...picked, prompt: personalized.text };
 
       const vip = await scoreRepository.getPlayerVipStatus(session.groupJid, currentPlayer.jid);
       const usedCount = session.usedJokers.get(currentPlayer.jid) || 0;
@@ -1845,17 +1910,7 @@ export class GameManager {
           ? `${prefixRandom}💬 *VÉRITÉ pour ${mentionTag(currentPlayer.jid)} :*`
           : `${prefixRandom}🔥 *ACTION pour ${mentionTag(currentPlayer.jid)} :*`;
 
-      const oppGender = currentPlayer.gender === 'H' ? 'F' : currentPlayer.gender === 'F' ? 'H' : null;
-      const oppCandidates = oppGender
-        ? session.participants.filter((p) => p.jid !== currentPlayer.jid && p.gender === oppGender)
-        : [];
-      const mentions = [currentPlayer.jid];
-      let suggestedTargetLine = '';
-      if (/sexe oppos/i.test(picked.prompt) && oppCandidates.length > 0) {
-        const suggested = shuffle(oppCandidates)[0];
-        mentions.push(suggested.jid);
-        suggestedTargetLine = `\n🎯 _Cible du sexe opposé suggérée : ${mentionTag(suggested.jid)}_`;
-      }
+      const mentions = [...new Set([currentPlayer.jid, ...personalized.extraMentions])];
 
       const jokerHint =
         remainingJokers > 0
@@ -1864,7 +1919,7 @@ export class GameManager {
 
       await this.sendMessage(
         session.groupJid,
-        `${header}\n\n_${picked.prompt}_${suggestedTargetLine}\n\n` +
+        `${header}\n\n_${personalized.text}_\n\n` +
           `✅ _Un *autre joueur* doit taper *\`valide\`* une fois le défi fait pour passer au tour suivant !_` +
           jokerHint,
         mentions

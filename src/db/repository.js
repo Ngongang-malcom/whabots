@@ -19,6 +19,7 @@ class ScoreRepository {
     this.memoryBlacklist = []; // [{ jid, altJid, reason, addedAt }]
     this.memoryRelationships = {}; // cleanJid -> { jid, name, affinity, vibe, opinion, interactions, updatedAt }
     this.memoryDisabledGroups = []; // groupJid[]
+    this.memoryGlobalDisabled = false;
 
     if (this.useSupabase) {
       this.supabase = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
@@ -546,6 +547,34 @@ class ScoreRepository {
     await this.supabase
       .from('whatsapp_auth')
       .upsert({ key: 'bot::disabled_groups', value: list }, { onConflict: 'key' });
+  }
+
+  /**
+   * Charge l'état de pause globale (!off / !desactiver global) depuis Supabase.
+   */
+  async loadGlobalDisabled() {
+    if (!this.useSupabase) return Boolean(this.memoryGlobalDisabled);
+    const { data, error } = await this.supabase
+      .from('whatsapp_auth')
+      .select('value')
+      .eq('key', 'bot::global_disabled')
+      .maybeSingle();
+
+    if (error || !data) return false;
+    return Boolean(data.value === true || data.value?.disabled === true);
+  }
+
+  /**
+   * Sauvegarde l'état de pause globale dans Supabase de façon permanente.
+   */
+  async saveGlobalDisabled(disabled) {
+    const flag = Boolean(disabled);
+    this.memoryGlobalDisabled = flag;
+    if (!this.useSupabase) return;
+
+    await this.supabase
+      .from('whatsapp_auth')
+      .upsert({ key: 'bot::global_disabled', value: { disabled: flag } }, { onConflict: 'key' });
   }
 
   /**

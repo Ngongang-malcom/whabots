@@ -7,6 +7,7 @@ import { yuriBrain } from '../ai/yuriBrain.js';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
 const disabledGroups = new Set();
+let globalDisabled = false;
 const dynamicOwnerJids = new Set();
 const blacklistedPlayers = new Map(); // cleanJid -> { jid, altJid, reason, addedAt }
 const blacklistNoticeCooldown = new Map(); // cleanJid -> timestamp
@@ -30,6 +31,11 @@ scoreRepository.loadDisabledGroups?.().then((groups) => {
   for (const g of groups || []) {
     if (g) disabledGroups.add(g);
   }
+}).catch(() => {});
+
+// Charge l'état de pause globale (!off / !desactiver global) depuis Supabase au démarrage
+scoreRepository.loadGlobalDisabled?.().then((flag) => {
+  globalDisabled = Boolean(flag);
 }).catch(() => {});
 
 export function isBlacklistedSender(senderJid = '', senderAltJid = '') {
@@ -106,6 +112,8 @@ function buildAdminHelpMessage() {
     `_(Commandes exclusivement réservées à ${config.ownerName})_\n\n` +
     `• \`${p}desactiver\` — Mettre ${config.botName} en pause dans ce groupe\n` +
     `• \`${p}activer\` — Réactiver ${config.botName} dans ce groupe\n` +
+    `• \`${p}off\` (ou \`${p}desactiver global\`) — Désactiver ${config.botName} dans TOUS les groupes\n` +
+    `• \`${p}on\` (ou \`${p}activer global\`) — Réactiver ${config.botName} dans tous les groupes\n` +
     `• \`${p}ajout action <texte>\` — Ajouter une Action hot dans Supabase\n` +
     `• \`${p}ajout verite <texte>\` — Ajouter une Vérité hot dans Supabase\n` +
     `• \`${p}donner @joueur <pts>\` — Ajouter des points à un joueur\n` +
@@ -224,8 +232,8 @@ export async function handleIncomingMessage({
   const isOwner = isOwnerSender(senderJid, senderAltJid);
   const isBanned = !isOwner && isBlacklistedSender(senderJid, senderAltJid);
 
-  // Si le bot est désactivé dans ce groupe, il n'écoute QUE son créateur
-  if (disabledGroups.has(chatJid) && !isOwner) {
+  // Si le bot est désactivé globalement ou dans ce groupe, il n'écoute QUE son créateur
+  if ((globalDisabled || disabledGroups.has(chatJid)) && !isOwner) {
     return;
   }
 
@@ -427,6 +435,10 @@ export async function handleIncomingMessage({
       'activer',
       'desactiver',
       'désactiver',
+      'off',
+      'on',
+      'stopall',
+      'pauseglobale',
       'ajout',
       'ajouter',
       'donner',
@@ -462,8 +474,32 @@ export async function handleIncomingMessage({
           await sendMessage(chatJid, buildAdminHelpMessage());
           return;
 
+        case 'off':
+        case 'stopall':
+        case 'pauseglobale':
         case 'desactiver':
-        case 'désactiver':
+        case 'désactiver': {
+          const isGlobalPause =
+            cmd === 'off' ||
+            cmd === 'stopall' ||
+            cmd === 'pauseglobale' ||
+            ['global', 'all', 'tous', 'tout'].includes(normalizeText(args[0] || ''));
+
+          if (isGlobalPause) {
+            globalDisabled = true;
+            await scoreRepository.saveGlobalDisabled?.(true);
+            for (const gJid of [...gameManager.sessions.keys()]) {
+              const s = gameManager.sessions.get(gJid);
+              if (s) gameManager.clearTimers(s);
+              gameManager.sessions.delete(gJid);
+            }
+            await sendMessage(
+              chatJid,
+              `🌙 Bien reçu *${config.ownerName}* ! *${config.botName}* est maintenant *complètement désactivée dans TOUS les groupes* (sauvegardé).\nSeul *${config.ownerName}* peut me réactiver avec \`${p}on\` (ou \`${p}activer global\`).`
+            );
+            return;
+          }
+
           disabledGroups.add(chatJid);
           await scoreRepository.saveDisabledGroups?.([...disabledGroups]);
           if (gameManager.hasActiveGame(chatJid)) {
@@ -474,8 +510,28 @@ export async function handleIncomingMessage({
             `😴 Bien reçu *${config.ownerName}* ! *${config.botName}* est en pause dans ce groupe (sauvegardé). Seul *${config.ownerName}* peut me réactiver avec \`${p}activer\`.`
           );
           return;
+        }
 
-        case 'activer':
+        case 'on':
+        case 'activer': {
+          const isGlobalResume =
+            cmd === 'on' ||
+            ['global', 'all', 'tous', 'tout'].includes(normalizeText(args[0] || ''));
+
+          if (isGlobalResume) {
+            globalDisabled = false;
+            disabledGroups.clear();
+            await Promise.all([
+              scoreRepository.saveGlobalDisabled?.(false),
+              scoreRepository.saveDisabledGroups?.([]),
+            ]);
+            await sendMessage(
+              chatJid,
+              `✅ Merci *${config.ownerName}* ! *${config.botName}* est de nouveau *active dans TOUS les groupes* ! 🎮✨`
+            );
+            return;
+          }
+
           disabledGroups.delete(chatJid);
           await scoreRepository.saveDisabledGroups?.([...disabledGroups]);
           await sendMessage(
@@ -483,6 +539,7 @@ export async function handleIncomingMessage({
             `✅ Merci *${config.ownerName}* ! *${config.botName}* est de nouveau active dans ce groupe ! 🎮`
           );
           return;
+        }
 
         case 'forcerstop':
           if (!gameManager.hasActiveGame(chatJid)) {
@@ -707,6 +764,7 @@ export async function handleIncomingMessage({
               `• Stockage : *${scoreRepository.getMode()}*\n` +
               `• Uptime : *${uptimeMin} min*\n` +
               `• Parties en cours : *${gameManager.sessions.size}*\n` +
+              `• Pause globale : *${globalDisabled ? '🌙 OUI (désactivée partout)' : '🟢 Non'}*\n` +
               `• Groupes en pause : *${disabledGroups.size}*\n` +
               `• Liste noire : *${blacklistedPlayers.size} joueur(s)*\n` +
               `• Créateur : 👑 *${config.ownerName}*`

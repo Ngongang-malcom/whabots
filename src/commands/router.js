@@ -131,7 +131,7 @@ function buildHelpMessage() {
   const p = config.prefix;
   return (
     `╭────────────────────╮\n` +
-    `   🎮 *${config.botName.toUpperCase()} — 12 JEUX*\n` +
+    `   🎮 *${config.botName.toUpperCase()} — 13 JEUX*\n` +
     `╰────────────────────╯\n\n` +
     `🔥 *JEUX DE SOIRÉE & AMBIANCE (HOT)*\n\n` +
     `1️⃣ 🔥 *Action ou Vérité 18+* _(200 questions hot, min 2 joueurs)_\n` +
@@ -169,6 +169,9 @@ function buildHelpMessage() {
     `1️⃣2️⃣ 🔴🟡 *Puissance 4* _(grille 6×7, aligne 4 jetons, tape 1 à 7)_\n` +
     `   • \`${p}p4 @ami\` (ou \`${p}puissance4 @ami\`) — Duel 1v1 contre un membre\n` +
     `   • \`${p}p4\` (ou \`${p}12\`) — Mode solo contre l'IA du bot\n\n` +
+    `1️⃣3️⃣ 🐺 *Loup-Garou* _(bluff & rôles secrets en MP, min 4 joueurs)_\n` +
+    `   • \`${p}lg\` (ou \`${p}loupgarou\` / \`${p}13\`) — Inscriptions (\`moi\` puis \`prêt\`)\n` +
+    `   • 🌙 Nuit en privé avec Yuri • ☀️ Débat & vote dans le groupe !\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🧠 *INTELLIGENCE ARTIFICIELLE (${config.botName.toUpperCase()})*\n` +
     `• \`Yuri, <ta question>\` ou \`${p}ia <question>\` — Discute & raisonne avec Yuri\n` +
@@ -216,6 +219,16 @@ export async function handleIncomingMessage({
   // Si le bot est désactivé dans ce groupe, il n'écoute QUE son créateur
   if (disabledGroups.has(chatJid) && !isOwner) {
     return;
+  }
+
+  // En discussion privée (MP), priorise les actions secrètes de Loup-Garou (Nuit / Sorcière / Chasseur)
+  if (!chatJid.endsWith('@g.us') && !isBanned && typeof gameManager.handlePrivateGameMessage === 'function') {
+    const handledDm = await gameManager.handlePrivateGameMessage({
+      senderJid,
+      senderAltJid,
+      text: trimmed,
+    });
+    if (handledDm) return;
   }
 
   // Appel direct du bot par son nom :
@@ -358,6 +371,7 @@ export async function handleIncomingMessage({
       10: 'calcul',
       11: 'morpion',
       12: 'p4',
+      13: 'loupgarou',
     };
     const cmd = numShortcuts[rawCmd] || rawCmd.toLowerCase();
 
@@ -706,6 +720,7 @@ export async function handleIncomingMessage({
       'qui', 'quiest', 'mlt',
       'kmk', 'kissmarrykill',
       'tp', 'tupreferes', 'wyr',
+      'lg', 'loupgarou', 'loup', 'werewolf',
       'rejoindre', 'join', 'moi',
       'indice', 'hint', 'skip', 'passer', 'stop', 'arreter',
     ]);
@@ -781,6 +796,10 @@ export async function handleIncomingMessage({
           kmk: 'kmk',
           tupreferes: 'tupreferes',
           tp: 'tupreferes',
+          lg: 'loupgarou',
+          loup: 'loupgarou',
+          loupgarou: 'loupgarou',
+          werewolf: 'loupgarou',
         };
         const resolved = aliasMap[key];
         if (!resolved) {
@@ -1097,10 +1116,17 @@ export async function handleIncomingMessage({
         return;
       }
 
+      case 'lg':
+      case 'loupgarou':
+      case 'loup':
+      case 'werewolf':
+        await gameManager.startWerewolf(chatJid, groupName, senderJid, senderName, senderAltJid);
+        return;
+
       case 'moi':
       case 'rejoindre':
       case 'join': {
-        await gameManager.joinTruthOrDare(chatJid, senderJid, senderName);
+        await gameManager.joinTruthOrDare(chatJid, senderJid, senderName, senderAltJid);
         return;
       }
 
@@ -1273,6 +1299,7 @@ export async function handleIncomingMessage({
     await gameManager.handleAnswerAttempt({
       groupJid: chatJid,
       playerJid: senderJid,
+      playerAltJid: senderAltJid,
       playerName: senderName,
       text: trimmed,
       mentionedJids,

@@ -589,7 +589,7 @@ test('Commandes créateur : bloquées pour les autres, autorisées pour 23769304
 
   // Taper "aide" sans préfixe affiche le menu des 12 jeux
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: 'aide', gameManager, sendMessage });
-  assert.ok(sent.at(-1).text.includes('12 JEUX'));
+  assert.ok(sent.at(-1).text.includes('13 JEUX'));
 });
 
 test('Avantages VIP Top 3 Groupe & Global (Seconde Chance Quiz, !montitre, 3 Jokers, Immunité #1 Global)', async () => {
@@ -881,4 +881,58 @@ test('Quiz multi-joueurs : verrou synchrone, seul le 1er joueur gagne et reçoit
   assert.equal(session.scores.has(p3), false);
 
   await gameManager.stopGame(groupJid);
+});
+
+test('Loup-Garou (!lg) : min 4 joueurs, rôles en MP, nuit (Loup/Voyante/Sorcière), vote de jour et victoire Village', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'lg-test@g.us';
+  const players = [
+    { jid: '1001@lid', alt: '237610000011@s.whatsapp.net', name: 'Alice' },
+    { jid: '1002@lid', alt: '237610000012@s.whatsapp.net', name: 'Bob' },
+    { jid: '1003@lid', alt: '237610000013@s.whatsapp.net', name: 'Clara' },
+    { jid: '1004@lid', alt: '237610000014@s.whatsapp.net', name: 'David' },
+  ];
+
+  // 1. Inscriptions : !lg + 3 joueurs -> refusé si < 4 joueurs
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Village', senderJid: players[0].jid, senderAltJid: players[0].alt, senderName: players[0].name, text: '!lg', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Village', senderJid: players[1].jid, senderAltJid: players[1].alt, senderName: players[1].name, text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Village', senderJid: players[2].jid, senderAltJid: players[2].alt, senderName: players[2].name, text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Village', senderJid: players[0].jid, senderAltJid: players[0].alt, senderName: players[0].name, text: 'prêt', gameManager, sendMessage });
+  assert.equal(gameManager.sessions.get(groupJid).status, 'waiting_ready');
+  assert.ok(sent.at(-1).text.includes('au moins 4 joueurs'));
+
+  // 2. 4e joueur rejoint -> démarrage
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Village', senderJid: players[3].jid, senderAltJid: players[3].alt, senderName: players[3].name, text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Village', senderJid: players[0].jid, senderAltJid: players[0].alt, senderName: players[0].name, text: 'prêt', gameManager, sendMessage });
+
+  const session = gameManager.sessions.get(groupJid);
+  assert.equal(session.status, 'active');
+  assert.equal(session.phase, 'night');
+  assert.equal(session.players.length, 4);
+
+  const wolf = session.players.find((p) => p.role === 'loup');
+  const seer = session.players.find((p) => p.role === 'voyante');
+  const witch = session.players.find((p) => p.role === 'sorciere');
+  assert.ok(wolf && seer && witch);
+
+  // 3. Nuit en MP : Loup cible 1, Voyante espionne 1 -> passe automatiquement en phase Sorcière
+  await handleIncomingMessage({ chatJid: wolf.dmJid, groupName: 'DM', senderJid: wolf.dmJid, senderName: wolf.name, text: '1', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: seer.dmJid, groupName: 'DM', senderJid: seer.dmJid, senderName: seer.name, text: '1', gameManager, sendMessage });
+  assert.equal(session.phase, 'witch');
+
+  // 4. Sorcière sauve la victime en MP -> personne ne meurt, on passe au vote du village !
+  await handleIncomingMessage({ chatJid: witch.dmJid, groupName: 'DM', senderJid: witch.dmJid, senderName: witch.name, text: 'sauver', gameManager, sendMessage });
+  assert.equal(session.phase, 'day_vote');
+  assert.ok(sent.some((m) => m.text.includes('Miracle')));
+
+  // 5. Tous les survivants votent contre le Loup dans le groupe -> Victoire du Village !
+  const wolfIdx = session.dayVoteTargets.findIndex((p) => p.jid === wolf.jid) + 1;
+  for (const p of session.players) {
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Village', senderJid: p.jid, senderName: p.name, text: String(wolfIdx), gameManager, sendMessage });
+  }
+
+  assert.equal(gameManager.hasActiveGame(groupJid), false);
+  assert.ok(sent.some((m) => m.text.includes('VICTOIRE DU VILLAGE')));
 });

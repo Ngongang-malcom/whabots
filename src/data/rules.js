@@ -117,6 +117,16 @@ export const GAME_RULES = {
       'Le bot affiche les pourcentages du groupe et passe au dilemme suivant !',
     ],
   },
+  loupgarou: {
+    title: '🐺 LOUP-GAROU DE THIERCELIEUX',
+    rules: [
+      'Il faut *au moins 4 joueurs* inscrits (`moi` / `je joue`) avant qu’un inscrit tape *prêt* (idéal : 5 à 12 joueurs).',
+      'Au démarrage, Yuri envoie à chacun son *rôle secret en message privé (MP)* : 🐺 Loup-Garou, 🔮 Voyante, 🧪 Sorcière, 🏹 Chasseur, 🛡️ Garde, 🧑‍🌾 Villageois.',
+      '🌙 *La Nuit* : les rôles spéciaux agissent *en privé avec Yuri* (les Loups choisissent leur victime, la Voyante espionne, la Sorcière sauve ou empoisonne).',
+      '☀️ *Le Jour* : Yuri annonce les morts du matin dans le groupe, tout le monde débat puis vote (`1`, `2`… ou `@mention`) pour éliminer un suspect !',
+      '🏆 Le Village gagne quand tous les Loups sont éliminés ; les Loups gagnent quand ils sont aussi nombreux que les villageois (+2 pts aux vainqueurs).',
+    ],
+  },
 };
 
 export function formatRulesMessage(gameKey) {

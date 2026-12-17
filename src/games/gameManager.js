@@ -14,6 +14,7 @@ import {
 import { formatRulesMessage } from '../data/rules.js';
 import { scoreRepository } from '../db/repository.js';
 import { isAnswerMatch, normalizeText, shuffle } from '../utils/normalize.js';
+import { WerewolfController, getAlivePlayers } from './werewolfGame.js';
 
 const READY_KEYWORDS = new Set([
   'pret',
@@ -80,7 +81,7 @@ const VOA_REFUSE_KEYWORDS = new Set([
   'passe',
   'poule mouillee',
 ]);
-const LOBBY_GAME_TYPES = new Set(['voa', 'jenaijamais', 'quiest', 'kmk']);
+const LOBBY_GAME_TYPES = new Set(['voa', 'jenaijamais', 'quiest', 'kmk', 'loupgarou']);
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -305,6 +306,7 @@ export class GameManager {
     this.recentIdsByGroup = new Map();
     this.animatorDisabledGroups = new Set();
     this.lastStickerSentAt = new Map(); // Anti-spam : max 1 sticker auto toutes les 45s par groupe
+    this.werewolf = new WerewolfController(this);
   }
 
   /**
@@ -385,6 +387,8 @@ export class GameManager {
       calcul: '🧮 Calcul Mental Express',
       morpion: '❌⭕ Morpion',
       p4: '🔴🟡 Puissance 4',
+      puissance4: '🔴🟡 Puissance 4',
+      loupgarou: '🐺 Loup-Garou',
     };
 
     const title = LABELS[session.type] || `🎮 ${session.type}`;
@@ -454,6 +458,16 @@ export class GameManager {
           mentions.add(cur.jid);
           lines.push(`👉 Au tour de ${mentionTag(cur.jid)} (${session.turn === 'R' ? '🔴' : '🟡'})`);
         }
+      } else if (session.type === 'loupgarou') {
+        const alive = getAlivePlayers(session);
+        const phaseLabels = {
+          night: `🌙 Nuit #${session.nightNumber} (Loups / Voyante / Garde en MP)`,
+          witch: `🧪 Nuit #${session.nightNumber} (Tour de la Sorcière en MP)`,
+          day_vote: `⚖️ Jour #${session.nightNumber} (Vote du village en cours)`,
+          hunter_shot: `🏹 Tir du Chasseur en cours`,
+        };
+        lines.push(`📍 Phase : *${phaseLabels[session.phase] || session.phase}*`);
+        lines.push(`👥 Survivants : *${alive.length}/${session.players.length}*`);
       } else if (Array.isArray(session.items) && session.items.length > 0) {
         const roundNum = Math.min(session.currentIndex + 1, session.items.length);
         lines.push(`🔢 Manche : *${roundNum}/${session.items.length}*`);
@@ -1149,13 +1163,14 @@ export class GameManager {
 
     const rulesBlock = formatRulesMessage(session.type) || '';
 
+    const minP = session.minPlayers || 2;
     await this.sendMessage(
       session.groupJid,
       `${header}\n\n${rulesBlock}\n\n` +
-        `👥 *Joueurs inscrits (1/2 min) :*\n1. ${mentionTag(hostJid)}\n\n` +
+        `👥 *Joueurs inscrits (1/${minP} min) :*\n1. ${mentionTag(hostJid)}\n\n` +
         `━━━━━━━━━━━━━━━━━━\n` +
         `✋ *Tape \`moi\` (ou \`je joue\`) pour t’inscrire !*\n` +
-        `🚀 *Une fois au moins 2 joueurs inscrits, tape \`prêt\` (ou \`go\`) pour lancer !*`,
+        `🚀 *Une fois au moins ${minP} joueurs inscrits, tape \`prêt\` (ou \`go\`) pour lancer !*`,
       [hostJid]
     );
 
@@ -1265,6 +1280,58 @@ export class GameManager {
   }
 
   // =========================================================================
+  // 13. LOUP-GAROU DE THIERCELIEUX (MIN 4 JOUEURS — RÔLES SECRETS EN MP)
+  // =========================================================================
+  async startWerewolf(groupJid, groupName, hostJid, hostName, hostAltJid = '') {
+    if (this.hasActiveGame(groupJid)) {
+      await this.sendMessage(
+        groupJid,
+        `⚠️ Une partie est déjà en cours ! Tape *${config.prefix}stop* pour l'arrêter.`
+      );
+      return;
+    }
+
+    const cleanHost = String(hostJid || '').replace(/:\d+@/, '@');
+    const dmJid = String(hostAltJid || hostJid || '').replace(/:\d+@/, '@');
+    const session = {
+      type: 'loupgarou',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      minPlayers: 4,
+      participants: [{ jid: cleanHost, dmJid, name: hostName }],
+      players: [],
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    await this.openMultiplayerLobby(
+      session,
+      `🐺 *LOUP-GAROU — INSCRIPTIONS OUVERTES !* _(min 4 joueurs)_`,
+      cleanHost
+    );
+  }
+
+  async handlePrivateGameMessage({ senderJid, senderAltJid = '', text }) {
+    for (const session of this.sessions.values()) {
+      if (session.type === 'loupgarou' && session.status === 'active') {
+        const handled = await this.werewolf.handlePrivateMessage(
+          session,
+          senderJid,
+          senderAltJid,
+          text
+        );
+        if (handled) return true;
+      }
+    }
+    return false;
+  }
+
+  // =========================================================================
   // 7. ACTION OU VÉRITÉ (MULTI-JOUEURS HOT — MIN 2 JOUEURS)
   // =========================================================================
   async startTruthOrDare(groupJid, groupName, hostJid, hostName) {
@@ -1319,14 +1386,23 @@ export class GameManager {
     );
   }
 
-  async joinTruthOrDare(groupJid, playerJid, playerName) {
+  async joinTruthOrDare(groupJid, playerJid, playerName, playerAltJid = '') {
     const session = this.sessions.get(groupJid);
     if (!session || !LOBBY_GAME_TYPES.has(session.type)) {
       await this.sendMessage(
         groupJid,
-        `ℹ️ Aucune partie à inscription en cours. Lance *${config.prefix}voa*, *${config.prefix}jenaijamais*, *${config.prefix}quiest* ou *${config.prefix}kmk* !`
+        `ℹ️ Aucune partie à inscription en cours. Lance *${config.prefix}voa*, *${config.prefix}lg*, *${config.prefix}jenaijamais*, *${config.prefix}quiest* ou *${config.prefix}kmk* !`
       );
       return false;
+    }
+
+    if (session.type === 'loupgarou' && session.status === 'active') {
+      await this.sendMessage(
+        groupJid,
+        `🐺 ${mentionTag(playerJid)}, cette partie de Loup-Garou a déjà commencé ! Rejoins la prochaine manche.`,
+        [playerJid]
+      );
+      return true;
     }
 
     if (session.participants.some((p) => p.jid === playerJid)) {
@@ -1338,7 +1414,8 @@ export class GameManager {
       return true;
     }
 
-    session.participants.push({ jid: playerJid, name: playerName });
+    const dmJid = String(playerAltJid || playerJid || '').replace(/:\d+@/, '@');
+    session.participants.push({ jid: playerJid, dmJid, name: playerName });
     if (session.status === 'waiting_ready') {
       this.resetLobbyTimer(
         session,
@@ -1347,10 +1424,21 @@ export class GameManager {
       );
     }
     const count = session.participants.length;
+    const minP = session.minPlayers || 2;
+    const missing = Math.max(0, minP - count);
     const readyHint =
-      count >= 2
-        ? `\n🚀 Vous êtes *${count} joueurs* — tapez *\`prêt\`* (ou *\`go\`*) quand vous voulez commencer !`
-        : `\n⏳ Encore *1 joueur* minimum requis.`;
+      count >= minP
+        ? `\n🚀 Vous êtes *${count} joueurs* — un inscrit peut taper *\`prêt\`* (ou *\`go\`*) quand vous voulez commencer !`
+        : `\n⏳ Encore *${missing} joueur${missing > 1 ? 's' : ''}* minimum requis (${count}/${minP}).`;
+
+    const gameNames = {
+      voa: 'Action ou Vérité',
+      loupgarou: 'Loup-Garou 🐺',
+      jenaijamais: 'Je n’ai jamais',
+      quiest: 'Qui est le plus susceptible',
+      kmk: 'Kiss / Marry / Kill',
+    };
+    const label = gameNames[session.type] || 'la partie';
 
     const list = session.participants
       .map((p, idx) => `${idx + 1}. ${mentionTag(p.jid)}`)
@@ -1358,7 +1446,7 @@ export class GameManager {
 
     await this.sendMessage(
       groupJid,
-      `✅ ${mentionTag(playerJid)} a rejoint Action ou Vérité !\n\n` +
+      `✅ ${mentionTag(playerJid)} a rejoint ${label} !\n\n` +
         `👥 *Inscrits (${count}) :*\n${list}` +
         (session.status === 'waiting_ready' ? readyHint : ''),
       session.participants.map((p) => p.jid)
@@ -1735,11 +1823,12 @@ export class GameManager {
       }
     }
 
-    if (LOBBY_GAME_TYPES.has(session.type) && session.participants.length < 2) {
+    const minP = session.minPlayers || 2;
+    if (LOBBY_GAME_TYPES.has(session.type) && session.participants.length < minP) {
       await this.sendMessage(
         groupJid,
-        `⚠️ Il faut *au moins 2 joueurs* inscrits pour lancer ce jeu !\n` +
-          `Actuellement : *${session.participants.length} joueur* inscrit. Tapez *\`moi\`* pour rejoindre !`
+        `⚠️ Il faut *au moins ${minP} joueurs* inscrits pour lancer ce jeu !\n` +
+          `Actuellement : *${session.participants.length}/${minP} joueur${session.participants.length > 1 ? 's' : ''}* inscrit${session.participants.length > 1 ? 's' : ''}. Tapez *\`moi\`* pour rejoindre !`
       );
       return false;
     }
@@ -1747,6 +1836,12 @@ export class GameManager {
     this.clearTimers(session);
     session.status = 'active';
     session.startedAt = new Date();
+
+    if (session.type === 'loupgarou') {
+      session.roundActive = true;
+      await this.werewolf.launchGame(session);
+      return true;
+    }
 
     if (session.type === 'voa') {
       session.roundActive = true;
@@ -1965,14 +2060,22 @@ export class GameManager {
   // =========================================================================
   // GESTION DES RÉPONSES & COUPS DANS LE CHAT
   // =========================================================================
-  async handleAnswerAttempt({ groupJid, playerJid, playerName, text, mentionedJids = [], messageKey = null }) {
+  async handleAnswerAttempt({
+    groupJid,
+    playerJid,
+    playerAltJid = '',
+    playerName,
+    text,
+    mentionedJids = [],
+    messageKey = null,
+  }) {
     const session = this.sessions.get(groupJid);
     if (!session) return false;
 
     if (session.status === 'waiting_ready') {
       const norm = normalizeText(text);
       if (LOBBY_GAME_TYPES.has(session.type) && JOIN_KEYWORDS.has(norm)) {
-        return this.joinTruthOrDare(groupJid, playerJid, playerName);
+        return this.joinTruthOrDare(groupJid, playerJid, playerName, playerAltJid);
       }
       if (READY_KEYWORDS.has(norm)) {
         return this.confirmReady(groupJid, playerJid, norm);
@@ -1981,6 +2084,10 @@ export class GameManager {
     }
 
     if (!session.roundActive) return false;
+
+    if (session.type === 'loupgarou') {
+      return this.werewolf.handleGroupMessage(session, playerJid, text, mentionedJids, messageKey);
+    }
 
     if (session.type === 'voa') {
       return this.handleTruthOrDareMove(session, playerJid, playerName, text, mentionedJids, messageKey);

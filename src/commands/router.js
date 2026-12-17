@@ -117,6 +117,16 @@ function pickRandom(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
+function buildBannedRebuke(senderJid) {
+  const tag = mentionTag(senderJid);
+  return pickRandom([
+    `🙄 ${tag}, tu n'as toujours pas compris ? Tu es sur la *liste noire*. Dégage du terrain, on ne joue pas avec toi ici.`,
+    `😒 Encore toi ${tag} ? Tu es sur la *liste noire*, point final. Assieds-toi sur le banc et regarde les autres en silence.`,
+    `🚫 ${tag}, garde ton souffle. Tant que tu es sur la *liste noire*, tu ne touches à aucun jeu ici. Circule.`,
+    `💅 Oups ${tag}, porte fermée. Les bannis de la *liste noire* n'ont pas leur mot à dire ici.`,
+  ]);
+}
+
 function buildHelpMessage() {
   const p = config.prefix;
   return (
@@ -200,6 +210,7 @@ export async function handleIncomingMessage({
 
   const p = config.prefix;
   const isOwner = isOwnerSender(senderJid, senderAltJid);
+  const isBanned = !isOwner && isBlacklistedSender(senderJid, senderAltJid);
 
   // Si le bot est désactivé dans ce groupe, il n'écoute QUE son créateur
   if (disabledGroups.has(chatJid) && !isOwner) {
@@ -207,12 +218,15 @@ export async function handleIncomingMessage({
   }
 
   // Appel direct du bot par son nom :
-  // - "Yuri" seul (ou "salut yuri") -> affiche le menu !aide
+  // - "Yuri" seul (ou "salut yuri") -> envoie UNIQUEMENT son sticker signature (sauf joueur banni -> remballé sèchement !)
   // - "Yuri <question>" -> déclenche le cerveau IA de Yuri !
-  // Appel direct du bot par son nom ("yuri", "salut yuri", etc.) -> envoie UNIQUEMENT son sticker signature !
   // Pour la liste des jeux, les joueurs écrivent "aide" ou "!aide".
   const normFull = normalizeText(trimmed);
   if (normFull === 'aide' || normFull === 'menu' || normFull === 'jeux') {
+    if (isBanned) {
+      await sendMessage(chatJid, buildBannedRebuke(senderJid), [senderJid]);
+      return;
+    }
     await sendMessage(chatJid, buildHelpMessage());
     return;
   }
@@ -222,6 +236,16 @@ export async function handleIncomingMessage({
       normFull
     )
   ) {
+    if (isBanned) {
+      await sendMessage(
+        chatJid,
+        `🙄 ${mentionTag(senderJid)}, ne prononce même pas mon nom. Tu es sur la *liste noire*, passe ton chemin.`,
+        [senderJid]
+      );
+      const ndem = await scoreRepository.getRandomSticker('ndem');
+      if (ndem) await sendSticker(chatJid, ndem);
+      return;
+    }
     const yuriSticker = await scoreRepository.getRandomSticker('yuri');
     if (yuriSticker) {
       await sendSticker(chatJid, yuriSticker);
@@ -243,10 +267,15 @@ export async function handleIncomingMessage({
       groupJid: chatJid,
       senderName,
       isOwner,
+      isBanned,
       prompt: yuriPromptMatch[1].trim(),
     });
     await sendMessage(chatJid, aiRes.text);
-    const chosenCat = aiRes.stickerCategory || (mentionsYuriWithCompliment ? 'amour' : null);
+    const chosenCat = isBanned
+      ? aiRes.stickerCategory === 'ndem'
+        ? 'ndem'
+        : null
+      : aiRes.stickerCategory || (mentionsYuriWithCompliment ? 'amour' : null);
     if (chosenCat) {
       const buf =
         (await scoreRepository.getRandomSticker(chosenCat)) ||
@@ -258,6 +287,16 @@ export async function handleIncomingMessage({
 
   // Compliment / mot doux adressé à Yuri (ex: "merci yuri", "je t'aime yuri", "tu gères yuri")
   if (mentionsYuriWithCompliment) {
+    if (isBanned) {
+      await sendMessage(
+        chatJid,
+        `😒 ${mentionTag(senderJid)}, garde tes compliments pour toi, ça ne te fera pas sortir de la *liste noire*.`,
+        [senderJid]
+      );
+      const ndem = await scoreRepository.getRandomSticker('ndem');
+      if (ndem) await sendSticker(chatJid, ndem);
+      return;
+    }
     const buf =
       (await scoreRepository.getRandomSticker('amour')) ||
       (await scoreRepository.getRandomSticker('bravo')) ||
@@ -270,6 +309,7 @@ export async function handleIncomingMessage({
         groupJid: chatJid,
         senderName,
         isOwner,
+        isBanned: false,
         prompt: trimmed,
       });
       await sendMessage(chatJid, aiRes.text);
@@ -318,11 +358,22 @@ export async function handleIncomingMessage({
     }
 
     if (cmd === 'createur' || cmd === 'créateur') {
-      const extra = isOwner ? `\n👉 Tape \`${p}admin\` pour ouvrir ton panneau privé !` : '';
-      await sendMessage(
-        chatJid,
-        `👑 Je suis *${config.botName}*, créée par *${config.ownerName}* !${extra}`
-      );
+      if (isOwner) {
+        await sendMessage(
+          chatJid,
+          `👑 Mais c'est toi mon créateur préféré *${config.ownerName}* 😏✨\n👉 Tape \`${p}admin\` pour ouvrir ton panneau privé !`
+        );
+      } else {
+        await sendMessage(
+          chatJid,
+          pickRandom([
+            `🙄 ${mentionTag(senderJid)}, mêle-toi de tes affaires. Mon créateur ne te regarde absolument pas — va plutôt jouer.`,
+            `😒 Toujours dans le kongossa ${mentionTag(senderJid)} ? Ce qui concerne mon créateur n'est pas tes oignons. Ferme le dossier.`,
+            `💅 ${mentionTag(senderJid)}, curiosité mal placée ! Tu n'as pas besoin de savoir quoi que ce soit sur mon créateur. Retourne jouer.`,
+          ]),
+          [senderJid]
+        );
+      }
       return;
     }
 
@@ -638,17 +689,13 @@ export async function handleIncomingMessage({
       'indice', 'hint', 'skip', 'passer', 'stop', 'arreter',
     ]);
 
-    if (!isOwner && GAME_BLOCKED_COMMANDS.has(cmd) && isBlacklistedSender(senderJid, senderAltJid)) {
+    if (isBanned && GAME_BLOCKED_COMMANDS.has(cmd)) {
       const cleanKey = String(senderJid || '').replace(/:\d+@/, '@');
       const now = Date.now();
       const lastNotice = blacklistNoticeCooldown.get(cleanKey) || 0;
       if (now - lastNotice > 15 * 1000) {
         blacklistNoticeCooldown.set(cleanKey, now);
-        await sendMessage(
-          chatJid,
-          `⛔ ${mentionTag(senderJid)}, tu es sur la *liste noire* et tu n'es plus autorisé(e) à jouer ! Contacte *${config.ownerName}* pour être retiré(e).`,
-          [senderJid]
-        );
+        await sendMessage(chatJid, buildBannedRebuke(senderJid), [senderJid]);
       }
       return;
     }
@@ -765,6 +812,7 @@ export async function handleIncomingMessage({
           groupJid: chatJid,
           senderName,
           isOwner,
+          isBanned,
           prompt,
         });
         await sendMessage(chatJid, aiRes.text);
@@ -1115,7 +1163,7 @@ export async function handleIncomingMessage({
   }
 
   if (gameManager.hasActiveGame(chatJid)) {
-    if (!isOwner && isBlacklistedSender(senderJid, senderAltJid)) {
+    if (isBanned) {
       const joinOrReady = ['moi', 'je joue', 'present', 'presente', 'pret', 'prete', 'go', 'participe'].includes(normFull);
       if (joinOrReady) {
         const cleanKey = String(senderJid || '').replace(/:\d+@/, '@');
@@ -1123,11 +1171,7 @@ export async function handleIncomingMessage({
         const lastNotice = blacklistNoticeCooldown.get(cleanKey) || 0;
         if (now - lastNotice > 15 * 1000) {
           blacklistNoticeCooldown.set(cleanKey, now);
-          await sendMessage(
-            chatJid,
-            `⛔ ${mentionTag(senderJid)}, tu es sur la *liste noire* et tu n'es plus autorisé(e) à jouer !`,
-            [senderJid]
-          );
+          await sendMessage(chatJid, buildBannedRebuke(senderJid), [senderJid]);
         }
       }
       return;

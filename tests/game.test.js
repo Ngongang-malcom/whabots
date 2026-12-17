@@ -1044,6 +1044,19 @@ test('5 nouveaux jeux 18+ : Confessions, Bouteille, Compatibilité, Green/Red Fl
   assert.ok(sent.some((m) => m.text.includes('VERDICT COMPATIBILITÉ') && m.text.includes('100%')));
   assert.equal(gameManager.hasActiveGame(groupJid), false);
 
+  // 3b. Compatibilité multi-joueurs : 1 Homme (p2) × 2 Femmes (p1, p3) -> 2 combinaisons + Podium !
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderAltJid: p1.alt, senderName: p1.name, text: '!compat', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p2.jid, senderAltJid: p2.alt, senderName: p2.name, text: 'moi H', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p3.jid, senderAltJid: p3.alt, senderName: p3.name, text: 'moi F', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderAltJid: p1.alt, senderName: p1.name, text: 'prêt', gameManager, sendMessage });
+  for (let i = 0; i < 5; i++) {
+    await handleIncomingMessage({ chatJid: p1.alt, groupName: 'DM', senderJid: p1.alt, senderName: p1.name, text: 'A', gameManager, sendMessage });
+    await handleIncomingMessage({ chatJid: p2.alt, groupName: 'DM', senderJid: p2.alt, senderName: p2.name, text: 'A', gameManager, sendMessage });
+    await handleIncomingMessage({ chatJid: p3.alt, groupName: 'DM', senderJid: p3.alt, senderName: p3.name, text: 'B', gameManager, sendMessage });
+  }
+  assert.ok(sent.some((m) => m.text.includes('TOUTES LES COMBINAISONS (2 manches)') && m.text.includes('PODIUM DES COUPLES')));
+  assert.equal(gameManager.hasActiveGame(groupJid), false);
+
   // 4. Green Flag / Red Flag (!flag)
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderName: p1.name, text: '!flag 3', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderName: p1.name, text: 'prêt', gameManager, sendMessage });

@@ -165,11 +165,11 @@ export const GAME_RULES = {
     ],
   },
   compatibilite: {
-    title: '🔥 COMPATIBILITÉ AU LIT',
+    title: '🔥 COMPATIBILITÉ AU LIT (Toutes combinaisons ♂️ × ♀️)',
     rules: [
-      'Se joue à *2 joueurs* (`!compatibilite @ami`, ou 2 joueurs tapent `moi`) puis un inscrit tape `prêt`.',
-      'Yuri envoie *en privé* les mêmes 5 questions chaudes (A/B/C/D) aux deux joueurs.',
-      'Dès que vous avez répondu, Yuri révèle votre *% de compatibilité* et son verdict dans le groupe !',
+      'Ouvert à tous les inscrits (`moi H` / `moi F`, minimum *1 Homme ♂️ + 1 Femme ♀️*) avant de taper `prêt` (ou `!compat @ami` pour un duel direct).',
+      'Yuri envoie *en privé* les mêmes 5 questions chaudes (A/B/C/D) à tous les participants.',
+      'Yuri mélange ensuite *toutes les combinaisons Homme × Femme possibles*, révèle le *% de compatibilité* de chaque manche et couronne le *Podium des Couples* !',
     ],
   },
   flag: {

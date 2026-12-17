@@ -257,24 +257,29 @@ export class SpicyGamesController {
   }
 
   // =========================================================================
-  // 17. COMPATIBILITÉ AU LIT (!compatibilite @ami)
+  // 17. COMPATIBILITÉ AU LIT (!compatibilite — TOUTES COMBINAISONS H × F)
   // =========================================================================
   async launchCompatibility(session) {
-    session.players = session.participants.slice(0, 2).map((p) => ({
+    session.players = session.participants.map((p) => ({
       jid: cleanJid(p.jid),
       dmJid: cleanJid(p.dmJid || p.jid),
       name: p.name || cleanJid(p.jid).split('@')[0],
+      gender: p.gender || null,
       answers: [],
     }));
     session.questions = shuffle(COMPATIBILITY_QUESTIONS).slice(0, 5);
     session.phase = 'answering';
 
+    const menCount = session.players.filter((p) => p.gender === 'H').length;
+    const womenCount = session.players.filter((p) => p.gender === 'F').length;
+    const totalCombos = menCount * womenCount;
+
     await this.gm.sendMessage(
       session.groupJid,
       `🔥 *TEST DE COMPATIBILITÉ AU LIT LANCÉ !*\n` +
-        `💑 ${mentionTag(session.players[0].jid)} ❤️ ${mentionTag(session.players[1].jid)}\n\n` +
+        `👥 *${session.players.length} inscrits* (${menCount} ♂️ × ${womenCount} ♀️ = *${totalCombos} combinaison${totalCombos > 1 ? 's' : ''}* à tester !)\n\n` +
         `📩 *Vérifiez vos messages privés avec Yuri !*\n` +
-        `Répondez chacun aux mêmes 5 questions chaudes en privé (A, B, C ou D) — verdict dans le groupe dès que vous avez fini ! (⏳ 3 min)`,
+        `Répondez chacun aux mêmes 5 questions chaudes en privé (A, B, C ou D) — Yuri mélangera ensuite *toutes les combinaisons Homme × Femme* pour révéler les verdicts ! (⏳ 3 min)`,
       session.players.map((p) => p.jid)
     );
 
@@ -305,37 +310,82 @@ export class SpicyGamesController {
     this.gm.clearTimers(session);
     this.gm.sessions.delete(session.groupJid);
 
-    const [p1, p2] = session.players;
-    const compared = Math.min(p1.answers.length, p2.answers.length);
-    if (compared === 0) {
+    const answered = session.players.filter((p) => p.answers.length > 0);
+    const men = shuffle(answered.filter((p) => p.gender === 'H'));
+    const women = shuffle(answered.filter((p) => p.gender === 'F'));
+
+    if (men.length === 0 || women.length === 0) {
       await this.gm.sendMessage(
         session.groupJid,
-        `⏰ Test de compatibilité annulé : les réponses en privé n'ont pas été reçues à temps !`
+        `⏰ Test de compatibilité annulé : il fallait au moins les réponses d'1 Homme et d'1 Femme en privé !`
       );
       return;
     }
 
-    let matches = 0;
-    for (let i = 0; i < compared; i++) {
-      if (p1.answers[i] === p2.answers[i]) matches += 1;
+    // Génère TOUTES les combinaisons possibles Homme × Femme (mélangées pour le suspense)
+    const combos = [];
+    for (const m of men) {
+      for (const w of women) {
+        const compared = Math.min(m.answers.length, w.answers.length);
+        let matches = 0;
+        for (let i = 0; i < compared; i++) {
+          if (m.answers[i] === w.answers[i]) matches += 1;
+        }
+        const pct = compared > 0 ? Math.round((matches / compared) * 100) : 0;
+        combos.push({ man: m, woman: w, matches, compared, pct });
+      }
     }
-    const pct = Math.round((matches / compared) * 100);
 
-    let verdict = '';
-    if (pct >= 80) verdict = '🔥 *ALCHIMIE EXPLOSIVE !* Vous êtes clairement faits pour passer la nuit ensemble 😏💋';
-    else if (pct >= 60) verdict = '😈 *TRÈS CHAUD !* Grosse compatibilité, il y a clairement moyen que ça fasse des étincelles !';
-    else if (pct >= 40) verdict = '👀 *MOYEN MAIS CURIEUX !* Quelques compromis à faire, mais la curiosité est là !';
-    else verdict = '😂 *OPPOSÉS TOTAUX !* Les contraires s’attirent… ou alors vous allez juste vous disputer sur la lumière !';
+    const verdictFor = (pct) => {
+      if (pct >= 80) return '🔥 *ALCHIMIE EXPLOSIVE !* Faits pour passer la nuit ensemble 😏💋';
+      if (pct >= 60) return '😈 *TRÈS CHAUD !* Grosse compatibilité, ça peut faire des étincelles !';
+      if (pct >= 40) return '👀 *MOYEN MAIS CURIEUX !* Quelques compromis, mais la curiosité est là !';
+      return '😂 *OPPOSÉS TOTAUX !* Les contraires s’attirent… ou pas !';
+    };
+
+    const mentions = [...new Set([...men.map((p) => p.jid), ...women.map((p) => p.jid)])];
+
+    // Cas 1 seule combinaison (duel 1v1 classique)
+    if (combos.length === 1) {
+      const c = combos[0];
+      await this.gm.sendMessage(
+        session.groupJid,
+        `🔥 *VERDICT COMPATIBILITÉ AU LIT*\n\n` +
+          `💑 ${mentionTag(c.man.jid)} ♂️ ❤️ ${mentionTag(c.woman.jid)} ♀️\n` +
+          `📊 Score : *${c.pct}%* (${c.matches}/${c.compared} réponses identiques${timedOut ? ' — fin du chrono' : ''})\n\n` +
+          `${verdictFor(c.pct)}`,
+        mentions
+      );
+      this.gm.sendMoodSticker(session.groupJid, c.pct >= 60 ? 'hot' : 'rire', { force: true });
+      return;
+    }
+
+    // Cas multi-joueurs : affiche toutes les manches mélangées + Podium des meilleurs couples !
+    const shuffledCombos = shuffle(combos);
+    const roundLines = shuffledCombos.map(
+      (c, idx) =>
+        `*Manche ${idx + 1}/${shuffledCombos.length}* — ${mentionTag(c.man.jid)} ♂️ ❤️ ${mentionTag(c.woman.jid)} ♀️ : *${c.pct}%* (${c.matches}/${c.compared})\n` +
+        `   ↳ ${verdictFor(c.pct)}`
+    );
+
+    const ranked = [...combos].sort((a, b) => b.pct - a.pct);
+    const topLines = ranked
+      .slice(0, 3)
+      .map(
+        (c, i) =>
+          `${MEDALS[i] || '•'} ${mentionTag(c.man.jid)} ❤️ ${mentionTag(c.woman.jid)} — *${c.pct}%*`
+      );
 
     await this.gm.sendMessage(
       session.groupJid,
-      `🔥 *VERDICT COMPATIBILITÉ AU LIT*\n\n` +
-        `💑 ${mentionTag(p1.jid)} ❤️ ${mentionTag(p2.jid)}\n` +
-        `📊 Score : *${pct}%* (${matches}/${compared} réponses identiques${timedOut ? ' — fin du chrono' : ''})\n\n` +
-        `${verdict}`,
-      [p1.jid, p2.jid]
+      `🔥 *VERDICTS COMPATIBILITÉ AU LIT — TOUTES LES COMBINAISONS (${combos.length} manches)*${timedOut ? ' _(fin du chrono)_' : ''}\n\n` +
+        `${roundLines.join('\n\n')}\n\n` +
+        `━━━━━━━━━━━━━━━━━━\n` +
+        `🏆 *PODIUM DES COUPLES LES PLUS COMPATIBLES :*\n` +
+        `${topLines.join('\n')}`,
+      mentions
     );
-    this.gm.sendMoodSticker(session.groupJid, pct >= 60 ? 'hot' : 'rire', { force: true });
+    this.gm.sendMoodSticker(session.groupJid, ranked[0].pct >= 60 ? 'hot' : 'rire', { force: true });
   }
 
   // =========================================================================

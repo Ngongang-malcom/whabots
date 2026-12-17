@@ -489,8 +489,15 @@ export class SessionManager {
       if (runtime.stopped) return;
       if (type !== 'notify' && type !== 'append') return;
 
+      // Trie par timestamp croissant pour traiter strictement le VRAI 1er joueur en premier
+      const ordered = [...messages].sort((a, b) => {
+        const ta = Number(a?.messageTimestamp?.low ?? a?.messageTimestamp ?? 0);
+        const tb = Number(b?.messageTimestamp?.low ?? b?.messageTimestamp ?? 0);
+        return ta - tb;
+      });
+
       const nowSec = Math.floor(Date.now() / 1000);
-      for (const msg of messages) {
+      for (const msg of ordered) {
         // Pour type === 'append' (messages re-déchiffrés après retry Signal), n'accepte que les messages récents (< 60s)
         if (type === 'append') {
           const ts = Number(msg.messageTimestamp?.low ?? msg.messageTimestamp ?? 0);

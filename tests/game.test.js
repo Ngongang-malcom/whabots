@@ -826,3 +826,45 @@ test('Relations & avis tranchés de Yuri : parse [MEM:...] et répond à !avis',
   assert.ok(sent.at(-1).text.includes('+2/10'));
   assert.ok(sent.at(-1).text.includes('grande gueule'));
 });
+
+test('Quiz multi-joueurs : verrou synchrone, seul le 1er joueur gagne et reçoit ✅ et les points', async () => {
+  const sent = [];
+  const reactions = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const reactMessage = async (jid, key, emoji) => {
+    // Simule une latence réseau sur la réaction pour tester la race condition
+    await new Promise((r) => setTimeout(r, 15));
+    reactions.push({ jid, key, emoji });
+  };
+  const gameManager = new GameManager(sendMessage, reactMessage);
+  const groupJid = 'quiz-race@g.us';
+  const p1 = '237610000001@s.whatsapp.net';
+  const p2 = '237610000002@s.whatsapp.net';
+  const p3 = '237610000003@s.whatsapp.net';
+
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Race', senderJid: p1, senderName: 'Premier', text: '!quiz 1', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Race', senderJid: p1, senderName: 'Premier', text: 'prêt', gameManager, sendMessage });
+
+  const session = gameManager.sessions.get(groupJid);
+  const correctLetter = ['A', 'B', 'C', 'D'][session.items[0].correctIndex];
+
+  // 3 joueurs répondent juste EN MÊME TEMPS (concurrence)
+  await Promise.all([
+    handleIncomingMessage({ chatJid: groupJid, groupName: 'Race', senderJid: p1, senderName: 'Premier', text: correctLetter, messageKey: { id: 'm1' }, gameManager, sendMessage }),
+    handleIncomingMessage({ chatJid: groupJid, groupName: 'Race', senderJid: p2, senderName: 'Deuxieme', text: correctLetter, messageKey: { id: 'm2' }, gameManager, sendMessage }),
+    handleIncomingMessage({ chatJid: groupJid, groupName: 'Race', senderJid: p3, senderName: 'Troisieme', text: correctLetter, messageKey: { id: 'm3' }, gameManager, sendMessage }),
+  ]);
+
+  const greenChecks = reactions.filter((r) => r.emoji === '✅');
+  assert.equal(greenChecks.length, 1);
+  assert.equal(greenChecks[0].key.id, 'm1');
+
+  const bravoMsgs = sent.filter((m) => m.text.includes('Bravo'));
+  assert.equal(bravoMsgs.length, 1);
+  assert.ok(bravoMsgs[0].text.includes('237610000001'));
+  assert.equal(session.scores.get(p1)?.points > 0, true);
+  assert.equal(session.scores.has(p2), false);
+  assert.equal(session.scores.has(p3), false);
+
+  await gameManager.stopGame(groupJid);
+});

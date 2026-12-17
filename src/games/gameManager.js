@@ -2181,9 +2181,12 @@ export class GameManager {
       return false;
     }
 
-    await this.reactMessage(groupJid, messageKey, '✅');
+    // Verrou synchrone AVANT tout await : garantit qu'UN SEUL joueur (le vrai 1er) gagne la manche
+    if (!session.roundActive) return false;
     session.roundActive = false;
     this.clearTimers(session);
+
+    await this.reactMessage(groupJid, messageKey, '✅');
 
     const vip = await scoreRepository.getPlayerVipStatus(groupJid, playerJid);
     const elapsedSec = Math.max(0.5, (Date.now() - session.roundStartedAt) / 1000);
@@ -2272,10 +2275,11 @@ export class GameManager {
         return false; // Ignore les phrases normales du chat
       }
 
-      // Mot complet trouvé !
-      await this.reactMessage(session.groupJid, messageKey, '✅');
+      // Mot complet trouvé ! Verrou synchrone AVANT tout await
+      if (!session.roundActive) return false;
       session.roundActive = false;
       this.clearTimers(session);
+      await this.reactMessage(session.groupJid, messageKey, '✅');
       const bonus = 2;
       const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
       prev.name = playerName;

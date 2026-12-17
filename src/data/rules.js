@@ -118,13 +118,13 @@ export const GAME_RULES = {
     ],
   },
   loupgarou: {
-    title: '🐺 LOUP-GAROU DE THIERCELIEUX',
+    title: '🐺 LOUP-GAROU — COMMENT JOUER ? (Super simple !)',
     rules: [
-      'Il faut *au moins 4 joueurs* inscrits (`moi` / `je joue`) avant qu’un inscrit tape *prêt* (idéal : 5 à 12 joueurs).',
-      'Au démarrage, Yuri envoie à chacun son *rôle secret en message privé (MP)* : 🐺 Loup-Garou, 🔮 Voyante, 🧪 Sorcière, 🏹 Chasseur, 🛡️ Garde, 🧑‍🌾 Villageois.',
-      '🌙 *La Nuit* : les rôles spéciaux agissent *en privé avec Yuri* (les Loups choisissent leur victime, la Voyante espionne, la Sorcière sauve ou empoisonne).',
-      '☀️ *Le Jour* : Yuri annonce les morts du matin dans le groupe, tout le monde débat puis vote (`1`, `2`… ou `@mention`) pour éliminer un suspect !',
-      '🏆 Le Village gagne quand tous les Loups sont éliminés ; les Loups gagnent quand ils sont aussi nombreux que les villageois (+2 pts aux vainqueurs).',
+      '🎯 *Le but :* 2 équipes secrètes ! Les *🐺 Loups* se cachent parmi les *🧑‍🌾 Villageois* et essaient d’éliminer tout le monde. Les *Villageois* doivent démasquer et éliminer tous les Loups !',
+      '1️⃣ *Inscriptions :* minimum *4 joueurs* tapent `moi`, puis un inscrit tape `prêt`. Yuri envoie à chacun son *rôle secret en message privé* (garde-le secret !).',
+      '2️⃣ *🌙 La Nuit (en privé) :* seuls les joueurs qui reçoivent un message privé de Yuri répondent par un *chiffre*. Les autres ne font rien et attendent le matin !',
+      '3️⃣ *☀️ Le Jour (dans le groupe) :* Yuri annonce qui a été éliminé cette nuit. Tout le monde discute, accuse, bluffe… puis chacun tape le *chiffre* (ex: `2`) de la personne qu’il soupçonne !',
+      '🎭 *Les rôles :* 🐺 *Loup* (choisit 1 victime la nuit) • 🔮 *Voyante* (découvre 1 rôle la nuit) • 🧪 *Sorcière* (peut sauver 1 fois et tuer 1 fois) • 🏹 *Chasseur* (s’il meurt, il élimine 1 personne) • 🛡️ *Garde* (protège 1 personne la nuit) • 🧑‍🌾 *Villageois* (enquête et vote le jour).',
     ],
   },
 };

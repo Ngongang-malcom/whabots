@@ -43,7 +43,7 @@ export const WEREWOLF_ROLES = {
     name: 'Simple Villageois',
     emoji: '🧑‍🌾',
     team: 'village',
-    desc: 'Tu n’as pas de pouvoir la nuit, mais ton flair et ton vote le jour sont décisifs pour démasquer les Loups !',
+    desc: 'Tu es dans le camp du Village ! Tu n’as rien à faire la nuit — retourne dans le groupe, repère qui ment et vote le jour pour éliminer les Loups !',
   },
 };
 
@@ -234,8 +234,8 @@ export class WerewolfController {
     await this.gm.sendMessage(
       session.groupJid,
       `🌙 *NUIT #${session.nightNumber} — Le village s'endort…*\n\n` +
-        `🐺 Les Loups-Garous${seer ? ', 🔮 la Voyante' : ''}${guard ? ', 🛡️ le Garde' : ''} se réveillent en *message privé* !\n` +
-        `⏳ Vous avez *55 secondes* pour agir en privé avec ${config.botName}.`
+        `📩 Les joueurs avec un pouvoir secret (🐺 Loups${seer ? ', 🔮 Voyante' : ''}${guard ? ', 🛡️ Garde' : ''}) viennent de recevoir un *message privé* : répondez juste par un chiffre !\n` +
+        `😴 _Si tu n'as rien reçu en privé de ${config.botName}, tu n'as rien à faire : attends simplement le matin !_ (⏳ 55s)`
     );
 
     // 1. Loups-Garous en MP
@@ -473,11 +473,11 @@ export class WerewolfController {
     const list = alive.map((p, idx) => `*${idx + 1}.* ${mentionTag(p.jid)}`).join('\n');
     await this.gm.sendMessage(
       session.groupJid,
-      `⚖️ *CONSEIL DU VILLAGE — JOUR #${session.nightNumber}*\n` +
-        `Débattez et votez pour éliminer un suspect !\n\n` +
+      `⚖️ *VOTE DU VILLAGE — JOUR #${session.nightNumber}*\n` +
+        `Discutez pour deviner qui est le Loup, puis votez pour éliminer un suspect !\n\n` +
         `${list}\n\n` +
-        `👉 Tape le *numéro* (1-${alive.length}), *@mention*, ou *\`passer\`* pour voter blanc.\n` +
-        `⏳ *90 secondes* (ou fin dès que tous les survivants ont voté).`,
+        `👉 *Comment voter :* tape juste le *chiffre* de ton suspect (ex: \`2\`), ou *\`passer\`* pour ne voter contre personne.\n` +
+        `⏳ *90 secondes* (se termine dès que tous les survivants ont voté).`,
       alive.map((p) => p.jid)
     );
 

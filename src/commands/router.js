@@ -801,10 +801,11 @@ export async function handleIncomingMessage({
       case 'pret':
       case 'prêt':
       case 'ready': {
-        const started = await gameManager.confirmReady(chatJid);
-        if (!started) {
+        if (!gameManager.hasActiveGame(chatJid)) {
           await sendMessage(chatJid, `ℹ️ Aucune partie en attente de confirmation. Lance un jeu avec *${p}aide* !`);
+          return;
         }
+        await gameManager.confirmReady(chatJid, senderJid, 'pret');
         return;
       }
 

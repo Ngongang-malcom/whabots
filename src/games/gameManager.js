@@ -1462,8 +1462,8 @@ export class GameManager {
       const prefixRandom = wasRandom ? '🎲 *Hasard →* ' : '';
       const header =
         picked.type === 'verite'
-          ? `${prefixRandom}💬 *VÉRITÉ HOT pour ${mentionTag(currentPlayer.jid)} :*`
-          : `${prefixRandom}🔥 *ACTION HOT pour ${mentionTag(currentPlayer.jid)} :*`;
+          ? `${prefixRandom}💬 *VÉRITÉ pour ${mentionTag(currentPlayer.jid)} :*`
+          : `${prefixRandom}🔥 *ACTION pour ${mentionTag(currentPlayer.jid)} :*`;
 
       const jokerHint =
         remainingJokers > 0
@@ -1693,9 +1693,47 @@ export class GameManager {
   /**
    * Démarre effectivement la partie une fois qu'un joueur confirme être prêt.
    */
-  async confirmReady(groupJid) {
+  async confirmReady(groupJid, playerJid = null, rawNorm = 'pret') {
     const session = this.sessions.get(groupJid);
     if (!session || session.status !== 'waiting_ready') return false;
+
+    const EXPLICIT_START = new Set([
+      'pret', 'prete', 'prets', 'pretes', 'on est pret', 'on est prets',
+      'je suis pret', 'je suis prete', 'go', 'ready', 'lance', 'lancer',
+      'commencer', 'demarrer', 'start', 'c est parti', 'on y va',
+    ]);
+
+    // Un joueur non inscrit ne peut PAS démarrer une partie à inscription (VoA, JNJ, Qui est, KMK)
+    if (playerJid && LOBBY_GAME_TYPES.has(session.type)) {
+      const isRegistered = session.participants.some((p) => p.jid === playerJid);
+      if (!isRegistered) {
+        if (EXPLICIT_START.has(rawNorm)) {
+          await this.sendMessage(
+            groupJid,
+            `🚫 ${mentionTag(playerJid)}, tu n'es pas inscrit(e) dans cette partie ! Tape *\`moi\`* d'abord pour rejoindre.`,
+            [playerJid]
+          );
+        }
+        return false;
+      }
+    }
+
+    // Pour les duels 1v1 (Morpion / Puissance 4), seuls les joueurs du duel peuvent démarrer
+    if (playerJid && (session.type === 'morpion' || session.type === 'puissance4')) {
+      const duelJids = Object.values(session.players || {})
+        .filter((pl) => pl && !pl.isBot && pl.jid)
+        .map((pl) => pl.jid);
+      if (duelJids.length > 0 && !duelJids.includes(playerJid)) {
+        if (EXPLICIT_START.has(rawNorm)) {
+          await this.sendMessage(
+            groupJid,
+            `🚫 ${mentionTag(playerJid)}, seuls les joueurs inscrits à ce duel peuvent le démarrer !`,
+            [playerJid]
+          );
+        }
+        return false;
+      }
+    }
 
     if (LOBBY_GAME_TYPES.has(session.type) && session.participants.length < 2) {
       await this.sendMessage(
@@ -1937,7 +1975,7 @@ export class GameManager {
         return this.joinTruthOrDare(groupJid, playerJid, playerName);
       }
       if (READY_KEYWORDS.has(norm)) {
-        return this.confirmReady(groupJid);
+        return this.confirmReady(groupJid, playerJid, norm);
       }
       return false;
     }

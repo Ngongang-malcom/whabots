@@ -246,7 +246,21 @@ test('Action ou Vérité : impose au moins 2 joueurs inscrits avant de lancer', 
   });
   assert.equal(gameManager.sessions.get(groupJid).participants.length, 2);
 
-  // Maintenant "prêt" lance la partie
+  // Un joueur NON inscrit tente de démarrer avec "prêt" -> refusé !
+  const intruder = '33600000099@s.whatsapp.net';
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test',
+    senderJid: intruder,
+    senderName: 'Intrus',
+    text: 'prêt',
+    gameManager,
+    sendMessage,
+  });
+  assert.equal(gameManager.sessions.get(groupJid).status, 'waiting_ready');
+  assert.ok(sent.at(-1).text.includes('pas inscrit'));
+
+  // Maintenant "prêt" par un joueur inscrit lance la partie
   await handleIncomingMessage({
     chatJid: groupJid,
     groupName: 'Test',
@@ -270,7 +284,7 @@ test('Action ou Vérité : impose au moins 2 joueurs inscrits avant de lancer', 
     gameManager,
     sendMessage,
   });
-  assert.ok(sent.some((m) => m.text.includes('VÉRITÉ HOT')));
+  assert.ok(sent.some((m) => m.text.includes('VÉRITÉ pour')));
 
   // Auto-validation interdite !
   const beforeSelf = sent.length;
@@ -331,8 +345,8 @@ test('Action ou Vérité : impose au moins 2 joueurs inscrits avant de lancer', 
       sendMessage,
     });
     const lastMsg = sent.slice(before).map((m) => m.text).join('\n');
-    if (lastMsg.includes('VÉRITÉ HOT')) hasardVerite += 1;
-    if (lastMsg.includes('ACTION HOT')) hasardAction += 1;
+    if (lastMsg.includes('VÉRITÉ pour')) hasardVerite += 1;
+    if (lastMsg.includes('ACTION pour')) hasardAction += 1;
 
     await handleIncomingMessage({
       chatJid: groupJid,

@@ -5,6 +5,29 @@ import { shuffle } from '../utils/normalize.js';
 const MAX_HISTORY_TURNS = 12;
 const MAX_STORED_RELATIONSHIPS = 150;
 
+const PERMANENT_RELATIONSHIPS = {
+  '83056849326305@lid': {
+    jid: '83056849326305@lid',
+    name: 'Chris',
+    affinity: -10,
+    vibe: 'extrêmement agaçant & nuisible',
+    opinion: "Extrêmement agaçant et nuisible, banni définitivement — un vrai casse-pieds qui plombe l'ambiance.",
+    interactions: 99,
+    permanent: true,
+    updatedAt: '2026-12-17T00:12:00.000Z',
+  },
+  '237676039358@s.whatsapp.net': {
+    jid: '237676039358@s.whatsapp.net',
+    name: 'Chris',
+    affinity: -10,
+    vibe: 'extrêmement agaçant & nuisible',
+    opinion: "Extrêmement agaçant et nuisible, banni définitivement — un vrai casse-pieds qui plombe l'ambiance.",
+    interactions: 99,
+    permanent: true,
+    updatedAt: '2026-12-17T00:12:00.000Z',
+  },
+};
+
 /**
  * Cerveau IA de Yuri propulsé par Google Gemini (gemini-3.5-flash-lite).
  * Gère :
@@ -16,13 +39,15 @@ class YuriBrain {
     /** Map<groupJid, Array<{ role: 'user' | 'model', text: string }>> */
     this.historyByGroup = new Map();
     /** Map<cleanJid, { jid, name, affinity, vibe, opinion, interactions, updatedAt }> */
-    this.relationships = new Map();
+    this.relationships = new Map(Object.entries(PERMANENT_RELATIONSHIPS));
 
     scoreRepository
       .loadRelationships?.()
       .then((saved) => {
         for (const [jid, entry] of Object.entries(saved || {})) {
-          if (entry && jid) this.relationships.set(jid, entry);
+          if (entry && jid && !PERMANENT_RELATIONSHIPS[jid]) {
+            this.relationships.set(jid, entry);
+          }
         }
       })
       .catch(() => {});
@@ -36,6 +61,7 @@ class YuriBrain {
   updateRelationship(playerJid, playerName, { delta = 0, vibe = '', opinion = '' } = {}) {
     const clean = String(playerJid || '').replace(/:\d+@/, '@');
     if (!clean) return null;
+    if (PERMANENT_RELATIONSHIPS[clean]) return PERMANENT_RELATIONSHIPS[clean];
 
     const prev = this.relationships.get(clean) || {
       jid: clean,

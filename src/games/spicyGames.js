@@ -189,16 +189,19 @@ export class SpicyGamesController {
       }
     }
 
-    const foundText =
-      winners.length > 0
-        ? `🎯 *Bien vu (+1 pt) :* ${winners.map(mentionTag).join(', ')}`
-        : `😈 *Personne n'a trouvé !* Bien caché !`;
-
-    await this.gm.sendMessage(
-      session.groupJid,
-      `🎭 *RÉVÉLATION :* cette confession venait de ${mentionTag(item.authorJid)} ! 🔥\n${foundText}`,
-      [item.authorJid, ...winners]
-    );
+    if (winners.length > 0) {
+      await this.gm.sendMessage(
+        session.groupJid,
+        `🎭 *GRILLÉ(E) !* Cette confession venait bien de ${mentionTag(item.authorJid)} ! 🔥\n` +
+          `🎯 *Bien vu (+1 pt) :* ${winners.map(mentionTag).join(', ')}`,
+        [item.authorJid, ...winners]
+      );
+    } else {
+      await this.gm.sendMessage(
+        session.groupJid,
+        `🕵️‍♂️ *MYSTÈRE TOTAL !* Personne n'a deviné qui a écrit cette confession… son identité reste *100 % secrète* ! 🤫🔥`
+      );
+    }
 
     session.currentConfessionIdx += 1;
     session.nextRoundTimer = setTimeout(() => {

@@ -153,7 +153,7 @@ export const GAME_RULES = {
       'Il faut *au moins 3 joueurs* inscrits (`moi`) avant qu’un inscrit tape `prêt`.',
       'Yuri envoie un *message privé* à chacun : réponds-lui ton secret le plus chaud, ton fantasme ou une confession gênante (90s).',
       'Yuri publie ensuite chaque confession *100 % anonymement* dans le groupe !',
-      'Chacun vote par *chiffre* ou `@mention` pour deviner qui l’a écrite (+1 pt par bonne déduction).',
+      'Chacun vote par *chiffre* ou `@mention` pour deviner qui l’a écrite (+1 pt par bonne déduction). Si personne ne trouve, l’auteur reste *100 % secret* !',
     ],
   },
   bouteille: {

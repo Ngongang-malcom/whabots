@@ -91,6 +91,43 @@ class ScoreRepository {
     return this.useSupabase ? 'supabase' : 'memory';
   }
 
+  async ensureGroupName(groupJid, groupName) {
+    if (!groupJid || !groupJid.endsWith('@g.us')) return;
+    const safeGroupName = groupName || 'Groupe WhatsApp';
+    if (!this.useSupabase) {
+      this.memoryGroups.set(groupJid, { jid: groupJid, name: safeGroupName });
+      return;
+    }
+    const { error } = await this.supabase
+      .from('groups')
+      .upsert({ jid: groupJid, name: safeGroupName }, { onConflict: 'jid' });
+    if (error) console.error('Erreur Supabase (ensureGroupName):', error.message);
+  }
+
+  async getGroupNamesByJids(groupJids = []) {
+    const cleanJids = [...new Set((groupJids || []).filter(Boolean))];
+    const map = new Map();
+    if (cleanJids.length === 0) return map;
+
+    if (!this.useSupabase) {
+      for (const jid of cleanJids) {
+        const entry = this.memoryGroups.get(jid);
+        if (entry?.name) map.set(jid, entry.name);
+      }
+      return map;
+    }
+
+    const { data, error } = await this.supabase
+      .from('groups')
+      .select('jid, name')
+      .in('jid', cleanJids);
+    if (error || !Array.isArray(data)) return map;
+    for (const row of data) {
+      if (row?.jid && row?.name) map.set(row.jid, row.name);
+    }
+    return map;
+  }
+
   async ensureGroupAndPlayer(groupJid, groupName, playerJid, playerName) {
     const safeGroupName = groupName || 'Groupe WhatsApp';
     const safePlayerName = playerName || playerJid.split('@')[0];

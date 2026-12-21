@@ -1557,7 +1557,7 @@ class ScoreRepository {
       }
     }
 
-    const isFinaleDay = tickets.length >= 4 || (isLastDayOfMonth && tickets.length >= 2);
+    const isFinaleDay = tickets.length >= 4 || (isLastDayOfMonth && tickets.length >= 1);
     if (!isFinaleDay) return null;
 
     const enabledGroups = (await this.getWeeklyEnabledGroups()).filter((g) => g && g.endsWith('@g.us'));
@@ -2273,7 +2273,7 @@ class ScoreRepository {
       seasonCur &&
       !seasonCur.monthlyChampion &&
       ((seasonCur.weeklyChampions?.length || 0) >= 4 ||
-        (isLastDayOfMonth && (seasonCur.weeklyChampions?.length || 0) >= 2))
+        (isLastDayOfMonth && (seasonCur.weeklyChampions?.length || 0) >= 1))
     ) {
       return null;
     }

@@ -3,6 +3,7 @@ import { config } from '../config.js';
 import { DARES, TRUTHS } from '../data/truthOrDare.js';
 import {
   DAILY_BONUS_GAMES,
+  WEEKLY_CHAMPION_PERKS_TEXT,
   createEmptyWeeklyState,
   getCameroonClock,
   getCameroonWeekInfo,
@@ -1261,10 +1262,54 @@ class ScoreRepository {
     const targetGroups = [...targetGroupsSet];
     if (targetGroups.length === 0) return null;
 
-    // 1. Rappel automatique à 20h15 (fenêtre 20h15 -> 20h28)
+    // 1. Bulletin d'information en journée à 13h00 (fenêtre 13h00 -> 13h45)
+    const DAYTIME_START = 13 * 60;
+    const DAYTIME_END = 13 * 60 + 45;
     const REMINDER_START = 20 * 60 + 15;
     const LAUNCH_START = 20 * 60 + 30;
     const LAUNCH_END = 20 * 60 + 55;
+
+    if (
+      totalMinutes >= DAYTIME_START &&
+      totalMinutes <= DAYTIME_END &&
+      state.lastDaytimeDate !== dateKey
+    ) {
+      state.lastDaytimeDate = dateKey;
+      await this.saveWeeklyTournamentState(state);
+
+      const phaseInfo = {
+        qualifications: '🟢 *Qualifications (Lundi → Jeudi)* — Le Top 8 passe en Quarts Vendredi !',
+        quarts: '⚔️ *Quarts de Finale (Vendredi)* — Le Top 4 file en Demi-finales demain !',
+        demis: '🔥 *Demi-finales (Samedi)* — Le Top 2 s’affronte en Grande Finale demain !',
+        finale: '🏆 *GRANDE FINALE (Dimanche)* — Dernier soir pour sacrer le Grand Champion !',
+      };
+
+      const top3 = Object.values(state.standings || {})
+        .sort((a, b) => (b.totalPts || 0) - (a.totalPts || 0))
+        .slice(0, 3);
+      const leaderBlock =
+        top3.length > 0
+          ? `\n📊 *En tête actuellement :*\n` +
+            top3.map((p, i) => `${['🥇', '🥈', '🥉'][i]} *${p.name}* (${p.totalPts} pts)`).join('\n') +
+            `\n`
+          : '';
+
+      return {
+        type: 'daytime',
+        targetGroups,
+        announcement:
+          `📣🏟️ *POINT TOURNOI HEBDOMADAIRE (${state.weekKey})*\n\n` +
+          `📍 *Phase actuelle :* ${phaseInfo[state.phase] || state.phase}\n` +
+          `🗓️ *Déroulement :* Lun–Jeu Qualifs (Top 8) → Ven Quarts (Top 4) → Sam Demis (Top 2) → Dim Finale !\n` +
+          `✨ *Épreuve officielle ce soir (${bonus.day}) :* ${bonus.label}\n` +
+          `⏰ *Rendez-vous :* rappel à *20h15*, lancement automatique à *20h30* !\n` +
+          `${leaderBlock}\n` +
+          `${WEEKLY_CHAMPION_PERKS_TEXT}\n\n` +
+          `👉 _Tape \`!hebdo\` à tout moment pour suivre le classement ! 🔥_`,
+      };
+    }
+
+    // 2. Rappel automatique à 20h15 (fenêtre 20h15 -> 20h28)
 
     if (
       totalMinutes >= REMINDER_START &&
@@ -1337,27 +1382,36 @@ class ScoreRepository {
       customTitle = data?.custom_title || null;
     }
 
+    const weeklyState = await this.getWeeklyTournamentState().catch(() => null);
+    const cleanPlayer = String(playerJid || '').replace(/:\d+@/, '@');
+    const isWeeklyChampion = Boolean(
+      weeklyState?.history?.[0]?.champion?.jid &&
+        String(weeklyState.history[0].champion.jid).replace(/:\d+@/, '@') === cleanPlayer
+    );
+
     const groupBadges = { 1: '👑 Roi/Reine du Groupe', 2: '⚔️ Vice-Champion', 3: '🔥 Élite du Groupe' };
     const globalBadges = { 1: '🌟 #1 Global', 2: '💎 #2 Global', 3: '🔥 #3 Global' };
 
     const badges = [];
+    if (isWeeklyChampion) badges.push('🏟️ Champion de la Semaine');
     if (globalRank) badges.push(globalBadges[globalRank]);
     if (groupRank) badges.push(groupBadges[groupRank]);
-    if (customTitle && (isGroupTop3 || isGlobalTop3)) badges.push(`✨ ${customTitle}`);
+    if (customTitle && (isGroupTop3 || isGlobalTop3 || isWeeklyChampion)) badges.push(`✨ ${customTitle}`);
 
-    // Avantages différenciés par rang (#1 > #2 > #3) :
-    // Groupe : #3 = badge + !montitre | #2 = +1 Seconde Chance Quiz | #1 = 2 Secondes Chances + 1 Joker bonus
-    // Global : #3 = aura globale | #2 = +Indice sans perte de pts | #1 = +1 Joker Global + Immunité joker cible
-    const maxQuizSecondChances = groupRank === 1 ? 2 : groupRank === 2 ? 1 : 0;
-    const hasHintProtection = globalRank === 1 || globalRank === 2;
-    const maxJokers = 1 + (groupRank === 1 ? 1 : 0) + (globalRank === 1 ? 1 : 0);
+    // Avantages différenciés par rang (#1 > #2 > #3) + bonus inédits Champion de la Semaine :
+    const maxQuizSecondChances =
+      (groupRank === 1 ? 2 : groupRank === 2 ? 1 : 0) + (isWeeklyChampion ? 1 : 0);
+    const hasHintProtection = globalRank === 1 || globalRank === 2 || isWeeklyChampion;
+    const maxJokers =
+      1 + (groupRank === 1 ? 1 : 0) + (globalRank === 1 ? 1 : 0) + (isWeeklyChampion ? 1 : 0);
 
     return {
       groupRank,
       globalRank,
-      isGroupTop3,
+      isGroupTop3: isGroupTop3 || isWeeklyChampion,
       isGlobalTop3,
       isGlobalFirst,
+      isWeeklyChampion,
       customTitle,
       badges,
       badgesText: badges.join(' • '),

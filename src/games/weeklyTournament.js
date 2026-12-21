@@ -81,6 +81,14 @@ export function getPhaseForDay(dayOfWeek) {
   return 'finale';
 }
 
+export const WEEKLY_CHAMPION_PERKS_TEXT =
+  `🎁 *AVANTAGES INÉDITS DU GRAND CHAMPION DE LA SEMAINE :*\n` +
+  `• 👑 Badge exclusif *Champion de la Semaine* affiché dans tout le groupe\n` +
+  `• 🛡️ *+1 Seconde Chance* bonus au Quiz toute la semaine suivante\n` +
+  `• 🃏 *+1 Joker* bonus en Action ou Vérité\n` +
+  `• 💡 *Indices gratuits* (garde +2 pts même après \`!indice\`)\n` +
+  `• ✨ Titre perso (\`!montitre\`) + trophée permanent \`🏆 Champion Hebdo\` gravé à vie !`;
+
 export function createEmptyWeeklyState(now = new Date()) {
   const { weekKey, dayOfWeek } = getCameroonWeekInfo(now);
   return {
@@ -93,6 +101,7 @@ export function createEmptyWeeklyState(now = new Date()) {
     qualifiedJids: [],
     // Groupes ayant participé cette semaine (pour les annonces automatiques)
     activeGroups: [],
+    lastDaytimeDate: null,
     lastReminderDate: null,
     lastLaunchedDate: null,
     history: [],
@@ -151,6 +160,7 @@ export function formatWeeklyStatusMessage(state, now = new Date()) {
     `⏰ *Épreuve auto du soir :* *20h30* (rappel *20h15*, heure du Cameroun)\n\n` +
     `📊 *${isKnockout ? 'Qualifiés en lice' : 'Classement des Qualifications (Top 8 qualifiés)'} :*\n` +
     `${lines.join('\n')}\n\n` +
+    `${WEEKLY_CHAMPION_PERKS_TEXT}\n\n` +
     `_100 % automatique : joue aux jeux du groupe pour marquer des points toute la semaine !_` +
     histLine
   );

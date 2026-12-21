@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { getDailyChallenge } from '../src/data/dailyChallenge.js';
+import { QUIZ_QUESTIONS } from '../src/data/quiz.js';
+import { GameManager } from '../src/games/gameManager.js';
+import { handleIncomingMessage } from '../src/commands/router.js';
+import { scoreRepository } from '../src/db/repository.js';
+
+scoreRepository.useSupabase = false;
+
+test('Le défi quotidien est stable pour une date et provient de la banque locale', () => {
+  const date = new Date('2026-12-21T12:00:00.000Z');
+  const first = getDailyChallenge(date);
+  const second = getDailyChallenge(date);
+
+  assert.equal(first.date, second.date);
+  assert.equal(first.id, second.id);
+  assert.ok(QUIZ_QUESTIONS.some((question) => question.id === first.id));
+});
+
+test('Le défi quotidien accepte les réponses, récompense une seule fois et classe les joueurs', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text, mentions = []) => sent.push({ jid, text, mentions });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'daily-challenge-test@g.us';
+  const playerJid = '33600000077@s.whatsapp.net';
+
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Défi Test',
+    senderJid: playerJid,
+    senderName: 'Alice',
+    text: '!defi',
+    gameManager,
+    sendMessage,
+  });
+
+  const challenge = gameManager.dailyChallengeSessions.get(groupJid);
+  assert.ok(sent.some((message) => message.text.includes('DÉFI QUOTIDIEN')));
+
+  const wrongIndex = challenge.correctIndex === 0 ? 1 : 0;
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Défi Test',
+    senderJid: playerJid,
+    senderName: 'Alice',
+    text: ['A', 'B', 'C', 'D'][wrongIndex],
+    gameManager,
+    sendMessage,
+  });
+  assert.ok(sent.some((message) => message.text.includes('Retente ta chance')));
+
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Défi Test',
+    senderJid: playerJid,
+    senderName: 'Alice',
+    text: ['A', 'B', 'C', 'D'][challenge.correctIndex],
+    gameManager,
+    sendMessage,
+  });
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Défi Test',
+    senderJid: playerJid,
+    senderName: 'Alice',
+    text: ['A', 'B', 'C', 'D'][challenge.correctIndex],
+    gameManager,
+    sendMessage,
+  });
+
+  const rows = await scoreRepository.getDailyChallengeLeaderboard(groupJid, challenge.date);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].points, 1);
+  assert.ok(sent.some((message) => message.text.includes('déjà marqué ton point')));
+
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Défi Test',
+    senderJid: playerJid,
+    senderName: 'Alice',
+    text: '!defi top',
+    gameManager,
+    sendMessage,
+  });
+  assert.ok(sent.some((message) => message.text.includes('CLASSEMENT DU DÉFI QUOTIDIEN')));
+});

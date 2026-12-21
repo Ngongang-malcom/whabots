@@ -16,6 +16,7 @@ class ScoreRepository {
     this.memoryGroups = new Map();
     this.memoryPlayers = new Map();
     this.memoryScores = new Map(); // key: `${groupJid}::${playerJid}`
+    this.memoryDailyChallengeScores = new Map();
     this.memoryBlacklist = []; // [{ jid, altJid, reason, addedAt }]
     this.memoryRelationships = {}; // cleanJid -> { jid, name, affinity, vibe, opinion, interactions, updatedAt }
     this.memoryDisabledGroups = []; // groupJid[]
@@ -229,6 +230,80 @@ class ScoreRepository {
       riddle_correct: row.riddle_correct,
       games_won: row.games_won,
       best_streak: row.best_streak,
+    }));
+  }
+
+  async recordDailyChallengeWin({
+    groupJid,
+    groupName,
+    playerJid,
+    playerName,
+    challengeDate,
+  }) {
+    await this.ensureGroupAndPlayer(groupJid, groupName, playerJid, playerName);
+    const key = `${groupJid}::${challengeDate}::${playerJid}`;
+
+    if (!this.useSupabase) {
+      if (this.memoryDailyChallengeScores.has(key)) {
+        return { status: 'already_completed' };
+      }
+      this.memoryDailyChallengeScores.set(key, {
+        group_jid: groupJid,
+        challenge_date: challengeDate,
+        player_jid: playerJid,
+        points: 1,
+        correct_at: new Date().toISOString(),
+        display_name: playerName || playerJid.split('@')[0],
+      });
+      return { status: 'recorded' };
+    }
+
+    const { data, error } = await this.supabase
+      .from('daily_challenge_scores')
+      .upsert(
+        {
+          group_jid: groupJid,
+          challenge_date: challengeDate,
+          player_jid: playerJid,
+          points: 1,
+        },
+        { onConflict: 'group_jid,challenge_date,player_jid', ignoreDuplicates: true }
+      )
+      .select('player_jid')
+      .maybeSingle();
+
+    if (error) {
+      console.error('Erreur Supabase (recordDailyChallengeWin):', error.message);
+      return { status: 'error' };
+    }
+    return { status: data ? 'recorded' : 'already_completed' };
+  }
+
+  async getDailyChallengeLeaderboard(groupJid, challengeDate, limit = 10) {
+    if (!this.useSupabase) {
+      return [...this.memoryDailyChallengeScores.values()]
+        .filter((row) => row.group_jid === groupJid && row.challenge_date === challengeDate)
+        .sort((a, b) => b.points - a.points || a.correct_at.localeCompare(b.correct_at))
+        .slice(0, limit);
+    }
+
+    const { data, error } = await this.supabase
+      .from('daily_challenge_scores')
+      .select('player_jid, points, correct_at, players(display_name)')
+      .eq('group_jid', groupJid)
+      .eq('challenge_date', challengeDate)
+      .order('points', { ascending: false })
+      .order('correct_at', { ascending: true })
+      .limit(limit);
+
+    if (error) {
+      console.error('Erreur Supabase (getDailyChallengeLeaderboard):', error.message);
+      return [];
+    }
+
+    return (data || []).map((row) => ({
+      ...row,
+      display_name: row.players?.display_name || row.player_jid.split('@')[0],
     }));
   }
 

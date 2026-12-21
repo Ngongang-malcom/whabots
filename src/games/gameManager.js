@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { QUIZ_CATEGORIES } from '../data/quiz.js';
+import { getDailyChallenge } from '../data/dailyChallenge.js';
 import { fetchQuizQuestions } from '../data/triviaApi.js';
 import { yuriBrain } from '../ai/yuriBrain.js';
 import { RIDDLES } from '../data/riddles.js';
@@ -418,6 +419,7 @@ export class GameManager {
     this.reactMessage = reactMessage;
     this.sendSticker = sendSticker;
     this.sessions = new Map();
+    this.dailyChallengeSessions = new Map();
     this.recentIdsByGroup = new Map();
     this.animatorDisabledGroups = new Set();
     this.lastStickerSentAt = new Map(); // Anti-spam : max 1 sticker auto toutes les 45s par groupe
@@ -645,6 +647,116 @@ export class GameManager {
       return false;
     }
     return true;
+  }
+
+  async startDailyChallenge(groupJid, groupName) {
+    if (this.hasActiveGame(groupJid)) {
+      await this.sendMessage(
+        groupJid,
+        `⚠️ Termine d'abord la partie en cours avant de lancer le défi quotidien.`
+      );
+      return;
+    }
+
+    const challenge = getDailyChallenge();
+    this.dailyChallengeSessions.set(groupJid, { ...challenge, groupName });
+    const options = challenge.options
+      .map((option, index) => `${OPTION_LETTERS[index]}. ${option}`)
+      .join('\n');
+
+    await this.sendMessage(
+      groupJid,
+      `🌞 *DÉFI QUOTIDIEN — ${challenge.date}*\n\n` +
+        `🎯 ${challenge.question}\n\n${options}\n\n` +
+        `Réponds par *A, B, C ou D* (ou par la réponse). Une bonne réponse par joueur compte pour le classement du jour.\n` +
+        `Tape *${config.prefix}defi top* pour voir le classement !`
+    );
+  }
+
+  async handleDailyChallengeAnswer({
+    groupJid,
+    playerJid,
+    playerName,
+    text,
+    messageKey = null,
+  }) {
+    const session = this.dailyChallengeSessions.get(groupJid);
+    if (!session) return false;
+
+    if (session.date !== getDailyChallenge().date) {
+      this.dailyChallengeSessions.delete(groupJid);
+      return false;
+    }
+    if (this.hasActiveGame(groupJid)) return false;
+
+    const normalized = normalizeText(text);
+    const letterMatch = normalized.match(/^(?:reponse|option|choix|la|le|c est|je dis)?\s*([abcd])$/);
+    const selectedLetter = letterMatch?.[1]?.toUpperCase();
+    const selectedOption = selectedLetter
+      ? session.options[OPTION_LETTERS.indexOf(selectedLetter)]
+      : session.options.find((option) => isAnswerMatch(text, [option]));
+    const isRecognizedAnswer = Boolean(
+      selectedOption ||
+        isAnswerMatch(text, [session.options[session.correctIndex], ...(session.answers || [])])
+    );
+    if (!isRecognizedAnswer) return false;
+
+    const isCorrect = selectedOption
+      ? selectedOption === session.options[session.correctIndex]
+      : isAnswerMatch(text, [session.options[session.correctIndex], ...(session.answers || [])]);
+
+    if (!isCorrect) {
+      await this.reactMessage(groupJid, messageKey, '❌');
+      await this.sendMessage(groupJid, `❌ Pas encore ! Retente ta chance, ${mentionTag(playerJid)}.`);
+      return true;
+    }
+
+    await this.reactMessage(groupJid, messageKey, '✅');
+    const result = await scoreRepository.recordDailyChallengeWin({
+      groupJid,
+      groupName: session.groupName,
+      playerJid,
+      playerName,
+      challengeDate: session.date,
+    });
+
+    if (result.status === 'error') {
+      await this.sendMessage(groupJid, `⚠️ Impossible d'enregistrer ton score pour le moment. Réessaie plus tard.`);
+      return true;
+    }
+    if (result.status === 'already_completed') {
+      await this.sendMessage(groupJid, `✅ Tu as déjà marqué ton point au défi d'aujourd'hui, ${mentionTag(playerJid)} !`);
+      return true;
+    }
+
+    await this.sendMessage(
+      groupJid,
+      `🏆 *Bonne réponse, ${mentionTag(playerJid)} !* +1 point au classement du défi quotidien.\n` +
+        `Tape *${config.prefix}defi top* pour voir le classement.`,
+      [playerJid]
+    );
+    return true;
+  }
+
+  async showDailyChallengeLeaderboard(groupJid) {
+    const rows = await scoreRepository.getDailyChallengeLeaderboard(
+      groupJid,
+      getDailyChallenge().date
+    );
+    if (rows.length === 0) {
+      await this.sendMessage(groupJid, `🏆 Personne n'a encore marqué de point au défi d'aujourd'hui. Tape *${config.prefix}defi* pour jouer !`);
+      return;
+    }
+
+    const medals = ['🥇', '🥈', '🥉'];
+    const lines = rows.map(
+      (row, index) =>
+        `${medals[index] || `${index + 1}.`} ${row.display_name} — *${row.points}* pt(s)`
+    );
+    await this.sendMessage(
+      groupJid,
+      `🏆 *CLASSEMENT DU DÉFI QUOTIDIEN — ${getDailyChallenge().date}*\n\n${lines.join('\n')}`
+    );
   }
 
   // =========================================================================

@@ -211,6 +211,7 @@ function buildHelpMessage() {
     `• \`${p}avis [@joueur]\` — Voir la relation et l'avis tranché de Yuri sur quelqu'un\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `⚙️ *COMMANDES UTILES & CLASSEMENTS*\n` +
+    `• \`${p}defi\` — Jouer au défi quotidien • \`${p}defi top\` — Classement du jour\n` +
     `• \`${p}regles <jeu>\` — Lire les règles détaillées (ex: \`${p}regles voa\`)\n` +
     `• \`moi\` — S'inscrire à un jeu de soirée • \`prêt\` / \`go\` — Démarrer\n` +
     `• \`${p}indice\` (joker 50/50) • \`${p}skip\` (passer) • \`${p}stop\` (arrêter) • \`${p}partie\` (statut en cours)\n` +
@@ -870,6 +871,7 @@ export async function handleIncomingMessage({
       'compatibilite', 'compatibilité', 'compat',
       'flag', 'greenflag', 'redflag',
       'chrono', 'top3hot',
+      'defi', 'défi', 'quotidien', 'daily',
       'rejoindre', 'join', 'moi',
       'indice', 'hint', 'skip', 'passer', 'stop', 'arreter',
     ]);
@@ -990,6 +992,17 @@ export async function handleIncomingMessage({
       case 'quiz':
       case 'quizz':
         await gameManager.startQuiz(chatJid, groupName, args);
+        return;
+
+      case 'defi':
+      case 'défi':
+      case 'quotidien':
+      case 'daily':
+        if (['top', 'classement'].includes(normalizeText(args[0] || ''))) {
+          await gameManager.showDailyChallengeLeaderboard(chatJid);
+        } else {
+          await gameManager.startDailyChallenge(chatJid, groupName);
+        }
         return;
 
       case 'quizia':
@@ -1515,6 +1528,14 @@ export async function handleIncomingMessage({
       playerName: senderName,
       text: trimmed,
       mentionedJids,
+      messageKey,
+    });
+  } else if (!isBanned) {
+    await gameManager.handleDailyChallengeAnswer({
+      groupJid: chatJid,
+      playerJid: senderJid,
+      playerName: senderName,
+      text: trimmed,
       messageKey,
     });
   }

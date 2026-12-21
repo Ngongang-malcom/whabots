@@ -90,6 +90,19 @@ create table if not exists public.whatsapp_auth (
   updated_at timestamptz not null default now()
 );
 
+-- 6. Scores du défi quotidien par groupe, joueur et date
+create table if not exists public.daily_challenge_scores (
+  group_jid text not null references public.groups(jid) on delete cascade,
+  player_jid text not null references public.players(jid) on delete cascade,
+  challenge_date date not null,
+  points integer not null default 1 check (points >= 0),
+  correct_at timestamptz not null default now(),
+  primary key (group_jid, challenge_date, player_jid)
+);
+
+create index if not exists idx_daily_challenge_group_date
+  on public.daily_challenge_scores (group_jid, challenge_date, points desc, correct_at);
+
 -- 6. Banque de questions Action ou Vérité (200 questions hot)
 create table if not exists public.voa_prompts (
   id bigint generated always as identity primary key,
@@ -138,6 +151,7 @@ alter table public.players enable row level security;
 alter table public.group_scores enable row level security;
 alter table public.game_history enable row level security;
 alter table public.whatsapp_auth enable row level security;
+alter table public.daily_challenge_scores enable row level security;
 alter table public.voa_prompts enable row level security;
 alter table public.quiz_questions enable row level security;
 alter table public.bot_stickers enable row level security;

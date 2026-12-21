@@ -21,6 +21,16 @@ class ScoreRepository {
     this.memoryRelationships = {}; // cleanJid -> { jid, name, affinity, vibe, opinion, interactions, updatedAt }
     this.memoryDisabledGroups = []; // groupJid[]
     this.memoryGlobalDisabled = false;
+    this.memorySeasons = {
+      currentSeason: { number: 1, name: 'Saison 1', startedAt: new Date().toISOString() },
+      history: [],
+      trophiesByPlayer: {},
+    };
+    this.memoryGroupSettings = {}; // groupJid -> { disabledGames, defaultDifficulty, quizSeconds, riddleSeconds }
+    this.memoryPlayerGameStats = {}; // cleanJid -> { [gameType]: count }
+    this.seasonsLoaded = false;
+    this.groupSettingsLoaded = false;
+    this.playerGameStatsLoaded = false;
 
     if (this.useSupabase) {
       this.supabase = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
@@ -96,6 +106,7 @@ class ScoreRepository {
         best_streak: Math.max(existing.best_streak, nextStreak),
       };
       this.memoryScores.set(key, updated);
+      this.trackPlayerGameActivity(playerJid, gameType).catch(() => {});
       return updated;
     }
 
@@ -134,6 +145,7 @@ class ScoreRepository {
       return null;
     }
 
+    this.trackPlayerGameActivity(playerJid, gameType).catch(() => {});
     return data;
   }
 
@@ -677,6 +689,307 @@ class ScoreRepository {
       players: playersRes.count ?? 0,
       voaPrompts: voaRes.count ?? 0,
       quizQuestions: quizRes.count ?? 0,
+    };
+  }
+
+  // =========================================================================
+  // SAISONS & TROPHÉES
+  // =========================================================================
+  async getSeasonState() {
+    if (this.useSupabase && !this.seasonsLoaded) {
+      const { data, error } = await this.supabase
+        .from('whatsapp_auth')
+        .select('value')
+        .eq('key', 'bot::seasons')
+        .maybeSingle();
+      if (!error && data?.value && typeof data.value === 'object') {
+        this.memorySeasons = {
+          currentSeason: data.value.currentSeason || this.memorySeasons.currentSeason,
+          history: Array.isArray(data.value.history) ? data.value.history : [],
+          trophiesByPlayer: data.value.trophiesByPlayer || {},
+        };
+      }
+      this.seasonsLoaded = true;
+    }
+    return this.memorySeasons;
+  }
+
+  async saveSeasonState(state) {
+    this.memorySeasons = state;
+    if (!this.useSupabase) return;
+    await this.supabase
+      .from('whatsapp_auth')
+      .upsert({ key: 'bot::seasons', value: state }, { onConflict: 'key' });
+  }
+
+  async awardTrophy(playerJid, trophy) {
+    const clean = String(playerJid || '').replace(/:\d+@/, '@');
+    if (!clean || !trophy) return;
+    const state = await this.getSeasonState();
+    if (!state.trophiesByPlayer[clean]) state.trophiesByPlayer[clean] = [];
+    state.trophiesByPlayer[clean].push({
+      ...trophy,
+      awardedAt: new Date().toISOString(),
+    });
+    await this.saveSeasonState(state);
+  }
+
+  async getPlayerTrophies(playerJid) {
+    const clean = String(playerJid || '').replace(/:\d+@/, '@');
+    const state = await this.getSeasonState();
+    return state.trophiesByPlayer[clean] || [];
+  }
+
+  /**
+   * Clôture la saison en cours, attribue les trophées au Top 3 Global + Top 3 par groupe,
+   * archive le Hall of Fame, et remet les scores à zéro pour la nouvelle saison.
+   */
+  async startNewSeason(customName = '') {
+    const state = await this.getSeasonState();
+    const ended = state.currentSeason;
+
+    const globalTop3 = (await this.getGlobalLeaderboard(3)).filter((r) => r.total_points > 0);
+    const globalBadges = [
+      { badge: '👑', label: `Champion Global ${ended.name}` },
+      { badge: '🥈', label: `Vice-Champion Global ${ended.name}` },
+      { badge: '🥉', label: `3e Global ${ended.name}` },
+    ];
+
+    for (let i = 0; i < globalTop3.length; i++) {
+      const r = globalTop3[i];
+      const b = globalBadges[i];
+      const clean = String(r.player_jid).replace(/:\d+@/, '@');
+      if (!state.trophiesByPlayer[clean]) state.trophiesByPlayer[clean] = [];
+      state.trophiesByPlayer[clean].push({
+        badge: b.badge,
+        label: b.label,
+        seasonNumber: ended.number,
+        scope: 'global',
+        rank: i + 1,
+        points: r.total_points,
+        awardedAt: new Date().toISOString(),
+      });
+    }
+
+    const groupJids = new Set();
+    if (!this.useSupabase) {
+      for (const s of this.memoryScores.values()) {
+        if (s.points > 0) groupJids.add(s.group_jid);
+      }
+    } else {
+      const { data } = await this.supabase.from('groups').select('jid');
+      for (const row of data || []) groupJids.add(row.jid);
+    }
+
+    let groupAwarded = 0;
+    for (const gJid of groupJids) {
+      const top = (await this.getGroupLeaderboard(gJid, 3)).filter((r) => r.points > 0);
+      const grpBadges = [
+        { badge: '🏆', label: `#1 Groupe (${ended.name})` },
+        { badge: '🥈', label: `#2 Groupe (${ended.name})` },
+        { badge: '🥉', label: `#3 Groupe (${ended.name})` },
+      ];
+      for (let i = 0; i < top.length; i++) {
+        const clean = String(top[i].player_jid).replace(/:\d+@/, '@');
+        if (!state.trophiesByPlayer[clean]) state.trophiesByPlayer[clean] = [];
+        state.trophiesByPlayer[clean].push({
+          badge: grpBadges[i].badge,
+          label: grpBadges[i].label,
+          seasonNumber: ended.number,
+          scope: 'group',
+          rank: i + 1,
+          points: top[i].points,
+          awardedAt: new Date().toISOString(),
+        });
+        groupAwarded += 1;
+      }
+    }
+
+    const archived = {
+      ...ended,
+      endedAt: new Date().toISOString(),
+      globalTop3: globalTop3.map((r, i) => ({
+        rank: i + 1,
+        playerJid: r.player_jid,
+        displayName: r.display_name,
+        points: r.total_points,
+      })),
+    };
+
+    const nextNum = (ended.number || 1) + 1;
+    state.history = [archived, ...(state.history || [])].slice(0, 20);
+    state.currentSeason = {
+      number: nextNum,
+      name: (customName || '').trim() || `Saison ${nextNum}`,
+      startedAt: new Date().toISOString(),
+    };
+
+    await this.saveSeasonState(state);
+    await this.resetScores(null);
+
+    return {
+      endedSeason: archived,
+      newSeason: state.currentSeason,
+      trophiesAwarded: globalTop3.length + groupAwarded,
+    };
+  }
+
+  // =========================================================================
+  // RÉGLAGES PAR GROUPE (!config)
+  // =========================================================================
+  async loadAllGroupSettings() {
+    if (this.useSupabase && !this.groupSettingsLoaded) {
+      const { data, error } = await this.supabase
+        .from('whatsapp_auth')
+        .select('value')
+        .eq('key', 'bot::group_settings')
+        .maybeSingle();
+      if (!error && data?.value && typeof data.value === 'object') {
+        this.memoryGroupSettings = data.value;
+      }
+      this.groupSettingsLoaded = true;
+    }
+    return this.memoryGroupSettings;
+  }
+
+  async getGroupSettings(groupJid) {
+    const all = await this.loadAllGroupSettings();
+    const custom = all[groupJid] || {};
+    return {
+      disabledGames: Array.isArray(custom.disabledGames) ? custom.disabledGames : [],
+      defaultDifficulty: custom.defaultDifficulty || 'normal',
+      quizSeconds: Number(custom.quizSeconds) || config.quizRoundSeconds,
+      riddleSeconds: Number(custom.riddleSeconds) || config.riddleRoundSeconds,
+    };
+  }
+
+  async updateGroupSettings(groupJid, patch) {
+    const all = await this.loadAllGroupSettings();
+    const current = await this.getGroupSettings(groupJid);
+    all[groupJid] = { ...current, ...patch };
+    this.memoryGroupSettings = all;
+    if (this.useSupabase) {
+      await this.supabase
+        .from('whatsapp_auth')
+        .upsert({ key: 'bot::group_settings', value: all }, { onConflict: 'key' });
+    }
+    return all[groupJid];
+  }
+
+  async resetGroupSettings(groupJid) {
+    const all = await this.loadAllGroupSettings();
+    delete all[groupJid];
+    this.memoryGroupSettings = all;
+    if (this.useSupabase) {
+      await this.supabase
+        .from('whatsapp_auth')
+        .upsert({ key: 'bot::group_settings', value: all }, { onConflict: 'key' });
+    }
+    return this.getGroupSettings(groupJid);
+  }
+
+  // =========================================================================
+  // COMPÉTITION INTER-GROUPES (!tournoi groupes / !top groupes)
+  // =========================================================================
+  async getGroupCompetitionLeaderboard(limit = 10) {
+    if (!this.useSupabase) {
+      const agg = new Map();
+      for (const s of this.memoryScores.values()) {
+        if (s.points <= 0) continue;
+        const cur = agg.get(s.group_jid) || {
+          group_jid: s.group_jid,
+          group_name: this.memoryGroups.get(s.group_jid)?.name || 'Groupe WhatsApp',
+          total_points: 0,
+          active_players: 0,
+          best_streak: 0,
+        };
+        cur.total_points += s.points;
+        cur.active_players += 1;
+        cur.best_streak = Math.max(cur.best_streak, s.best_streak || 0);
+        agg.set(s.group_jid, cur);
+      }
+      return [...agg.values()]
+        .sort((a, b) => b.total_points - a.total_points)
+        .slice(0, limit);
+    }
+
+    const [{ data: scores, error: err1 }, { data: groups }] = await Promise.all([
+      this.supabase.from('group_scores').select('group_jid, points, best_streak'),
+      this.supabase.from('groups').select('jid, name'),
+    ]);
+    if (err1 || !scores) return [];
+
+    const nameByJid = new Map((groups || []).map((g) => [g.jid, g.name]));
+    const agg = new Map();
+    for (const s of scores) {
+      if (!s.points || s.points <= 0) continue;
+      const cur = agg.get(s.group_jid) || {
+        group_jid: s.group_jid,
+        group_name: nameByJid.get(s.group_jid) || 'Groupe WhatsApp',
+        total_points: 0,
+        active_players: 0,
+        best_streak: 0,
+      };
+      cur.total_points += s.points;
+      cur.active_players += 1;
+      cur.best_streak = Math.max(cur.best_streak, s.best_streak || 0);
+      agg.set(s.group_jid, cur);
+    }
+    return [...agg.values()]
+      .sort((a, b) => b.total_points - a.total_points)
+      .slice(0, limit);
+  }
+
+  // =========================================================================
+  // JEUX FAVORIS & STATS DÉTAILLÉES PAR JOUEUR
+  // =========================================================================
+  async trackPlayerGameActivity(playerJid, gameType) {
+    const clean = String(playerJid || '').replace(/:\d+@/, '@');
+    if (!clean || !gameType) return;
+    if (this.useSupabase && !this.playerGameStatsLoaded) {
+      const { data } = await this.supabase
+        .from('whatsapp_auth')
+        .select('value')
+        .eq('key', 'bot::player_game_stats')
+        .maybeSingle();
+      if (data?.value && typeof data.value === 'object') {
+        this.memoryPlayerGameStats = data.value;
+      }
+      this.playerGameStatsLoaded = true;
+    }
+    if (!this.memoryPlayerGameStats[clean]) this.memoryPlayerGameStats[clean] = {};
+    this.memoryPlayerGameStats[clean][gameType] =
+      (this.memoryPlayerGameStats[clean][gameType] || 0) + 1;
+
+    if (this.useSupabase) {
+      await this.supabase
+        .from('whatsapp_auth')
+        .upsert({ key: 'bot::player_game_stats', value: this.memoryPlayerGameStats }, { onConflict: 'key' });
+    }
+  }
+
+  async getPlayerFavoriteGame(playerJid) {
+    const clean = String(playerJid || '').replace(/:\d+@/, '@');
+    if (this.useSupabase && !this.playerGameStatsLoaded) {
+      const { data } = await this.supabase
+        .from('whatsapp_auth')
+        .select('value')
+        .eq('key', 'bot::player_game_stats')
+        .maybeSingle();
+      if (data?.value && typeof data.value === 'object') {
+        this.memoryPlayerGameStats = data.value;
+      }
+      this.playerGameStatsLoaded = true;
+    }
+    const counts = this.memoryPlayerGameStats[clean] || {};
+    const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+    const totalPlays = entries.reduce((sum, [, n]) => sum + n, 0);
+    if (entries.length === 0) return { favorite: null, count: 0, totalPlays: 0, breakdown: [] };
+    return {
+      favorite: entries[0][0],
+      count: entries[0][1],
+      totalPlays,
+      breakdown: entries.slice(0, 3),
     };
   }
 

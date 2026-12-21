@@ -188,6 +188,15 @@ export const GAME_RULES = {
       'Un autre joueur tape `valide` (✅ +1 pt) ou `rate` (❌) pour passer au joueur suivant.',
     ],
   },
+  tournoi: {
+    title: '🏟️ TOURNOI À ÉLIMINATION DIRECTE',
+    rules: [
+      'Il faut *au moins 4 joueurs* inscrits (`moi`) avant qu’un inscrit tape `prêt`.',
+      'Yuri tire un *arbre de tournoi* (Quarts → Demi-finales → Finale).',
+      'À chaque match 1v1, seuls les 2 adversaires jouent : le 1er à donner la bonne réponse se qualifie et élimine l’autre !',
+      'Le grand vainqueur gagne *+2 pts* et un *Trophée permanent 🏟️* dans `!trophees` et `!profil` !',
+    ],
+  },
 };
 
 export function formatRulesMessage(gameKey) {

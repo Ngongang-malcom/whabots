@@ -1071,3 +1071,75 @@ test('5 nouveaux jeux 18+ : Confessions, Bouteille, Compatibilité, Green/Red Fl
   assert.ok(sent.some((m) => m.text.includes('CHRONO HOT')));
   await gameManager.stopGame(groupJid);
 });
+
+test('Saisons & Trophées, Réglages par groupe (!config), Tournoi élimination & Profil complet', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'mega-test@g.us';
+  const ownerJid = '237693048678@s.whatsapp.net';
+  const p1 = '237640000001@s.whatsapp.net';
+  const p2 = '237640000002@s.whatsapp.net';
+  const p3 = '237640000003@s.whatsapp.net';
+  const p4 = '237640000004@s.whatsapp.net';
+
+  // 1. Réglages par groupe (!config) : bloquer un jeu + changer niveau & durée
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: ownerJid, senderName: 'Malcolm', text: '!config jeu off voa', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('désactivé'));
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p1, senderName: 'P1', text: '!voa', gameManager, sendMessage });
+  assert.equal(gameManager.hasActiveGame(groupJid), false);
+  assert.ok(sent.at(-1).text.includes('désactivé'));
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: ownerJid, senderName: 'Malcolm', text: '!config jeu on voa', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: ownerJid, senderName: 'Malcolm', text: '!config temps quiz 25', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('25s'));
+
+  // 2. Tournoi à élimination directe (!tournoi calcul, 4 joueurs -> Demi-finales -> Finale -> Trophée !)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p1, senderName: 'P1', text: '!tournoi calcul', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p2, senderName: 'P2', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p3, senderName: 'P3', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p4, senderName: 'P4', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p1, senderName: 'P1', text: 'prêt', gameManager, sendMessage });
+
+  const tSession = gameManager.sessions.get(groupJid);
+  assert.equal(tSession.type, 'tournoi');
+  assert.equal(tSession.currentMatches.length, 2);
+
+  // Joue les 2 demi-finales + la finale en utilisant la bonne réponse courante
+  for (let step = 0; step < 3; step++) {
+    const s = gameManager.sessions.get(groupJid);
+    assert.ok(s && s.activeMatch && s.activeQuestion);
+    const duelist = s.activeMatch.p1;
+    await handleIncomingMessage({
+      chatJid: groupJid,
+      groupName: 'Mega',
+      senderJid: duelist.jid,
+      senderName: duelist.name,
+      text: String(s.activeQuestion.answer),
+      gameManager,
+      sendMessage,
+    });
+    if (gameManager.hasActiveGame(groupJid)) {
+      gameManager.clearTimers(s);
+      await gameManager.tournament.startNextMatch(s);
+    }
+  }
+  assert.equal(gameManager.hasActiveGame(groupJid), false);
+  assert.ok(sent.some((m) => m.text.includes('GRAND CHAMPION DU TOURNOI')));
+
+  // 3. Compétition inter-groupes (!tournoi groupes)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p1, senderName: 'P1', text: '!tournoi groupes', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('COMPÉTITION INTER-GROUPES'));
+
+  // 4. Saisons & Trophées (!saison reset -> attribue les badges et passe en Saison 2)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: ownerJid, senderName: 'Malcolm', text: '!saison reset Saison Élite', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('CLÔTURE DE'));
+  assert.ok(sent.at(-1).text.includes('Saison Élite'));
+
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p1, senderName: 'P1', text: '!saison', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('SAISON ÉLITE'));
+
+  // 5. Profil complet (!profil) inclut Saison, Jeu favori et Trophées
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p1, senderName: 'P1', text: '!profil', gameManager, sendMessage });
+  const profMsg = sent.at(-1).text;
+  assert.ok(profMsg.includes('PROFIL COMPLET') || profMsg.includes("n'a pas encore de points"));
+});

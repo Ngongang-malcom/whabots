@@ -19,6 +19,7 @@ import { WerewolfController, getAlivePlayers } from './werewolfGame.js';
 import { InfiltreController, getAliveInfiltrePlayers } from './infiltreGame.js';
 import { SpicyGamesController } from './spicyGames.js';
 import { FLAG_PROMPTS } from '../data/spicyGames.js';
+import { TournamentController } from './tournamentGame.js';
 
 const READY_KEYWORDS = new Set([
   'pret',
@@ -96,6 +97,7 @@ const LOBBY_GAME_TYPES = new Set([
   'bouteille',
   'compatibilite',
   'chrono',
+  'tournoi',
 ]);
 const HOT_GENDER_GAMES = new Set([
   'voa',
@@ -427,6 +429,22 @@ export class GameManager {
     this.werewolf = new WerewolfController(this);
     this.infiltre = new InfiltreController(this);
     this.spicy = new SpicyGamesController(this);
+    this.tournament = new TournamentController(this);
+  }
+
+  /**
+   * Vérifie si un jeu est autorisé selon les réglages du groupe (!config jeu off <jeu>).
+   */
+  async ensureGameAllowed(groupJid, gameType) {
+    const settings = await scoreRepository.getGroupSettings(groupJid);
+    if (settings.disabledGames.includes(gameType)) {
+      await this.sendMessage(
+        groupJid,
+        `🚫 Le jeu *${gameType}* est actuellement désactivé dans les réglages de ce groupe.`
+      );
+      return false;
+    }
+    return true;
   }
 
   /**
@@ -515,6 +533,7 @@ export class GameManager {
       compatibilite: '🔥 Compatibilité au Lit',
       flag: '🚦 Green Flag / Red Flag 18+',
       chrono: '⚡ Chrono Express Hot',
+      tournoi: '🏟️ Tournoi à élimination',
     };
 
     const title = LABELS[session.type] || `🎮 ${session.type}`;
@@ -763,11 +782,16 @@ export class GameManager {
   // 1. QUIZ & CULTURE GÉNÉRALE
   // =========================================================================
   async startQuiz(groupJid, groupName, args = []) {
+    if (!(await this.ensureGameAllowed(groupJid, 'quiz'))) return;
     if (!(await this.ensureNoActiveGame(groupJid))) return;
 
+    const groupSettings = await scoreRepository.getGroupSettings(groupJid);
     let roundCount = 5;
     let categoryFilter = null;
-    let difficultyFilter = null;
+    let difficultyFilter =
+      groupSettings.defaultDifficulty && groupSettings.defaultDifficulty !== 'normal'
+        ? groupSettings.defaultDifficulty
+        : null;
     const customTopicParts = [];
 
     for (const arg of args) {
@@ -1784,6 +1808,40 @@ export class GameManager {
   }
 
   // =========================================================================
+  // 20. TOURNOI À ÉLIMINATION DIRECTE (!tournoi [quiz|calcul])
+  // =========================================================================
+  async startTournament(groupJid, groupName, hostJid, hostName, args = []) {
+    if (!(await this.ensureGameAllowed(groupJid, 'tournoi'))) return;
+    if (!(await this.ensureNoActiveGame(groupJid))) return;
+
+    const modeArg = normalizeText(args[0] || '');
+    const mode = ['calcul', 'math', 'maths'].includes(modeArg) ? 'calcul' : 'quiz';
+    const cleanHost = String(hostJid || '').replace(/:\d+@/, '@');
+
+    const session = {
+      type: 'tournoi',
+      mode,
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      minPlayers: 4,
+      participants: [{ jid: cleanHost, name: hostName }],
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    await this.openMultiplayerLobby(
+      session,
+      `🏟️ *TOURNOI (${mode === 'calcul' ? 'Calcul Mental' : 'Quiz'}) — INSCRIPTIONS !* _(min 4 joueurs)_`,
+      cleanHost
+    );
+  }
+
+  // =========================================================================
   // 7. ACTION OU VÉRITÉ (MULTI-JOUEURS HOT — MIN 2 JOUEURS)
   // =========================================================================
   async startTruthOrDare(groupJid, groupName, hostJid, hostName) {
@@ -2390,6 +2448,12 @@ export class GameManager {
       return true;
     }
 
+    if (session.type === 'tournoi') {
+      session.roundActive = true;
+      await this.tournament.launchTournament(session);
+      return true;
+    }
+
     if (session.type === 'voa') {
       session.roundActive = true;
       session.participants = shuffle(session.participants);
@@ -2490,6 +2554,8 @@ export class GameManager {
     const roundLabel = `${session.currentIndex + 1}/${session.items.length}`;
 
     if (session.type === 'quiz') {
+      const settings = await scoreRepository.getGroupSettings(session.groupJid);
+      const roundSec = settings.quizSeconds || config.quizRoundSeconds;
       const catName = item.categoryLabel || QUIZ_CATEGORIES[item.category] || 'Culture générale';
       const optionsBlock = item.options
         ? '\n\n' + item.options.map((opt, idx) => `*${OPTION_LETTERS[idx]}.* ${opt}`).join('\n')
@@ -2499,26 +2565,28 @@ export class GameManager {
         session.groupJid,
         `❓ *Question ${roundLabel}* — _${catName} (${item.difficulty})_\n\n` +
           `*${item.question}*${optionsBlock}\n\n` +
-          `⏳ Vous avez *${config.quizRoundSeconds} secondes* !`
+          `⏳ Vous avez *${roundSec} secondes* !`
       );
 
       session.roundTimer = setTimeout(() => {
         this.handleTimeout(session.groupJid);
-      }, config.quizRoundSeconds * 1000);
+      }, roundSec * 1000);
       return;
     }
 
     if (session.type === 'devinette') {
+      const settings = await scoreRepository.getGroupSettings(session.groupJid);
+      const riddleSec = settings.riddleSeconds || config.riddleRoundSeconds;
       await this.sendMessage(
         session.groupJid,
         `🧩 *Devinette ${roundLabel}*\n\n` +
           `_${item.riddle}_\n\n` +
-          `⏳ Vous avez *${config.riddleRoundSeconds} secondes* ! Tape *${config.prefix}indice* si vous bloquez.`
+          `⏳ Vous avez *${riddleSec} secondes* ! Tape *${config.prefix}indice* si vous bloquez.`
       );
 
       session.roundTimer = setTimeout(() => {
         this.handleTimeout(session.groupJid);
-      }, config.riddleRoundSeconds * 1000);
+      }, riddleSec * 1000);
       return;
     }
 
@@ -2661,6 +2729,10 @@ export class GameManager {
 
     if (['confession', 'bouteille', 'flag', 'chrono'].includes(session.type)) {
       return this.spicy.handleGroupMessage(session, playerJid, playerName, text, mentionedJids, messageKey);
+    }
+
+    if (session.type === 'tournoi') {
+      return this.tournament.handleGroupMessage(session, playerJid, text, messageKey);
     }
 
     if (session.type === 'voa') {

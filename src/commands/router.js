@@ -127,6 +127,10 @@ function buildAdminHelpMessage() {
     `• \`${p}stickersave [cat]\` — Enregistrer un sticker WhatsApp\n` +
     `• \`${p}oublie\` — Effacer la mémoire IA de ce groupe\n` +
     `• \`${p}animateur on/off\` — Activer/désactiver les réactions d'animatrice\n` +
+    `• \`${p}saison reset [nom]\` — Clôturer la saison, distribuer les trophées & reset scores\n` +
+    `• \`${p}config jeu off/on <jeu>\` — Désactiver/activer un jeu dans ce groupe\n` +
+    `• \`${p}config niveau <facile|normal|difficile>\` — Niveau par défaut du groupe\n` +
+    `• \`${p}config temps quiz/devinette <sec>\` — Durée des manches du groupe\n` +
     `• \`${p}statut\` — Voir l'état technique de ${config.botName}`
   );
 }
@@ -203,6 +207,9 @@ function buildHelpMessage() {
     `   • \`${p}flag\` ou \`${p}flag 10\` (ou \`${p}18\`) — Vote \`green\` 🟢 ou \`red\` 🔴 !\n\n` +
     `1️⃣9️⃣ ⚡ *Chrono Express Hot* _(Cite 3… en 25s, min 2 j.)_\n` +
     `   • \`${p}chrono\` (ou \`${p}19\`) — Balance 3 réponses chaudes avant la fin du chrono !\n\n` +
+    `2️⃣0️⃣ 🏟️ *Tournoi à élimination* _(bracket 1v1, min 4 joueurs)_\n` +
+    `   • \`${p}tournoi\` ou \`${p}tournoi calcul\` (ou \`${p}20\`) — Arbre jusqu'à la Finale !\n` +
+    `   • \`${p}tournoi groupes\` (ou \`${p}top groupes\`) — Compétition entre groupes !\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🧠 *INTELLIGENCE ARTIFICIELLE (${config.botName.toUpperCase()})*\n` +
     `• \`Yuri, <ta question>\` ou \`${p}ia <question>\` — Discute & raisonne avec Yuri\n` +
@@ -215,8 +222,8 @@ function buildHelpMessage() {
     `• \`${p}regles <jeu>\` — Lire les règles détaillées (ex: \`${p}regles voa\`)\n` +
     `• \`moi\` — S'inscrire à un jeu de soirée • \`prêt\` / \`go\` — Démarrer\n` +
     `• \`${p}indice\` (joker 50/50) • \`${p}skip\` (passer) • \`${p}stop\` (arrêter) • \`${p}partie\` (statut en cours)\n` +
-    `• \`${p}top\` (groupe) • \`${p}top global\` • \`${p}profil\` • \`${p}vip\` (avantages Top 3)\n` +
-    `• \`${p}montitre <surnom>\` — Titre perso réservé au Top 3\n` +
+    `• \`${p}top\` (groupe) • \`${p}top global\` • \`${p}top groupes\` • \`${p}profil [@ami]\`\n` +
+    `• \`${p}saison\` • \`${p}trophees [@ami]\` • \`${p}config\` • \`${p}vip\` • \`${p}montitre <surnom>\`\n` +
     `• \`${p}st [cat]\` • \`${p}stickers\` — Stickers de Yuri\n\n` +
     `👑 _Créée par *${config.ownerName}*_`
   );
@@ -408,6 +415,7 @@ export async function handleIncomingMessage({
       17: 'compatibilite',
       18: 'flag',
       19: 'chrono',
+      20: 'tournoi',
     };
     const cmd = numShortcuts[rawCmd] || rawCmd.toLowerCase();
 
@@ -489,7 +497,36 @@ export async function handleIncomingMessage({
         return;
       }
 
-      switch (cmd) {
+      // Vérifie si le jeu est désactivé dans les réglages de ce groupe (!config jeu off <jeu>)
+    const CMD_TO_GAME = {
+      quiz: 'quiz', quizz: 'quiz', quizia: 'quiz', quizai: 'quiz',
+      devinette: 'devinette', devinettes: 'devinette', enigme: 'devinette',
+      pendu: 'pendu', hangman: 'pendu',
+      anagramme: 'anagramme', anagrammes: 'anagramme', anagram: 'anagramme', mot: 'anagramme',
+      calcul: 'calcul', math: 'calcul', maths: 'calcul',
+      morpion: 'morpion', tictactoe: 'morpion', ttt: 'morpion',
+      puissance4: 'puissance4', p4: 'puissance4', c4: 'puissance4', connect4: 'puissance4',
+      voa: 'voa', verite: 'voa', vérité: 'voa', action: 'voa', actionverite: 'voa', cap: 'voa',
+      jenaijamais: 'jenaijamais', jnj: 'jenaijamais', jamais: 'jenaijamais',
+      quiest: 'quiest', qui: 'quiest', susceptible: 'quiest',
+      kmk: 'kmk', kissmarrykill: 'kmk',
+      tupreferes: 'tupreferes', tp: 'tupreferes', dilemme: 'tupreferes',
+      lg: 'loupgarou', loupgarou: 'loupgarou', loup: 'loupgarou', werewolf: 'loupgarou',
+      infiltre: 'infiltre', infiltré: 'infiltre', undercover: 'infiltre', espion: 'infiltre',
+      confession: 'confession', confessions: 'confession',
+      bouteille: 'bouteille', bottle: 'bouteille',
+      compatibilite: 'compatibilite', compatibilité: 'compatibilite', compat: 'compatibilite',
+      flag: 'flag', greenflag: 'flag', redflag: 'flag',
+      chrono: 'chrono', top3hot: 'chrono',
+      tournoi: 'tournoi', tournament: 'tournoi', bracket: 'tournoi',
+    };
+    const requestedGame = CMD_TO_GAME[cmd];
+    if (requestedGame && !(cmd === 'tournoi' && normalizeText(args[0] || '') === 'groupes')) {
+      const allowed = await gameManager.ensureGameAllowed(chatJid, requestedGame);
+      if (!allowed) return;
+    }
+
+    switch (cmd) {
         case 'admin':
         case 'owner': {
           const targetChat = chatJid.endsWith('@g.us')
@@ -871,6 +908,7 @@ export async function handleIncomingMessage({
       'compatibilite', 'compatibilité', 'compat',
       'flag', 'greenflag', 'redflag',
       'chrono', 'top3hot',
+      'tournoi', 'tournament', 'bracket',
       'defi', 'défi', 'quotidien', 'daily',
       'rejoindre', 'join', 'moi',
       'indice', 'hint', 'skip', 'passer', 'stop', 'arreter',
@@ -885,6 +923,35 @@ export async function handleIncomingMessage({
         await sendMessage(chatJid, buildBannedRebuke(senderJid), [senderJid]);
       }
       return;
+    }
+
+    // Vérifie si le jeu est désactivé dans les réglages de ce groupe (!config jeu off <jeu>)
+    const CMD_TO_GAME = {
+      quiz: 'quiz', quizz: 'quiz', quizia: 'quiz', quizai: 'quiz',
+      devinette: 'devinette', devinettes: 'devinette', enigme: 'devinette',
+      pendu: 'pendu', hangman: 'pendu',
+      anagramme: 'anagramme', anagrammes: 'anagramme', anagram: 'anagramme', mot: 'anagramme',
+      calcul: 'calcul', math: 'calcul', maths: 'calcul',
+      morpion: 'morpion', tictactoe: 'morpion', ttt: 'morpion',
+      puissance4: 'puissance4', p4: 'puissance4', c4: 'puissance4', connect4: 'puissance4',
+      voa: 'voa', verite: 'voa', vérité: 'voa', action: 'voa', actionverite: 'voa', cap: 'voa',
+      jenaijamais: 'jenaijamais', jnj: 'jenaijamais', jamais: 'jenaijamais',
+      quiest: 'quiest', qui: 'quiest', susceptible: 'quiest',
+      kmk: 'kmk', kissmarrykill: 'kmk',
+      tupreferes: 'tupreferes', tp: 'tupreferes', dilemme: 'tupreferes',
+      lg: 'loupgarou', loupgarou: 'loupgarou', loup: 'loupgarou', werewolf: 'loupgarou',
+      infiltre: 'infiltre', infiltré: 'infiltre', undercover: 'infiltre', espion: 'infiltre',
+      confession: 'confession', confessions: 'confession',
+      bouteille: 'bouteille', bottle: 'bouteille',
+      compatibilite: 'compatibilite', compatibilité: 'compatibilite', compat: 'compatibilite',
+      flag: 'flag', greenflag: 'flag', redflag: 'flag',
+      chrono: 'chrono', top3hot: 'chrono',
+      tournoi: 'tournoi', tournament: 'tournoi', bracket: 'tournoi',
+    };
+    const requestedGame = CMD_TO_GAME[cmd];
+    if (requestedGame && !(cmd === 'tournoi' && normalizeText(args[0] || '') === 'groupes')) {
+      const allowed = await gameManager.ensureGameAllowed(chatJid, requestedGame);
+      if (!allowed) return;
     }
 
     switch (cmd) {
@@ -961,6 +1028,7 @@ export async function handleIncomingMessage({
           compat: 'compatibilite',
           flag: 'flag',
           chrono: 'chrono',
+          tournoi: 'tournoi',
         };
         const resolved = aliasMap[key];
         if (!resolved) {
@@ -1348,6 +1416,195 @@ export async function handleIncomingMessage({
         await gameManager.startChrono(chatJid, groupName, senderJid, senderName, senderAltJid);
         return;
 
+      case 'tournoi':
+      case 'tournament':
+      case 'bracket': {
+        const sub = normalizeText(args[0] || '');
+        if (sub === 'groupes' || sub === 'groupe' || sub === 'inter') {
+          const rows = await scoreRepository.getGroupCompetitionLeaderboard(10);
+          if (rows.length === 0) {
+            await sendMessage(chatJid, `🏟️ Aucun groupe n'a encore marqué de points pour la compétition inter-groupes !`);
+            return;
+          }
+          const lines = rows.map((r, i) => {
+            const medal = MEDALS[i] || `${i + 1}.`;
+            return `${medal} *${r.group_name}* — *${r.total_points} pts* (${r.active_players} joueur${r.active_players > 1 ? 's' : ''}, record série 🔥 ${r.best_streak})`;
+          });
+          await sendMessage(
+            chatJid,
+            `🏟️ *COMPÉTITION INTER-GROUPES (Top 10)*\n\n${lines.join('\n')}`
+          );
+          return;
+        }
+        await gameManager.startTournament(chatJid, groupName, senderJid, senderName, args);
+        return;
+      }
+
+      case 'saison':
+      case 'season':
+      case 'nouvellesaison': {
+        const sub = normalizeText(args[0] || '');
+        if (cmd === 'nouvellesaison' || sub === 'reset' || sub === 'nouvelle' || sub === 'new') {
+          if (!isOwner) {
+            await sendMessage(chatJid, `🔒 Commande réservée exclusivement à l'admin.`);
+            return;
+          }
+          const customName =
+            cmd === 'nouvellesaison' ? args.join(' ').trim() : args.slice(1).join(' ').trim();
+          const res = await scoreRepository.startNewSeason(customName);
+          const podium =
+            res.endedSeason.globalTop3.length > 0
+              ? res.endedSeason.globalTop3
+                  .map((r, i) => `${MEDALS[i] || '•'} *${r.displayName}* — *${r.points} pts*`)
+                  .join('\n')
+              : '_Aucun score enregistré._';
+          await sendMessage(
+            chatJid,
+            `🏆 *CLÔTURE DE ${res.endedSeason.name.toUpperCase()} !*\n\n` +
+              `👑 *Podium Global archivé :*\n${podium}\n\n` +
+              `🎖️ *${res.trophiesAwarded} trophée(s)* attribués automatiquement !\n` +
+              `🚀 *${res.newSeason.name}* démarre maintenant — tous les scores repartent à zéro !`
+          );
+          return;
+        }
+
+        const state = await scoreRepository.getSeasonState();
+        const cur = state.currentSeason;
+        const daysActive = Math.max(
+          1,
+          Math.floor((Date.now() - new Date(cur.startedAt).getTime()) / (86400 * 1000)) + 1
+        );
+        const lastHist = state.history?.[0];
+        const hallBlock = lastHist?.globalTop3?.length
+          ? `\n\n🏛️ *Hall of Fame (${lastHist.name}) :*\n` +
+            lastHist.globalTop3
+              .map((r, i) => `${MEDALS[i] || '•'} *${r.displayName}* (${r.points} pts)`)
+              .join('\n')
+          : '';
+
+        await sendMessage(
+          chatJid,
+          `🗓️ *SAISON EN COURS — ${cur.name.toUpperCase()}*\n\n` +
+            `• Saison n° : *#${cur.number}*\n` +
+            `• En cours depuis : *${daysActive} jour${daysActive > 1 ? 's' : ''}*\n` +
+            `• Trophées : tape \`${p}trophees\` pour voir tes badges !` +
+            hallBlock
+        );
+        return;
+      }
+
+      case 'trophees':
+      case 'trophées':
+      case 'trophee':
+      case 'badges': {
+        const targetJid = (mentionedJids[0] || senderJid).replace(/:\d+@/, '@');
+        const trophies = await scoreRepository.getPlayerTrophies(targetJid);
+        if (trophies.length === 0) {
+          await sendMessage(
+            chatJid,
+            `🏅 ${mentionTag(targetJid)} n'a pas encore de trophée.\n_Termine dans le Top 3 d'une saison ou remporte un \`${p}tournoi\` pour débloquer des badges permanents !_`,
+            [targetJid]
+          );
+          return;
+        }
+        const lines = trophies.map((t) => `${t.badge || '🏆'} *${t.label}*`);
+        await sendMessage(
+          chatJid,
+          `🏆 *TROPHÉES & BADGES DE ${mentionTag(targetJid)} (${trophies.length})*\n\n${lines.join('\n')}`,
+          [targetJid]
+        );
+        return;
+      }
+
+      case 'config':
+      case 'reglages':
+      case 'réglages': {
+        const sub = normalizeText(args[0] || '');
+        if (!sub) {
+          const s = await scoreRepository.getGroupSettings(chatJid);
+          const disabledStr = s.disabledGames.length > 0 ? s.disabledGames.join(', ') : '_Aucun (tous actifs)_';
+          await sendMessage(
+            chatJid,
+            `⚙️ *RÉGLAGES DE CE GROUPE*\n\n` +
+              `• 🎚️ Niveau par défaut : *${s.defaultDifficulty}*\n` +
+              `• ⏱️ Durée manche Quiz : *${s.quizSeconds}s*\n` +
+              `• ⏱️ Durée manche Devinette : *${s.riddleSeconds}s*\n` +
+              `• 🚫 Jeux désactivés : ${disabledStr}`
+          );
+          return;
+        }
+
+        if (!isOwner) {
+          await sendMessage(chatJid, `🔒 Modification des réglages réservée exclusivement à l'admin.`);
+          return;
+        }
+
+        if (sub === 'reset') {
+          await scoreRepository.resetGroupSettings(chatJid);
+          await sendMessage(chatJid, `♻️ Réglages de ce groupe remis par défaut !`);
+          return;
+        }
+
+        if (sub === 'niveau' || sub === 'difficulte' || sub === 'difficulty') {
+          const lvl = normalizeText(args[1] || '');
+          if (!['facile', 'normal', 'difficile'].includes(lvl)) {
+            await sendMessage(chatJid, `⚠️ Usage : \`${p}config niveau facile|normal|difficile\``);
+            return;
+          }
+          await scoreRepository.updateGroupSettings(chatJid, { defaultDifficulty: lvl });
+          await sendMessage(chatJid, `✅ Niveau par défaut de ce groupe réglé sur *${lvl}* !`);
+          return;
+        }
+
+        if (sub === 'temps' || sub === 'duree' || sub === 'chrono') {
+          const target = normalizeText(args[1] || '');
+          const secs = Number(args[2]);
+          if (target === 'quiz' && secs >= 10 && secs <= 90) {
+            await scoreRepository.updateGroupSettings(chatJid, { quizSeconds: secs });
+            await sendMessage(chatJid, `✅ Durée des manches de *Quiz* réglée sur *${secs}s* dans ce groupe !`);
+            return;
+          }
+          if ((target === 'devinette' || target === 'devinettes') && secs >= 15 && secs <= 120) {
+            await scoreRepository.updateGroupSettings(chatJid, { riddleSeconds: secs });
+            await sendMessage(chatJid, `✅ Durée des manches de *Devinettes* réglée sur *${secs}s* dans ce groupe !`);
+            return;
+          }
+          await sendMessage(
+            chatJid,
+            `⚠️ Usage :\n• \`${p}config temps quiz 20\` (10-90s)\n• \`${p}config temps devinette 60\` (15-120s)`
+          );
+          return;
+        }
+
+        if (sub === 'jeu' || sub === 'jeux' || sub === 'game') {
+          const action = normalizeText(args[1] || '');
+          const rawGame = normalizeText(args[2] || '');
+          const canonical = CMD_TO_GAME[rawGame] || rawGame;
+          if (!['on', 'off', 'activer', 'desactiver'].includes(action) || !canonical) {
+            await sendMessage(chatJid, `⚠️ Usage : \`${p}config jeu off voa\` ou \`${p}config jeu on voa\``);
+            return;
+          }
+          const cur = await scoreRepository.getGroupSettings(chatJid);
+          const set = new Set(cur.disabledGames);
+          if (action === 'off' || action === 'desactiver') {
+            set.add(canonical);
+            await scoreRepository.updateGroupSettings(chatJid, { disabledGames: [...set] });
+            await sendMessage(chatJid, `🚫 Jeu *${canonical}* désactivé dans ce groupe !`);
+          } else {
+            set.delete(canonical);
+            await scoreRepository.updateGroupSettings(chatJid, { disabledGames: [...set] });
+            await sendMessage(chatJid, `✅ Jeu *${canonical}* réactivé dans ce groupe !`);
+          }
+          return;
+        }
+
+        await sendMessage(
+          chatJid,
+          `⚠️ Options \`${p}config\` : \`jeu on/off <nom>\`, \`niveau <facile|normal|difficile>\`, \`temps quiz/devinette <sec>\`, \`reset\`.`
+        );
+        return;
+      }
+
       case 'moi':
       case 'rejoindre':
       case 'join': {
@@ -1374,7 +1631,22 @@ export async function handleIncomingMessage({
       case 'top':
       case 'classement':
       case 'leaderboard': {
-        const isGlobal = args[0]?.toLowerCase() === 'global';
+        const subArg = args[0]?.toLowerCase();
+        if (subArg === 'groupes' || subArg === 'groupe') {
+          const rows = await scoreRepository.getGroupCompetitionLeaderboard(10);
+          if (rows.length === 0) {
+            await sendMessage(chatJid, `🏟️ Aucun groupe n'a encore marqué de points !`);
+            return;
+          }
+          const lines = rows.map((r, i) => {
+            const medal = MEDALS[i] || `${i + 1}.`;
+            return `${medal} *${r.group_name}* — *${r.total_points} pts* (${r.active_players} joueur${r.active_players > 1 ? 's' : ''}, record série 🔥 ${r.best_streak})`;
+          });
+          await sendMessage(chatJid, `🏟️ *CLASSEMENT INTER-GROUPES (Top 10)*\n\n${lines.join('\n')}`);
+          return;
+        }
+
+        const isGlobal = subArg === 'global';
         if (isGlobal) {
           const rows = await scoreRepository.getGlobalLeaderboard(10);
           if (rows.length === 0) {
@@ -1469,34 +1741,69 @@ export async function handleIncomingMessage({
       case 'profil':
       case 'score':
       case 'stats': {
-        const [profile, vip] = await Promise.all([
-          scoreRepository.getPlayerProfile(chatJid, senderJid),
-          scoreRepository.getPlayerVipStatus(chatJid, senderJid),
+        const targetJid = (mentionedJids[0] || senderJid).replace(/:\d+@/, '@');
+        const [profile, vip, trophies, favStats, seasonState] = await Promise.all([
+          scoreRepository.getPlayerProfile(chatJid, targetJid),
+          scoreRepository.getPlayerVipStatus(chatJid, targetJid),
+          scoreRepository.getPlayerTrophies(targetJid),
+          scoreRepository.getPlayerFavoriteGame(targetJid),
+          scoreRepository.getSeasonState(),
         ]);
-        if (!profile) {
+        if (!profile && trophies.length === 0 && favStats.totalPlays === 0) {
           await sendMessage(
             chatJid,
-            `📊 ${mentionTag(senderJid)}, tu n'as pas encore de points dans ce groupe. Lance *${p}aide* pour jouer !`,
-            [senderJid]
+            `📊 ${mentionTag(targetJid)} n'a pas encore de points dans ce groupe. Lance *${p}aide* pour jouer !`,
+            [targetJid]
           );
           return;
         }
 
+        const GAME_NAMES = {
+          quiz: '🎯 Quiz',
+          devinette: '🧩 Devinettes',
+          pendu: '🪢 Pendu',
+          anagramme: '🔤 Anagrammes',
+          calcul: '🧮 Calcul Mental',
+          morpion: '❌⭕ Morpion',
+          puissance4: '🔴🟡 Puissance 4',
+          loupgarou: '🐺 Loup-Garou',
+          infiltre: '🕵️‍♂️ L’Infiltré',
+          confession: '💌 Confessions',
+          chrono: '⚡ Chrono Hot',
+          tournoi: '🏟️ Tournoi',
+          defi: '📅 Défi Quotidien',
+        };
+
         const badgeBlock = vip.badgesText ? `🏅 *Statut VIP :* ${vip.badgesText}\n` : '';
+        const seasonLine = `🗓️ *Saison :* ${seasonState.currentSeason.name}\n`;
         const rankLine = `🏆 Rang Groupe : *${vip.groupRank ? `#${vip.groupRank}` : 'Hors Top 3'}* | 🌍 Global : *${vip.globalRank ? `#${vip.globalRank}` : 'Hors Top 3'}*\n`;
+        const favLabel = favStats.favorite
+          ? `${GAME_NAMES[favStats.favorite] || favStats.favorite} (${favStats.count}×)`
+          : '_Pas encore défini_';
+        const trophyLine =
+          trophies.length > 0
+            ? `🎖️ *Trophées (${trophies.length}) :* ${trophies.slice(0, 4).map((t) => `${t.badge} ${t.label}`).join(' • ')}\n`
+            : `🎖️ *Trophées :* _Aucun encore_\n`;
+        const rel = yuriBrain.getRelationship(targetJid);
+        const yuriLine =
+          rel && rel.opinion && !isOwnerSender(targetJid)
+            ? `💬 *Relation Yuri :* ${rel.vibe} (${rel.affinity > 0 ? `+${rel.affinity}` : rel.affinity}/10)\n`
+            : '';
 
         await sendMessage(
           chatJid,
-          `📊 *Profil de ${mentionTag(senderJid)}*\n\n` +
+          `📊 *PROFIL COMPLET DE ${mentionTag(targetJid)}*\n\n` +
+            seasonLine +
             badgeBlock +
             rankLine +
-            `⭐ Points : *${profile.points}*\n` +
-            `🎯 Quiz réussis : *${profile.quiz_correct}*\n` +
-            `🧩 Devinettes réussies : *${profile.riddle_correct}*\n` +
-            `🏆 Parties gagnées : *${profile.games_won}*\n` +
-            `🔥 Série actuelle : *${profile.current_streak}* (record : *${profile.best_streak}*)\n` +
+            `⭐ Points : *${profile?.points ?? 0}* | 🏆 Victoires : *${profile?.games_won ?? 0}*\n` +
+            `🔥 Série actuelle : *${profile?.current_streak ?? 0}* (record : *${profile?.best_streak ?? 0}*)\n` +
+            `🎯 Quiz : *${profile?.quiz_correct ?? 0}* | 🧩 Devinettes : *${profile?.riddle_correct ?? 0}* | 🎮 Actions scorées : *${favStats.totalPlays}*\n` +
+            `❤️ *Jeu favori :* ${favLabel}\n` +
+            trophyLine +
+            yuriLine +
             `🛡️ Secondes Chances Quiz : *${vip.maxQuizSecondChances}* | 🃏 Jokers : *${vip.maxJokers}* / partie`,
-          [senderJid]
+          [targetJid]
         );
         return;
       }

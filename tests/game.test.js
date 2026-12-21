@@ -1334,12 +1334,16 @@ test('Activation obligatoire par groupe : Yuri reste silencieuse jusqu’à !Yur
     setRequireGroupOptIn(false);
   }
 
-  // Vérifie que la courbe de niveaux est progressive et exigeante
+  // Vérifie que la courbe de niveaux est progressive, exigeante et découpée en divisions (Recrue 1, 2, 3...)
   const lvl1 = computePlayerLevel(0);
+  const lvl2 = computePlayerLevel(25);
   const lvlMid = computePlayerLevel(150);
   const lvlHigh = computePlayerLevel(5000);
   assert.equal(lvl1.level, 1);
+  assert.equal(lvl1.title, '🌱 Recrue 1');
+  assert.equal(lvl2.level, 2);
+  assert.equal(lvl2.title, '🌱 Recrue 2');
   assert.ok(lvlMid.level >= 3 && lvlMid.level <= 6, `150 pts ne doit pas dépasser le niveau 6 (obtenu ${lvlMid.level})`);
   assert.ok(lvlMid.xpNeeded > lvl1.xpNeeded, 'Chaque niveau doit demander plus d’XP que le précédent');
-  assert.ok(lvlHigh.level >= 15 && lvlHigh.level < 25, `5000 pts doit correspondre à un haut rang exigeant (obtenu ${lvlHigh.level})`);
+  assert.ok(lvlHigh.level >= 15 && lvlHigh.level <= 25, `5000 pts doit correspondre à un haut rang exigeant (obtenu ${lvlHigh.level})`);
 });

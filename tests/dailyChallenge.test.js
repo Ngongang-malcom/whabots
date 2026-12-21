@@ -85,4 +85,19 @@ test('Le défi quotidien accepte les réponses, récompense une seule fois et cl
     sendMessage,
   });
   assert.ok(sent.some((message) => message.text.includes('CLASSEMENT DU DÉFI QUOTIDIEN')));
+
+  // Vérifie le planificateur automatique du Défi Quotidien (09h00 -> 21h30 heure du Cameroun)
+  await scoreRepository.saveEnabledGroups([groupJid]);
+  const before9am = await scoreRepository.getDailyChallengeBroadcastPlan(new Date('2026-12-22T07:30:00+01:00'));
+  assert.equal(before9am.inWindow, false);
+  assert.equal(before9am.pendingGroups.length, 0);
+
+  const at9am = await scoreRepository.getDailyChallengeBroadcastPlan(new Date('2026-12-22T09:05:00+01:00'));
+  assert.equal(at9am.inWindow, true);
+  assert.ok(at9am.pendingGroups.includes(groupJid));
+
+  await scoreRepository.markDailyChallengeBroadcastSent(groupJid, at9am.dateKey);
+  const afterSent = await scoreRepository.getDailyChallengeBroadcastPlan(new Date('2026-12-22T10:00:00+01:00'));
+  assert.equal(afterSent.pendingGroups.includes(groupJid), false);
+  assert.equal(afterSent.alreadySentGroups.includes(groupJid), true);
 });

@@ -24,6 +24,22 @@ async function checkScheduledCompetitions() {
       );
     }
 
+    // Publication automatique du Défi Quotidien (dès 09h00 heure du Cameroun) dans tous les groupes actifs (!Yuri on)
+    const dailyPlan = await scoreRepository.getDailyChallengeBroadcastPlan();
+    for (const gJid of dailyPlan.alreadySentGroups || []) {
+      if (!isGroupPaused(gJid)) {
+        await sessionManager.autoPublishDailyChallenge(gJid, { silentWarmOnly: true }).catch(() => {});
+      }
+    }
+    for (const gJid of dailyPlan.pendingGroups || []) {
+      if (isGroupPaused(gJid)) continue;
+      const published = await sessionManager.autoPublishDailyChallenge(gJid).catch(() => false);
+      if (published) {
+        await scoreRepository.markDailyChallengeBroadcastSent(gJid, dailyPlan.dateKey);
+        console.log(`🌞 Défi quotidien publié automatiquement dans ${gJid} (${dailyPlan.dateKey})`);
+      }
+    }
+
     const enabledGroups = await scoreRepository.getWeeklyEnabledGroups();
 
     const weeklyEvent = await scoreRepository.advanceWeeklyTournamentIfNeeded();

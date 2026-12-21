@@ -101,6 +101,8 @@ class ScoreRepository {
     this.dailyStreaksLoaded = false;
     this.memoryPlayerAchievements = {}; // cleanJid -> string[] (achievement ids)
     this.playerAchievementsLoaded = false;
+    this.memoryDailyBroadcast = { date: null, sentGroups: [] };
+    this.dailyBroadcastLoaded = false;
 
     if (this.useSupabase) {
       this.supabase = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
@@ -794,6 +796,66 @@ class ScoreRepository {
       };
     }
     return { status: 'already_completed' };
+  }
+
+  /**
+   * Planificateur automatique du Défi Quotidien (dès 09h00 jusqu'à 21h30 heure du Cameroun).
+   * Retourne { dateKey, pendingGroups, alreadySentGroups } parmi les groupes actifs (!Yuri on).
+   */
+  async getDailyChallengeBroadcastPlan(now = new Date()) {
+    const { dateKey, totalMinutes } = getCameroonClock(now);
+    const START_MIN = 9 * 60; // 09h00 Africa/Douala
+    const END_MIN = 21 * 60 + 30; // 21h30 Africa/Douala
+
+    if (this.useSupabase && !this.dailyBroadcastLoaded) {
+      const { data } = await this.supabase
+        .from('whatsapp_auth')
+        .select('value')
+        .eq('key', 'bot::daily_challenge_broadcasts')
+        .maybeSingle();
+      if (data?.value && typeof data.value === 'object') {
+        this.memoryDailyBroadcast = {
+          date: data.value.date || null,
+          sentGroups: Array.isArray(data.value.sentGroups) ? data.value.sentGroups : [],
+        };
+      }
+      this.dailyBroadcastLoaded = true;
+    }
+
+    if (this.memoryDailyBroadcast.date !== dateKey) {
+      this.memoryDailyBroadcast = { date: dateKey, sentGroups: [] };
+      if (this.useSupabase) {
+        await this.supabase
+          .from('whatsapp_auth')
+          .upsert({ key: 'bot::daily_challenge_broadcasts', value: this.memoryDailyBroadcast }, { onConflict: 'key' });
+      }
+    }
+
+    const enabledGroups = (await this.loadEnabledGroups()).filter((g) => g && g.endsWith('@g.us'));
+    const sentSet = new Set(this.memoryDailyBroadcast.sentGroups);
+    const alreadySentGroups = enabledGroups.filter((g) => sentSet.has(g));
+
+    if (totalMinutes < START_MIN || totalMinutes > END_MIN) {
+      return { dateKey, inWindow: false, pendingGroups: [], alreadySentGroups };
+    }
+
+    const pendingGroups = enabledGroups.filter((g) => !sentSet.has(g));
+    return { dateKey, inWindow: true, pendingGroups, alreadySentGroups };
+  }
+
+  async markDailyChallengeBroadcastSent(groupJid, dateKey) {
+    if (!groupJid) return;
+    if (this.memoryDailyBroadcast.date !== dateKey) {
+      this.memoryDailyBroadcast = { date: dateKey, sentGroups: [] };
+    }
+    if (!this.memoryDailyBroadcast.sentGroups.includes(groupJid)) {
+      this.memoryDailyBroadcast.sentGroups.push(groupJid);
+      if (this.useSupabase) {
+        await this.supabase
+          .from('whatsapp_auth')
+          .upsert({ key: 'bot::daily_challenge_broadcasts', value: this.memoryDailyBroadcast }, { onConflict: 'key' });
+      }
+    }
   }
 
   async getDailyChallengeLeaderboard(groupJid, challengeDate, limit = 10) {

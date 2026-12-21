@@ -721,31 +721,47 @@ export class GameManager {
     return true;
   }
 
-  async startDailyChallenge(groupJid, groupName) {
-    if (this.hasActiveGame(groupJid)) {
-      await this.sendMessage(
-        groupJid,
-        `⚠️ Termine d'abord la partie en cours avant de lancer le défi quotidien.`
-      );
-      return;
-    }
-
+  async warmDailyChallengeSession(groupJid, groupName = 'Groupe WhatsApp') {
+    const today = getDailyChallenge().date;
+    const existing = this.dailyChallengeSessions.get(groupJid);
+    if (existing && existing.date === today) return existing;
     const challenge = await resolveDailyChallenge(
       new Date(),
       scoreRepository.useSupabase ? scoreRepository.supabase : null
     );
-    this.dailyChallengeSessions.set(groupJid, { ...challenge, groupName });
+    const session = { ...challenge, groupName };
+    this.dailyChallengeSessions.set(groupJid, session);
+    return session;
+  }
+
+  async startDailyChallenge(groupJid, groupName, { isAutoBroadcast = false } = {}) {
+    if (this.hasActiveGame(groupJid)) {
+      if (!isAutoBroadcast) {
+        await this.sendMessage(
+          groupJid,
+          `⚠️ Termine d'abord la partie en cours avant de lancer le défi quotidien.`
+        );
+      }
+      return false;
+    }
+
+    const challenge = await this.warmDailyChallengeSession(groupJid, groupName);
     const options = challenge.options
       .map((option, index) => `${OPTION_LETTERS[index]}. ${option}`)
       .join('\n');
 
+    const titleLine = isAutoBroadcast
+      ? `🌞📅 *DÉFI QUOTIDIEN DU JOUR (${challenge.date}) !*`
+      : `🌞 *DÉFI QUOTIDIEN — ${challenge.date}*`;
+
     await this.sendMessage(
       groupJid,
-      `🌞 *DÉFI QUOTIDIEN — ${challenge.date}*\n\n` +
-        `🎯 ${challenge.question}\n\n${options}\n\n` +
-        `Réponds par *A, B, C ou D* (ou par la réponse). Une bonne réponse par joueur compte pour le classement du jour.\n` +
-        `Tape *${config.prefix}defi top* pour voir le classement !`
+      `${titleLine}\n\n` +
+        `🎯 *${challenge.question}*\n\n${options}\n\n` +
+        `👉 Réponds directement par *A, B, C ou D* (+1 pt du jour, *+2 XP permanents* & bonus de *série quotidienne* 🔥) !\n` +
+        `_Classement du jour : \`${config.prefix}defi top\`_`
     );
+    return true;
   }
 
   async handleDailyChallengeAnswer({

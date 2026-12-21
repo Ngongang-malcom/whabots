@@ -678,4 +678,26 @@ export class SessionManager {
     }
     return true;
   }
+
+  /**
+   * Publie automatiquement le Défi Quotidien dans un groupe actif (si aucune partie n'est en cours).
+   */
+  async autoPublishDailyChallenge(groupJid, { silentWarmOnly = false } = {}) {
+    const runtime = [...this.sessions.values()].find((s) => s.connected && s.sock && !s.stopped);
+    if (!runtime?.gameManager || !groupJid?.endsWith('@g.us')) return false;
+
+    let groupName = 'Groupe WhatsApp';
+    try {
+      const metadata = await runtime.sock.groupMetadata(groupJid);
+      if (metadata?.subject) groupName = metadata.subject;
+    } catch {}
+
+    if (silentWarmOnly) {
+      await runtime.gameManager.warmDailyChallengeSession(groupJid, groupName);
+      return true;
+    }
+
+    if (runtime.gameManager.hasActiveGame(groupJid)) return false;
+    return runtime.gameManager.startDailyChallenge(groupJid, groupName, { isAutoBroadcast: true });
+  }
 }

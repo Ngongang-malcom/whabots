@@ -430,6 +430,28 @@ export class GameManager {
     this.infiltre = new InfiltreController(this);
     this.spicy = new SpicyGamesController(this);
     this.tournament = new TournamentController(this);
+
+    // Félicite automatiquement tout joueur qui franchit un nouveau niveau / grade
+    scoreRepository.setLevelUpHandler((evt) => this.handlePlayerLevelUp(evt));
+  }
+
+  async handlePlayerLevelUp({ groupJid, playerJid, from, to, totalPoints, isMajorTierUp }) {
+    if (!groupJid || !playerJid || !to) return;
+    const tag = `@${String(playerJid).split('@')[0]}`;
+    const msg = isMajorTierUp
+      ? `🏆🎉 *PROMOTION DE LIGUE !*\n\n` +
+        `Incroyable ${tag} ! Tu quittes *${from.title}* et tu entres dans *${to.title}* (*Niveau ${to.level}*) ! 🔥👑\n` +
+        `⭐ Total : *${totalPoints} pts* • Prochain palier : *${to.xpNeeded} XP*\n` +
+        `_Respect total, tout le groupe te regarde grimper ! 💅✨_`
+      : `🎉⬆️ *PASSAGE DE NIVEAU !*\n\n` +
+        `Bravo ${tag} ! Tu viens de passer *Niveau ${to.level} — ${to.title}* ! 🔥\n` +
+        `⭐ Total : *${totalPoints} pts* • Prochain palier : *${to.xpNeeded} XP*\n` +
+        `_Continue comme ça, tu gères ! 💪✨_`;
+
+    await this.sendMessage(groupJid, msg, [playerJid]);
+    if (isMajorTierUp) {
+      this.sendMoodSticker(groupJid, 'bravo', { force: true });
+    }
   }
 
   /**

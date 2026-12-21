@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { config } from '../config.js';
 import { DARES, TRUTHS } from '../data/truthOrDare.js';
+import { computePlayerLevel } from '../utils/levels.js';
 import {
   DAILY_BONUS_GAMES,
   WEEKLY_CHAMPION_PERKS_TEXT,
@@ -71,6 +72,7 @@ class ScoreRepository {
     this.playerGameStatsLoaded = false;
     this.weeklyTournamentLoaded = false;
     this.weeklyEnabledGroupsLoaded = false;
+    this.levelUpHandler = null;
 
     if (this.useSupabase) {
       this.supabase = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
@@ -89,6 +91,29 @@ class ScoreRepository {
 
   getMode() {
     return this.useSupabase ? 'supabase' : 'memory';
+  }
+
+  setLevelUpHandler(handler) {
+    this.levelUpHandler = typeof handler === 'function' ? handler : null;
+  }
+
+  notifyIfLevelUp({ groupJid, playerJid, playerName, prevPoints, nextPoints }) {
+    const prevRank = computePlayerLevel(prevPoints || 0);
+    const nextRank = computePlayerLevel(nextPoints || 0);
+    if (nextRank.level <= prevRank.level) return null;
+    const event = {
+      groupJid,
+      playerJid,
+      playerName: playerName || String(playerJid || '').split('@')[0],
+      from: prevRank,
+      to: nextRank,
+      totalPoints: nextPoints,
+      isMajorTierUp: nextRank.tierIdx > prevRank.tierIdx,
+    };
+    if (this.levelUpHandler && groupJid) {
+      Promise.resolve(this.levelUpHandler(event)).catch(() => {});
+    }
+    return event;
   }
 
   async ensureGroupName(groupJid, groupName) {
@@ -253,10 +278,12 @@ class ScoreRepository {
         best_streak: 0,
       };
 
+      const prevPoints = existing.points || 0;
+      const nextPoints = prevPoints + points;
       const nextStreak = existing.current_streak + 1;
       const updated = {
         ...existing,
-        points: existing.points + points,
+        points: nextPoints,
         quiz_correct: existing.quiz_correct + (isQuiz ? 1 : 0),
         riddle_correct: existing.riddle_correct + (isRiddle ? 1 : 0),
         current_streak: nextStreak,
@@ -265,6 +292,7 @@ class ScoreRepository {
       this.memoryScores.set(key, updated);
       this.trackPlayerGameActivity(playerJid, gameType).catch(() => {});
       this.recordWeeklyTournamentPoints({ groupJid, playerJid, playerName, gameType, points }).catch(() => {});
+      this.notifyIfLevelUp({ groupJid, playerJid, playerName, prevPoints, nextPoints });
       return updated;
     }
 
@@ -280,11 +308,13 @@ class ScoreRepository {
       return null;
     }
 
+    const prevPoints = existing?.points || 0;
+    const nextPoints = prevPoints + points;
     const currentStreak = (existing?.current_streak || 0) + 1;
     const payload = {
       group_jid: groupJid,
       player_jid: playerJid,
-      points: (existing?.points || 0) + points,
+      points: nextPoints,
       quiz_correct: (existing?.quiz_correct || 0) + (isQuiz ? 1 : 0),
       riddle_correct: (existing?.riddle_correct || 0) + (isRiddle ? 1 : 0),
       games_won: existing?.games_won || 0,
@@ -305,6 +335,7 @@ class ScoreRepository {
 
     this.trackPlayerGameActivity(playerJid, gameType).catch(() => {});
     this.recordWeeklyTournamentPoints({ groupJid, playerJid, playerName, gameType, points }).catch(() => {});
+    this.notifyIfLevelUp({ groupJid, playerJid, playerName, prevPoints, nextPoints });
     return data;
   }
 

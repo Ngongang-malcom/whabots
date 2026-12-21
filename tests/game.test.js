@@ -1346,4 +1346,16 @@ test('Activation obligatoire par groupe : Yuri reste silencieuse jusqu’à !Yur
   assert.ok(lvlMid.level >= 3 && lvlMid.level <= 6, `150 pts ne doit pas dépasser le niveau 6 (obtenu ${lvlMid.level})`);
   assert.ok(lvlMid.xpNeeded > lvl1.xpNeeded, 'Chaque niveau doit demander plus d’XP que le précédent');
   assert.ok(lvlHigh.level >= 15 && lvlHigh.level <= 25, `5000 pts doit correspondre à un haut rang exigeant (obtenu ${lvlHigh.level})`);
+
+  // Vérifie que Yuri félicite automatiquement le joueur quand il franchit un niveau (ex: Recrue 1 -> Recrue 2)
+  const lvlUpSent = [];
+  const lvlGm = new GameManager(async (jid, text, mentions = []) => lvlUpSent.push({ jid, text, mentions }));
+  const lvlGroup = 'levelup-test@g.us';
+  const lvlPlayer = '237699999999@s.whatsapp.net';
+  await scoreRepository.recordCorrectAnswer({ groupJid: lvlGroup, groupName: 'LevelTest', playerJid: lvlPlayer, playerName: 'Star', gameType: 'quiz', points: 18 });
+  assert.equal(lvlUpSent.length, 0);
+  await scoreRepository.recordCorrectAnswer({ groupJid: lvlGroup, groupName: 'LevelTest', playerJid: lvlPlayer, playerName: 'Star', gameType: 'quiz', points: 4 });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(lvlUpSent.some((m) => m.text.includes('PASSAGE DE NIVEAU') && m.text.includes('Recrue 2')));
+  assert.ok(lvlGm);
 });

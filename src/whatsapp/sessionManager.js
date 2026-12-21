@@ -575,6 +575,20 @@ export class SessionManager {
   }
 
   /**
+   * Récupère tous les groupes WhatsApp dans lesquels Yuri est actuellement membre.
+   */
+  async getAllParticipatingGroupJids() {
+    const runtime = [...this.sessions.values()].find((s) => s.connected && s.sock && !s.stopped);
+    if (!runtime) return [];
+    try {
+      const groups = await runtime.sock.groupFetchAllParticipating();
+      return Object.keys(groups || {}).filter((jid) => jid.endsWith('@g.us'));
+    } catch {
+      return [];
+    }
+  }
+
+  /**
    * Envoie une annonce globale dans un groupe en taguant TOUS les membres (@tous).
    */
   async broadcastToGroupAll(groupJid, text) {

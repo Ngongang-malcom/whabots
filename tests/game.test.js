@@ -1221,8 +1221,14 @@ test('Tournoi Hebdomadaire 100 % autonome (Qualifications -> Quarts -> Demis -> 
   const trophies = await scoreRepository.getPlayerTrophies(j1);
   assert.ok(trophies.some((t) => t.label.includes('Champion Hebdo')));
 
-  // Vérifie le bulletin en journée (13h00), le rappel (20h15) et le lancement auto (20h30) sans doublon
+  // Vérifie le bulletin en journée (13h00), le rappel (20h15) et le lancement auto (20h30) uniquement si !tournois on
   await scoreRepository.recordWeeklyTournamentPoints({ groupJid, playerJid: j1, playerName: 'Boss', gameType: 'quiz', points: 1, now: nextMonday });
+  const beforeOptIn = await scoreRepository.checkDailyTournamentSchedule(new Date('2026-12-28T13:05:00+01:00'));
+  assert.equal(beforeOptIn, null);
+
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hebdo', senderJid: '237693048678@s.whatsapp.net', senderName: 'Malcolm', text: '!tournois ON', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('ACTIVÉ dans ce groupe'));
+
   const daytimeEv = await scoreRepository.checkDailyTournamentSchedule(new Date('2026-12-28T13:05:00+01:00'));
   assert.equal(daytimeEv?.type, 'daytime');
   assert.ok(daytimeEv.announcement.includes('AVANTAGES INÉDITS'));

@@ -24,23 +24,21 @@ async function checkScheduledCompetitions() {
       );
     }
 
+    const enabledGroups = await scoreRepository.getWeeklyEnabledGroups();
+
     const weeklyEvent = await scoreRepository.advanceWeeklyTournamentIfNeeded();
-    if (weeklyEvent?.announcement) {
+    if (weeklyEvent?.announcement && enabledGroups.length > 0) {
       console.log(`🏟️ Tournoi Hebdo auto : ${weeklyEvent.type}`);
-      const liveGroups = await sessionManager.getAllParticipatingGroupJids();
-      const allGroups = [...new Set([...(weeklyEvent.targetGroups || []), ...liveGroups])];
-      for (const gJid of allGroups) {
+      for (const gJid of enabledGroups) {
         if (isGroupPaused(gJid)) continue;
         await sessionManager.broadcastToGroupAll(gJid, weeklyEvent.announcement).catch(() => {});
       }
     }
 
     const dailyEvent = await scoreRepository.checkDailyTournamentSchedule();
-    if (dailyEvent?.announcement) {
+    if (dailyEvent?.announcement && enabledGroups.length > 0) {
       console.log(`⏰ Événement quotidien Tournoi Hebdo : ${dailyEvent.type}`);
-      const liveGroups = await sessionManager.getAllParticipatingGroupJids();
-      const allGroups = [...new Set([...(dailyEvent.targetGroups || []), ...liveGroups])];
-      for (const gJid of allGroups) {
+      for (const gJid of enabledGroups) {
         if (isGroupPaused(gJid)) continue;
         await sessionManager.broadcastToGroupAll(gJid, dailyEvent.announcement).catch(() => {});
         if (dailyEvent.type === 'launch' && dailyEvent.autoGame) {

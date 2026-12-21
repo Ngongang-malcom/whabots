@@ -64,10 +64,12 @@ class ScoreRepository {
     this.memoryGroupSettings = {}; // groupJid -> { disabledGames, defaultDifficulty, quizSeconds, riddleSeconds }
     this.memoryPlayerGameStats = {}; // cleanJid -> { [gameType]: count }
     this.memoryWeeklyTournament = createEmptyWeeklyState();
+    this.memoryWeeklyEnabledGroups = []; // groupJid[] — opt-in via !tournois on
     this.seasonsLoaded = false;
     this.groupSettingsLoaded = false;
     this.playerGameStatsLoaded = false;
     this.weeklyTournamentLoaded = false;
+    this.weeklyEnabledGroupsLoaded = false;
 
     if (this.useSupabase) {
       this.supabase = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
@@ -1083,6 +1085,38 @@ class ScoreRepository {
       .upsert({ key: 'bot::weekly_tournament', value: state }, { onConflict: 'key' });
   }
 
+  async getWeeklyEnabledGroups() {
+    if (this.useSupabase && !this.weeklyEnabledGroupsLoaded) {
+      const { data, error } = await this.supabase
+        .from('whatsapp_auth')
+        .select('value')
+        .eq('key', 'bot::weekly_tournament_groups')
+        .maybeSingle();
+      if (!error && Array.isArray(data?.value)) {
+        this.memoryWeeklyEnabledGroups = data.value;
+      }
+      this.weeklyEnabledGroupsLoaded = true;
+    }
+    return [...this.memoryWeeklyEnabledGroups];
+  }
+
+  async setWeeklyGroupEnabled(groupJid, enabled) {
+    const list = await this.getWeeklyEnabledGroups();
+    const set = new Set(list);
+    if (enabled) set.add(groupJid);
+    else set.delete(groupJid);
+    this.memoryWeeklyEnabledGroups = [...set];
+    if (this.useSupabase) {
+      await this.supabase
+        .from('whatsapp_auth')
+        .upsert(
+          { key: 'bot::weekly_tournament_groups', value: this.memoryWeeklyEnabledGroups },
+          { onConflict: 'key' }
+        );
+    }
+    return this.memoryWeeklyEnabledGroups;
+  }
+
   async recordWeeklyTournamentPoints({
     groupJid,
     playerJid,
@@ -1247,19 +1281,9 @@ class ScoreRepository {
     const { dayOfWeek } = getCameroonWeekInfo(now);
     const bonus = DAILY_BONUS_GAMES[dayOfWeek] || DAILY_BONUS_GAMES[1];
 
-    // Rassemble tous les groupes connus (actifs cette semaine + groupes enregistrés en base)
-    const targetGroupsSet = new Set(state.activeGroups || []);
-    if (!this.useSupabase) {
-      for (const gJid of this.memoryGroups.keys()) {
-        if (gJid.endsWith('@g.us')) targetGroupsSet.add(gJid);
-      }
-    } else {
-      const { data } = await this.supabase.from('groups').select('jid');
-      for (const row of data || []) {
-        if (row.jid?.endsWith('@g.us')) targetGroupsSet.add(row.jid);
-      }
-    }
-    const targetGroups = [...targetGroupsSet];
+    // Uniquement les groupes explicitement activés par l'admin via !tournois on
+    const enabledGroups = await this.getWeeklyEnabledGroups();
+    const targetGroups = enabledGroups.filter((g) => g && g.endsWith('@g.us'));
     if (targetGroups.length === 0) return null;
 
     // 1. Bulletin d'information en journée dès 13h00 (rattrapage auto jusqu'à 20h00 si non envoyé aujourd'hui)

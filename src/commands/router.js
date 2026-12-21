@@ -132,6 +132,7 @@ function buildAdminHelpMessage() {
     `• \`${p}stickersave [cat]\` — Enregistrer un sticker WhatsApp\n` +
     `• \`${p}oublie\` — Effacer la mémoire IA de ce groupe\n` +
     `• \`${p}animateur on/off\` — Activer/désactiver les réactions d'animatrice\n` +
+    `• \`${p}tournois on/off\` — Activer/désactiver le tournoi hebdo auto dans CE groupe\n` +
     `• \`${p}saison reset [nom]\` — Clôturer la saison, distribuer les trophées & reset scores\n` +
     `• \`${p}config jeu off/on <jeu>\` — Désactiver/activer un jeu dans ce groupe\n` +
     `• \`${p}config niveau <facile|normal|difficile>\` — Niveau par défaut du groupe\n` +
@@ -524,10 +525,14 @@ export async function handleIncomingMessage({
       compatibilite: 'compatibilite', compatibilité: 'compatibilite', compat: 'compatibilite',
       flag: 'flag', greenflag: 'flag', redflag: 'flag',
       chrono: 'chrono', top3hot: 'chrono',
-      tournoi: 'tournoi', tournament: 'tournoi', bracket: 'tournoi',
+      tournoi: 'tournoi', tournois: 'tournoi', tournament: 'tournoi', bracket: 'tournoi',
     };
     const requestedGame = CMD_TO_GAME[cmd];
-    if (requestedGame && !(cmd === 'tournoi' && normalizeText(args[0] || '') === 'groupes')) {
+    const tournoiSub = normalizeText(args[0] || '');
+    const isTournoiMeta =
+      (cmd === 'tournoi' || cmd === 'tournois') &&
+      ['groupes', 'groupe', 'inter', 'hebdo', 'semaine', 'auto', 'on', 'off', 'activer', 'desactiver'].includes(tournoiSub);
+    if (requestedGame && !isTournoiMeta) {
       const allowed = await gameManager.ensureGameAllowed(chatJid, requestedGame);
       if (!allowed) return;
     }
@@ -914,7 +919,7 @@ export async function handleIncomingMessage({
       'compatibilite', 'compatibilité', 'compat',
       'flag', 'greenflag', 'redflag',
       'chrono', 'top3hot',
-      'tournoi', 'tournament', 'bracket',
+      'tournoi', 'tournois', 'tournament', 'bracket',
       'defi', 'défi', 'quotidien', 'daily',
       'rejoindre', 'join', 'moi',
       'indice', 'hint', 'skip', 'passer', 'stop', 'arreter',
@@ -952,10 +957,14 @@ export async function handleIncomingMessage({
       compatibilite: 'compatibilite', compatibilité: 'compatibilite', compat: 'compatibilite',
       flag: 'flag', greenflag: 'flag', redflag: 'flag',
       chrono: 'chrono', top3hot: 'chrono',
-      tournoi: 'tournoi', tournament: 'tournoi', bracket: 'tournoi',
+      tournoi: 'tournoi', tournois: 'tournoi', tournament: 'tournoi', bracket: 'tournoi',
     };
     const requestedGame = CMD_TO_GAME[cmd];
-    if (requestedGame && !(cmd === 'tournoi' && normalizeText(args[0] || '') === 'groupes')) {
+    const tournoiSub = normalizeText(args[0] || '');
+    const isTournoiMeta =
+      (cmd === 'tournoi' || cmd === 'tournois') &&
+      ['groupes', 'groupe', 'inter', 'hebdo', 'semaine', 'auto', 'on', 'off', 'activer', 'desactiver'].includes(tournoiSub);
+    if (requestedGame && !isTournoiMeta) {
       const allowed = await gameManager.ensureGameAllowed(chatJid, requestedGame);
       if (!allowed) return;
     }
@@ -1432,9 +1441,40 @@ export async function handleIncomingMessage({
       }
 
       case 'tournoi':
+      case 'tournois':
       case 'tournament':
       case 'bracket': {
         const sub = normalizeText(args[0] || '');
+        if (sub === 'on' || sub === 'activer') {
+          if (!isOwner) {
+            await sendMessage(chatJid, `🔒 Commande réservée exclusivement à l'admin.`);
+            return;
+          }
+          await scoreRepository.setWeeklyGroupEnabled(chatJid, true);
+          const state = await scoreRepository.getWeeklyTournamentState();
+          await sendMessage(
+            chatJid,
+            `✅ *Tournoi Hebdomadaire Automatique ACTIVÉ dans ce groupe !* 🏟️🔥\n\n` +
+              `Yuri gérera désormais ici automatiquement :\n` +
+              `• 📣 Point tournoi en journée (*13h00*, tag \`@tous\`)\n` +
+              `• ⏰ Rappel du soir (*20h15*, tag \`@tous\`)\n` +
+              `• 🚀 Lancement auto de l'épreuve du jour (*20h30*, tag \`@tous\`)\n\n` +
+              formatWeeklyStatusMessage(state)
+          );
+          return;
+        }
+        if (sub === 'off' || sub === 'desactiver') {
+          if (!isOwner) {
+            await sendMessage(chatJid, `🔒 Commande réservée exclusivement à l'admin.`);
+            return;
+          }
+          await scoreRepository.setWeeklyGroupEnabled(chatJid, false);
+          await sendMessage(
+            chatJid,
+            `🔇 *Tournoi Hebdomadaire Automatique DÉSACTIVÉ dans ce groupe.* Yuri n'y enverra plus d'annonces ni de lancements automatiques.`
+          );
+          return;
+        }
         if (sub === 'hebdo' || sub === 'semaine' || sub === 'auto') {
           await scoreRepository.advanceWeeklyTournamentIfNeeded();
           const state = await scoreRepository.getWeeklyTournamentState();

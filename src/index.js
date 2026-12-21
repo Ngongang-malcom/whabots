@@ -17,13 +17,25 @@ async function checkScheduledCompetitions() {
     // Attend qu'au moins un appareil WhatsApp soit réellement connecté avant d'envoyer les annonces
     if (!sessionManager.hasConnectedDevice()) return;
 
+    // IMPORTANT : Toujours faire avancer / clôturer la semaine AVANT la bascule mensuelle du 1er à 00h00,
+    // afin qu'un dimanche tombant le dernier jour du mois crédite bien son Champion Hebdo à la saison qui s'achève !
+    const enabledGroups = await scoreRepository.getWeeklyEnabledGroups();
+
+    const weeklyEvent = await scoreRepository.advanceWeeklyTournamentIfNeeded();
+    if (weeklyEvent?.announcement && enabledGroups.length > 0) {
+      console.log(`🏟️ Tournoi Hebdo auto : ${weeklyEvent.type}`);
+      for (const gJid of enabledGroups) {
+        if (isGroupPaused(gJid)) continue;
+        await sessionManager.broadcastToGroupAll(gJid, weeklyEvent.announcement).catch(() => {});
+      }
+    }
+
     const rollover = await scoreRepository.checkAndRolloverMonthlySeason();
     if (rollover) {
       console.log(
         `🏆 Nouvelle saison automatique lancée : ${rollover.newSeason.name} (${rollover.trophiesAwarded} trophée(s) attribués)`
       );
     }
-
     // Publication automatique du Défi Quotidien (dès 09h00 heure du Cameroun) dans tous les groupes actifs (!Yuri on)
     const dailyPlan = await scoreRepository.getDailyChallengeBroadcastPlan();
     for (const gJid of dailyPlan.alreadySentGroups || []) {
@@ -40,14 +52,22 @@ async function checkScheduledCompetitions() {
       }
     }
 
-    const enabledGroups = await scoreRepository.getWeeklyEnabledGroups();
-
-    const weeklyEvent = await scoreRepository.advanceWeeklyTournamentIfNeeded();
-    if (weeklyEvent?.announcement && enabledGroups.length > 0) {
-      console.log(`🏟️ Tournoi Hebdo auto : ${weeklyEvent.type}`);
+    // Choc des 4 Champions Hebdo -> Grande Finale Mensuelle de la Saison (prioritaire sur le planning hebdo pour zéro collision !)
+    const monthlyFinaleEvent = await scoreRepository.checkMonthlyChampionsFinaleSchedule();
+    if (monthlyFinaleEvent?.announcement && enabledGroups.length > 0) {
+      console.log(`👑 Événement Grande Finale Mensuelle (${monthlyFinaleEvent.type} — ${monthlyFinaleEvent.seasonName})`);
       for (const gJid of enabledGroups) {
         if (isGroupPaused(gJid)) continue;
-        await sessionManager.broadcastToGroupAll(gJid, weeklyEvent.announcement).catch(() => {});
+        await sessionManager.broadcastToGroupAll(gJid, monthlyFinaleEvent.announcement).catch(() => {});
+        if (monthlyFinaleEvent.type === 'monthly_finale_launch') {
+          await sessionManager
+            .autoStartMonthlyChampionsFinale(
+              gJid,
+              monthlyFinaleEvent.competitors,
+              monthlyFinaleEvent.seasonName
+            )
+            .catch(() => {});
+        }
       }
     }
 
@@ -65,23 +85,6 @@ async function checkScheduledCompetitions() {
             })
             .catch(() => {});
         }
-      }
-    }
-
-    // Choc des 4 Champions Hebdo -> Grande Finale Mensuelle de la Saison (auto dès les 4 champions réunis ou dernier soir du mois à 20h00)
-    const monthlyFinaleEvent = await scoreRepository.checkMonthlyChampionsFinaleSchedule();
-    if (monthlyFinaleEvent?.announcement && enabledGroups.length > 0) {
-      console.log(`👑 Grande Finale Mensuelle lancée automatiquement (${monthlyFinaleEvent.seasonName})`);
-      for (const gJid of enabledGroups) {
-        if (isGroupPaused(gJid)) continue;
-        await sessionManager.broadcastToGroupAll(gJid, monthlyFinaleEvent.announcement).catch(() => {});
-        await sessionManager
-          .autoStartMonthlyChampionsFinale(
-            gJid,
-            monthlyFinaleEvent.competitors,
-            monthlyFinaleEvent.seasonName
-          )
-          .catch(() => {});
       }
     }
   } catch (err) {

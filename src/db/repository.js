@@ -1524,50 +1524,104 @@ class ScoreRepository {
   }
 
   /**
-   * Vérifie si les 4 Champions Hebdo sont connus (ou si c'est le dernier soir du mois à 20h00+)
-   * pour déclencher automatiquement la Grande Finale Mensuelle 1v1 !
+   * Planification dédiée de la Grande Finale Mensuelle pour que 4 semaines + Finale Mensuelle
+   * tiennent TOUJOURS proprement dans 1 mois (28, 29, 30 ou 31 jours), sans collision avec un 5e tournoi hebdo :
+   * - Si on est le dernier jour du mois dès 19h50 et qu'il n'y a encore que 3 Champions Hebdo, clôture anticipativement
+   *   la Semaine 4 en cours pour qualifier son leader comme 4e Champion (4/4) !
+   * - Le jour de la Grande Finale Mensuelle : bulletin 13h00, rappel 20h15, lancement 1v1 à 20h30 (avant le reset de 00h00 le 1er) !
    */
   async checkMonthlyChampionsFinaleSchedule(now = new Date()) {
     const state = await this.getSeasonState();
     const cur = state.currentSeason;
-    if (cur.monthlyChampion || cur.monthlyFinaleLaunched) return null;
-
-    const tickets = cur.weeklyChampions || [];
-    const uniqueTickets = new Set(tickets.map((t) => t.jid)).size;
-    if (uniqueTickets < 2) return null;
+    if (cur.monthlyChampion) return null;
 
     const { totalMinutes, dateKey } = getCameroonClock(now);
     const tomorrowMonthKey = getCameroonMonthKey(new Date(now.getTime() + 24 * 3600 * 1000));
     const isLastDayOfMonth = tomorrowMonthKey !== (cur.monthKey || getCameroonMonthKey(now));
 
-    const readyByFourWeeks = tickets.length >= 4 && totalMinutes >= 20 * 60 && totalMinutes <= 21 * 60;
-    const readyByMonthEnd = isLastDayOfMonth && totalMinutes >= 20 * 60 && totalMinutes <= 21 * 60;
+    let tickets = cur.weeklyChampions || [];
 
-    if (!readyByFourWeeks && !readyByMonthEnd) return null;
+    // Clôture anticipée de la Semaine 4 le dernier soir du mois (dès 19h50) si la semaine déborde sur le mois suivant
+    if (isLastDayOfMonth && tickets.length < 4 && totalMinutes >= 19 * 60 + 50) {
+      const wState = await this.getWeeklyTournamentState(now);
+      const ranked = Object.values(wState.standings || {})
+        .filter((e) => (e.totalPts || 0) > 0)
+        .sort((a, b) => (b.phasePts || 0) - (a.phasePts || 0) || (b.totalPts || 0) - (a.totalPts || 0));
+      if (ranked[0]) {
+        tickets =
+          (await this.recordSeasonWeeklyChampion({
+            weekKey: `${wState.weekKey}-cloture`,
+            champion: ranked[0],
+            runnerUp: ranked[1] || null,
+          })) || tickets;
+      }
+    }
+
+    const isFinaleDay = tickets.length >= 4 || (isLastDayOfMonth && tickets.length >= 2);
+    if (!isFinaleDay) return null;
 
     const enabledGroups = (await this.getWeeklyEnabledGroups()).filter((g) => g && g.endsWith('@g.us'));
     if (enabledGroups.length === 0) return null;
 
-    cur.monthlyFinaleLaunched = true;
-    cur.monthlyFinaleDate = dateKey;
-    await this.saveSeasonState(state);
-
     const competitors = await this.getMonthlyFinaleCompetitors();
+    if (competitors.length < 2) return null;
+
     const listTxt = competitors
       .map((c, idx) => `${idx + 1}. *${c.name}* _(${c.label})_`)
       .join('\n');
 
-    return {
-      type: 'monthly_finale',
-      seasonName: cur.name,
-      competitors,
-      targetGroups: enabledGroups,
-      announcement:
-        `👑🔥 *GRANDE FINALE MENSUELLE DE LA ${cur.name.toUpperCase()} !*\n\n` +
-        `Les vainqueurs des Tournois Hebdomadaires s'affrontent maintenant en *1v1 élimination directe* pour sacrer le *VAINQUEUR MENSUEL DE LA SAISON* !\n\n` +
-        `⚔️ *Les Champions en lice :*\n${listTxt}\n\n` +
-        `🏆 *À la clé :* Titre suprême de *Vainqueur Mensuel de la Saison*, Trophée *👑*, *+25 XP permanents* et avantages VIP toute la saison suivante !`,
-    };
+    // 1. Bulletin Grande Finale Mensuelle à 13h00
+    if (totalMinutes >= 13 * 60 && totalMinutes < 20 * 60 && cur.monthlyFinaleDaytimeDate !== dateKey) {
+      cur.monthlyFinaleDaytimeDate = dateKey;
+      await this.saveSeasonState(state);
+      return {
+        type: 'monthly_finale_daytime',
+        seasonName: cur.name,
+        competitors,
+        targetGroups: enabledGroups,
+        announcement:
+          `📣👑 *JOUR DE GRANDE FINALE MENSUELLE — ${cur.name.toUpperCase()} !*\n\n` +
+          `Les *4 Tournois Hebdomadaires* ont livré leurs champions ! Ce soir à *20h30*, ils s'affrontent en *1v1* pour le titre suprême de *VAINQUEUR MENSUEL DE LA SAISON* :\n\n` +
+          `${listTxt}\n\n` +
+          `⏰ Rappel à *20h15* • Coup d'envoi des duels 1v1 à *20h30* ! 🔥`,
+      };
+    }
+
+    // 2. Rappel à 20h15
+    if (totalMinutes >= 20 * 60 + 15 && totalMinutes < 20 * 60 + 30 && cur.monthlyFinaleReminderDate !== dateKey) {
+      cur.monthlyFinaleReminderDate = dateKey;
+      await this.saveSeasonState(state);
+      return {
+        type: 'monthly_finale_reminder',
+        seasonName: cur.name,
+        competitors,
+        targetGroups: enabledGroups,
+        announcement:
+          `⏰👑 *GRANDE FINALE MENSUELLE DANS 15 MINUTES (20h30) !*\n\n` +
+          `Les Champions Hebdomadaires entrent dans l'arène 1v1 pour couronner le *Vainqueur Mensuel de la ${cur.name}* !\n\n` +
+          `${listTxt}`,
+      };
+    }
+
+    // 3. Lancement officiel des Duels 1v1 à 20h30 (fenêtre 20h30 -> 21h15)
+    if (totalMinutes >= 20 * 60 + 30 && totalMinutes <= 21 * 60 + 15 && !cur.monthlyFinaleLaunched) {
+      cur.monthlyFinaleLaunched = true;
+      cur.monthlyFinaleDate = dateKey;
+      await this.saveSeasonState(state);
+      return {
+        type: 'monthly_finale_launch',
+        seasonName: cur.name,
+        competitors,
+        targetGroups: enabledGroups,
+        announcement:
+          `👑🔥 *GRANDE FINALE MENSUELLE DE LA ${cur.name.toUpperCase()} !*\n\n` +
+          `Les vainqueurs des Tournois Hebdomadaires s'affrontent maintenant en *1v1 élimination directe* pour sacrer le *VAINQUEUR MENSUEL DE LA SAISON* !\n\n` +
+          `⚔️ *Les Champions en lice :*\n${listTxt}\n\n` +
+          `🏆 *À la clé :* Titre suprême de *Vainqueur Mensuel de la Saison*, Trophée *👑*, *+25 XP permanents* et avantages VIP toute la saison suivante !`,
+      };
+    }
+
+    return null;
   }
 
   /**
@@ -2207,6 +2261,22 @@ class ScoreRepository {
     const { dateKey, totalMinutes } = getCameroonClock(now);
     const { dayOfWeek } = getCameroonWeekInfo(now);
     const bonus = DAILY_BONUS_GAMES[dayOfWeek] || DAILY_BONUS_GAMES[1];
+
+    // Si les 4 Champions Hebdo du mois sont déjà réunis (phase de Grande Finale Mensuelle en fin de mois),
+    // on coupe le 5e tournoi hebdo parasite pour laisser toute la scène à la Grande Finale Mensuelle !
+    const seasonState = await this.getSeasonState().catch(() => null);
+    const seasonCur = seasonState?.currentSeason;
+    const tomorrowMonthKey = getCameroonMonthKey(new Date(now.getTime() + 24 * 3600 * 1000));
+    const isLastDayOfMonth =
+      seasonCur && tomorrowMonthKey !== (seasonCur.monthKey || getCameroonMonthKey(now));
+    if (
+      seasonCur &&
+      !seasonCur.monthlyChampion &&
+      ((seasonCur.weeklyChampions?.length || 0) >= 4 ||
+        (isLastDayOfMonth && (seasonCur.weeklyChampions?.length || 0) >= 2))
+    ) {
+      return null;
+    }
 
     // Uniquement les groupes explicitement activés par l'admin via !tournois on
     const enabledGroups = await this.getWeeklyEnabledGroups();

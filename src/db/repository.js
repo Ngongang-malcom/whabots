@@ -279,8 +279,11 @@ class ScoreRepository {
       };
 
       const prevPoints = existing.points || 0;
-      const nextPoints = prevPoints + points;
       const nextStreak = existing.current_streak + 1;
+      const prevRank = computePlayerLevel(prevPoints);
+      const streakBonus = prevRank.leagueBonuses.hasStreakBonus && nextStreak % 3 === 0 ? 1 : 0;
+      const winBonus = prevRank.leagueBonuses.bonusPointsPerWin || 0;
+      const nextPoints = prevPoints + points + streakBonus + winBonus;
       const updated = {
         ...existing,
         points: nextPoints,
@@ -309,8 +312,11 @@ class ScoreRepository {
     }
 
     const prevPoints = existing?.points || 0;
-    const nextPoints = prevPoints + points;
     const currentStreak = (existing?.current_streak || 0) + 1;
+    const prevRank = computePlayerLevel(prevPoints);
+    const streakBonus = prevRank.leagueBonuses.hasStreakBonus && currentStreak % 3 === 0 ? 1 : 0;
+    const winBonus = prevRank.leagueBonuses.bonusPointsPerWin || 0;
+    const nextPoints = prevPoints + points + streakBonus + winBonus;
     const payload = {
       group_jid: groupJid,
       player_jid: playerJid,
@@ -1679,10 +1685,14 @@ class ScoreRepository {
    * Calcule le statut VIP d'un joueur (Top 3 Groupe + Top 3 Global + titre personnalisé).
    */
   async getPlayerVipStatus(groupJid, playerJid) {
-    const [groupTop, globalTop] = await Promise.all([
+    const [groupTop, globalTop, playerProfile] = await Promise.all([
       this.getGroupLeaderboard(groupJid, 3),
       this.getGlobalLeaderboard(3),
+      this.getPlayerProfile(groupJid, playerJid).catch(() => null),
     ]);
+
+    const league = computePlayerLevel(playerProfile?.points || 0);
+    const lb = league.leagueBonuses;
 
     const groupIdx = groupTop.findIndex((r) => r.player_jid === playerJid && r.points > 0);
     const globalIdx = globalTop.findIndex((r) => r.player_jid === playerJid && r.total_points > 0);
@@ -1691,7 +1701,7 @@ class ScoreRepository {
     const globalRank = globalIdx >= 0 ? globalIdx + 1 : null;
     const isGroupTop3 = groupRank !== null;
     const isGlobalTop3 = globalRank !== null;
-    const isGlobalFirst = globalRank === 1;
+    const isGlobalFirst = globalRank === 1 || lb.hasReturnImmunity;
 
     let customTitle = null;
     if (!this.useSupabase) {
@@ -1711,6 +1721,7 @@ class ScoreRepository {
       weeklyState?.history?.[0]?.champion?.jid &&
         String(weeklyState.history[0].champion.jid).replace(/:\d+@/, '@') === cleanPlayer
     );
+    const canCustomTitle = isGroupTop3 || isGlobalTop3 || isWeeklyChampion || lb.canCustomTitle;
 
     const groupBadges = { 1: '👑 Roi/Reine du Groupe', 2: '⚔️ Vice-Champion', 3: '🔥 Élite du Groupe' };
     const globalBadges = { 1: '🌟 #1 Global', 2: '💎 #2 Global', 3: '🔥 #3 Global' };
@@ -1719,14 +1730,22 @@ class ScoreRepository {
     if (isWeeklyChampion) badges.push('🏟️ Champion de la Semaine');
     if (globalRank) badges.push(globalBadges[globalRank]);
     if (groupRank) badges.push(groupBadges[groupRank]);
-    if (customTitle && (isGroupTop3 || isGlobalTop3 || isWeeklyChampion)) badges.push(`✨ ${customTitle}`);
+    if (league.tierIdx >= 1) badges.push(league.title);
+    if (customTitle && canCustomTitle) badges.push(`✨ ${customTitle}`);
 
-    // Avantages différenciés par rang (#1 > #2 > #3) + bonus inédits Champion de la Semaine :
+    // Avantages cumulés : Rang Top 3 + Champion Hebdo + Ligue du joueur :
     const maxQuizSecondChances =
-      (groupRank === 1 ? 2 : groupRank === 2 ? 1 : 0) + (isWeeklyChampion ? 1 : 0);
-    const hasHintProtection = globalRank === 1 || globalRank === 2 || isWeeklyChampion;
+      (groupRank === 1 ? 2 : groupRank === 2 ? 1 : 0) +
+      (isWeeklyChampion ? 1 : 0) +
+      lb.bonusSecondChances;
+    const hasHintProtection =
+      globalRank === 1 || globalRank === 2 || isWeeklyChampion || lb.hasHintProtection;
     const maxJokers =
-      1 + (groupRank === 1 ? 1 : 0) + (globalRank === 1 ? 1 : 0) + (isWeeklyChampion ? 1 : 0);
+      1 +
+      (groupRank === 1 ? 1 : 0) +
+      (globalRank === 1 ? 1 : 0) +
+      (isWeeklyChampion ? 1 : 0) +
+      lb.bonusJokers;
 
     return {
       groupRank,
@@ -1735,6 +1754,8 @@ class ScoreRepository {
       isGlobalTop3,
       isGlobalFirst,
       isWeeklyChampion,
+      canCustomTitle,
+      league,
       customTitle,
       badges,
       badgesText: badges.join(' • '),

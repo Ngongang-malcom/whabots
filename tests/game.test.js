@@ -649,7 +649,7 @@ test('Avantages VIP Top 3 Groupe & Global (Seconde Chance Quiz, !montitre, 3 Jok
 
   // !montitre refusé pour rookieJid (hors Top 3), accepté pour kingJid
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: rookieJid, senderName: 'Rookie', text: '!montitre Boss', gameManager, sendMessage });
-  assert.ok(sent.at(-1).text.includes('réservée au *Top 3'));
+  assert.ok(sent.at(-1).text.includes('Diamant 1') && sent.at(-1).text.includes('Top 3'));
 
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'VIP Group', senderJid: kingJid, senderName: 'King', text: '!montitre Légende 237', gameManager, sendMessage });
   assert.ok(sent.at(-1).text.includes('Légende 237'));
@@ -1357,5 +1357,16 @@ test('Activation obligatoire par groupe : Yuri reste silencieuse jusqu’à !Yur
   await scoreRepository.recordCorrectAnswer({ groupJid: lvlGroup, groupName: 'LevelTest', playerJid: lvlPlayer, playerName: 'Star', gameType: 'quiz', points: 4 });
   await new Promise((r) => setTimeout(r, 10));
   assert.ok(lvlUpSent.some((m) => m.text.includes('PASSAGE DE NIVEAU') && m.text.includes('Recrue 2')));
-  assert.ok(lvlGm);
+
+  // Vérifie les avantages inédits par ligue + commande !ligues
+  const argentRank = computePlayerLevel(1500);
+  assert.equal(argentRank.leagueBonuses.hasHintProtection, true);
+  const diamantRank = computePlayerLevel(16000);
+  assert.equal(diamantRank.leagueBonuses.canCustomTitle, true);
+  const immortelRank = computePlayerLevel(110000);
+  assert.equal(immortelRank.leagueBonuses.hasReturnImmunity, true);
+  assert.equal(immortelRank.leagueBonuses.bonusPointsPerWin, 2);
+
+  await handleIncomingMessage({ chatJid: lvlGroup, groupName: 'LevelTest', senderJid: lvlPlayer, senderName: 'Star', text: '!ligues', gameManager: lvlGm, sendMessage: async (jid, text) => lvlUpSent.push({ jid, text }) });
+  assert.ok(lvlUpSent.some((m) => m.text.includes('LES 11 LIGUES & AVANTAGES INÉDITS')));
 });

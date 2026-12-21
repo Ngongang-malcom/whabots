@@ -5,7 +5,7 @@ import { GAME_RULES, formatRulesMessage } from '../data/rules.js';
 import { normalizeText } from '../utils/normalize.js';
 import { yuriBrain } from '../ai/yuriBrain.js';
 import { formatWeeklyStatusMessage } from '../games/weeklyTournament.js';
-import { computePlayerLevel } from '../utils/levels.js';
+import { computePlayerLevel, formatLeaguesGuideMessage } from '../utils/levels.js';
 
 export { computePlayerLevel };
 
@@ -264,7 +264,7 @@ function buildHelpMessage() {
     `• \`moi\` — S'inscrire à un jeu de soirée • \`prêt\` / \`go\` — Démarrer\n` +
     `• \`${p}indice\` (joker 50/50) • \`${p}skip\` (passer) • \`${p}stop\` (arrêter) • \`${p}partie\` (statut en cours)\n` +
     `• \`${p}top\` (groupe) • \`${p}top global\` • \`${p}top groupes\` • \`${p}profil [@ami]\`\n` +
-    `• \`${p}saison\` • \`${p}trophees [@ami]\` • \`${p}config\` • \`${p}vip\` • \`${p}montitre <surnom>\`\n` +
+    `• \`${p}saison\` • \`${p}trophees [@ami]\` • \`${p}ligues\` • \`${p}config\` • \`${p}vip\` • \`${p}montitre <surnom>\`\n` +
     `• \`${p}st [cat]\` • \`${p}stickers\` — Stickers de Yuri\n\n` +
     `👑 _Créée par *${config.ownerName}*_`
   );
@@ -2118,6 +2118,17 @@ export async function handleIncomingMessage({
         return;
       }
 
+      case 'ligues':
+      case 'ligue':
+      case 'rangs':
+      case 'niveaux':
+      case 'grades': {
+        const prof = await scoreRepository.getPlayerProfile(chatJid, senderJid).catch(() => null);
+        const cur = computePlayerLevel(prof?.points || 0);
+        await sendMessage(chatJid, formatLeaguesGuideMessage(cur.tierIdx, cur.title));
+        return;
+      }
+
       case 'vip':
       case 'avantages': {
         await sendMessage(
@@ -2136,7 +2147,8 @@ export async function handleIncomingMessage({
             `🥈 *#2 Global — 💎 #2 Global*\n` +
             `   • Tout du #3 + 💡 *Indice sans perte de points* (garde +2 pts max)\n` +
             `🥇 *#1 Global — 🌟 #1 Global*\n` +
-            `   • Tout du #2 + 🃏 *+1 Joker Global* (jusqu'à *3 Jokers* cumulés !) + 👑 *Immunité* 1×/partie contre \`joker cible\``
+            `   • Tout du #2 + 🃏 *+1 Joker Global* (jusqu'à *3 Jokers* cumulés !) + 👑 *Immunité* 1×/partie contre \`joker cible\`\n\n` +
+            `🎖️ *AVANTAGES DES 11 LIGUES* : tape \`${p}ligues\` pour voir les récompenses de chaque ligue (Recrue → Immortel) !`
         );
         return;
       }
@@ -2144,10 +2156,10 @@ export async function handleIncomingMessage({
       case 'montitre':
       case 'titre': {
         const vip = await scoreRepository.getPlayerVipStatus(chatJid, senderJid);
-        if (!isOwner && !vip.isGroupTop3 && !vip.isGlobalTop3) {
+        if (!isOwner && !vip.canCustomTitle) {
           await sendMessage(
             chatJid,
-            `🔒 ${mentionTag(senderJid)}, la commande \`${p}montitre\` est réservée au *Top 3 du groupe* ou *Top 3 Global* !\nTape \`${p}vip\` pour voir tous les avantages.`,
+            `🔒 ${mentionTag(senderJid)}, la commande \`${p}montitre\` se débloque dès la ligue *💎 Diamant 1*, ou via le *Top 3* / *Champion de la Semaine* !\nTape \`${p}ligues\` ou \`${p}vip\` pour voir tous les avantages.`,
             [senderJid]
           );
           return;
@@ -2218,6 +2230,7 @@ export async function handleIncomingMessage({
           xpNeeded,
           xpBar,
           title: levelTitle,
+          leaguePerk,
         } = computePlayerLevel(pts);
 
         const gender = gameManager.playerGenders?.get(targetJid);
@@ -2290,7 +2303,8 @@ export async function handleIncomingMessage({
             `${trophyBlock}\n` +
             yuriBlock +
             `\n⚡ *AVANTAGES ACTIFS*\n` +
-            `${perksList}`,
+            `• 🎁 Ligue : ${leaguePerk.shortPerk} _(\`${p}ligues\`)_\n` +
+            `• ${perksList}`,
           [targetJid]
         );
         return;

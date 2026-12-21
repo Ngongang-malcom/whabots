@@ -20,6 +20,8 @@ import { InfiltreController, getAliveInfiltrePlayers } from './infiltreGame.js';
 import { SpicyGamesController } from './spicyGames.js';
 import { FLAG_PROMPTS } from '../data/spicyGames.js';
 import { TournamentController } from './tournamentGame.js';
+import { NewGamesController } from './newGames.js';
+import { VOA_PENALTY_GAGES } from '../data/newGamesData.js';
 
 const READY_KEYWORDS = new Set([
   'pret',
@@ -98,6 +100,8 @@ const LOBBY_GAME_TYPES = new Set([
   'compatibilite',
   'chrono',
   'tournoi',
+  'qpc',
+  'bluff',
 ]);
 const HOT_GENDER_GAMES = new Set([
   'voa',
@@ -430,9 +434,27 @@ export class GameManager {
     this.infiltre = new InfiltreController(this);
     this.spicy = new SpicyGamesController(this);
     this.tournament = new TournamentController(this);
+    this.newGames = new NewGamesController(this);
 
     // Félicite automatiquement tout joueur qui franchit un nouveau niveau / grade
     scoreRepository.setLevelUpHandler((evt) => this.handlePlayerLevelUp(evt));
+    // Annonce automatiquement les Succès / Badges débloqués
+    scoreRepository.setAchievementUnlockHandler((evt) => this.handleAchievementUnlock(evt));
+  }
+
+  async handleAchievementUnlock({ groupJid, playerJid, achievements = [] }) {
+    if (!groupJid || !playerJid || achievements.length === 0) return;
+    const tag = `@${String(playerJid).split('@')[0]}`;
+    const lines = achievements.map(
+      (a) => `🏅 ${a.icon} *${a.title}* — _${a.desc}_ (*+${a.xpReward} XP*)`
+    );
+    await this.sendMessage(
+      groupJid,
+      `🎖️✨ *NOUVEAU${achievements.length > 1 ? 'X' : ''} SUCCÈS DÉBLOQUÉ${achievements.length > 1 ? 'S' : ''} !*\n\n` +
+        `Félicitations ${tag} !\n${lines.join('\n')}\n\n` +
+        `_Tape \`${config.prefix}succes\` pour voir toute ta collection ! 🔥_`,
+      [playerJid]
+    );
   }
 
   async handlePlayerLevelUp({ groupJid, playerJid, from, to, totalXp, isMajorTierUp }) {
@@ -533,7 +555,7 @@ export class GameManager {
     const session = this.sessions.get(groupJid);
     if (!session) {
       return {
-        text: `ℹ️ *Aucune partie en cours* dans ce groupe.\n👉 Tape *aide* pour voir les 20 jeux et en lancer une !`,
+        text: `ℹ️ *Aucune partie en cours* dans ce groupe.\n👉 Tape *aide* pour voir les 25 jeux et en lancer une !`,
         mentions: [],
       };
     }
@@ -558,6 +580,11 @@ export class GameManager {
       bouteille: '🍾 La Bouteille Hot',
       compatibilite: '🔥 Compatibilité au Lit',
       flag: '🚦 Green Flag / Red Flag 18+',
+      blindtest: '🎵 Blind Test Afro',
+      justeprix: '💰 Le Juste Prix 237',
+      qpc: '🏆 Questions pour un Champion',
+      motus: '🟩 Motus Express',
+      bluff: '🎭 Duel de Bluff (Vrai/Faux)',
       chrono: '⚡ Chrono Express Hot',
       tournoi: '🏟️ Tournoi à élimination',
     };
@@ -774,9 +801,14 @@ export class GameManager {
       return true;
     }
 
+    const streakMsg =
+      result.dailyStreak && result.dailyStreak >= 2
+        ? `\n🔥 *Série quotidienne :* *${result.dailyStreak} jours d’affilée*${result.streakBonusXp ? ` (*+${result.streakBonusXp} XP bonus !*)` : ''} !`
+        : '';
+
     await this.sendMessage(
       groupJid,
-      `🏆 *Bonne réponse, ${mentionTag(playerJid)} !* +1 point au classement du défi quotidien.\n` +
+      `🏆 *Bonne réponse, ${mentionTag(playerJid)} !* +1 point au classement du défi quotidien (+2 XP).${streakMsg}\n` +
         `Tape *${config.prefix}defi top* pour voir le classement.`,
       [playerJid]
     );
@@ -818,12 +850,15 @@ export class GameManager {
       groupSettings.defaultDifficulty && groupSettings.defaultDifficulty !== 'normal'
         ? groupSettings.defaultDifficulty
         : null;
+    let suddenDeath = false;
     const customTopicParts = [];
 
     for (const arg of args) {
       const clean = normalizeText(arg);
       if (/^\d+$/.test(clean)) {
         roundCount = Math.min(20, Math.max(1, Number(clean)));
+      } else if (['mortsubite', 'ms', 'mort', 'suddendeath'].includes(clean)) {
+        suddenDeath = true;
       } else if (QUIZ_CATEGORIES[clean] && customTopicParts.length === 0) {
         categoryFilter = clean;
       } else if (['cmr', 'cameroon', '237'].includes(clean) && customTopicParts.length === 0) {
@@ -882,6 +917,8 @@ export class GameManager {
 
     const session = {
       type: 'quiz',
+      suddenDeath,
+      suddenDeathEliminated: new Set(),
       status: 'waiting_ready',
       groupJid,
       groupName,
@@ -900,9 +937,10 @@ export class GameManager {
       nextRoundTimer: null,
     };
 
+    const sdBanner = suddenDeath ? `\n💀 *MODE MORT SUBITE ACTIVÉ :* 1 erreur = éliminé(e) du Quiz !` : '';
     await this.enterReadyLobby(
       session,
-      `🎯 *NOUVEAU QUIZ PRÉPARÉ !*\n` +
+      `🎯 *NOUVEAU QUIZ PRÉPARÉ !*${sdBanner}\n` +
         `📂 Thème : *${session.categoryLabel}* | 🎚️ Niveau : *${session.difficultyLabel}*\n` +
         `🔢 Manches : *${questions.length}* | ⏱️ Temps : *${config.quizRoundSeconds}s*`
     );
@@ -1680,6 +1718,9 @@ export class GameManager {
       } else if (session.type === 'confession' || session.type === 'compatibilite') {
         const handled = await this.spicy.handlePrivateMessage(session, senderJid, senderAltJid, text);
         if (handled) return true;
+      } else if (session.type === 'bluff') {
+        const handled = await this.newGames.handlePrivateMessage(session, senderJid, senderAltJid, text);
+        if (handled) return true;
       }
     }
     return false;
@@ -2042,6 +2083,8 @@ export class GameManager {
       jenaijamais: 'Je n’ai jamais',
       quiest: 'Qui est le plus susceptible',
       kmk: 'Kiss / Marry / Kill',
+      qpc: 'Questions pour un Champion 🏆',
+      bluff: 'Duel de Bluff 🎭',
     };
     const label = gameNames[session.type] || 'la partie';
 
@@ -2142,6 +2185,8 @@ export class GameManager {
       session.lastChoiceByPlayer?.set(playerJid, chosenType);
       session.awaitingChoice = false;
       session.currentTarget = { jid: currentPlayer.jid, name: playerName || currentPlayer.name };
+      session.currentApprovals = new Set();
+      session.currentRejections = new Set();
       this.resetInactivityTimer(session, 480);
 
       const recentIds = this.getRecentIds(session.groupJid);
@@ -2168,10 +2213,11 @@ export class GameManager {
           ? `\n🃏 _Jokers restants (${remainingJokers}/${vip.maxJokers}) : \`joker renvoi\` 🔄 | \`joker cible @ami\` 🎯 | \`joker bouclier\` 🛡️_`
           : '';
 
+      const neededVotes = session.participants.length >= 3 ? 2 : 1;
       await this.sendMessage(
         session.groupJid,
         `${header}\n\n_${personalized.text}_\n\n` +
-          `✅ _Un *autre joueur* doit taper *\`valide\`* une fois le défi fait pour passer au tour suivant !_` +
+          `✅ _Vote du groupe : *${neededVotes} autre${neededVotes > 1 ? 's' : ''} joueur${neededVotes > 1 ? 's' : ''}* doi${neededVotes > 1 ? 'vent' : 't'} taper *\`valide\`* (ou *\`non valide\`* / *\`refus\`* → Gage de pénalité 😈) !_` +
           jokerHint,
         mentions
       );
@@ -2302,23 +2348,36 @@ export class GameManager {
       return true;
     }
 
-    // 2. Validation par un AUTRE joueur -> +2 pts au joueur qui a fait le défi
+    // 2. Vote de validation par le groupe (1 voix à 2 joueurs, 2 voix dès 3+ joueurs)
     if (VOA_VALIDATE_KEYWORDS.has(norm)) {
       if (playerJid === target.jid) {
         await this.reactMessage(session.groupJid, messageKey, '🚫');
         await this.sendMessage(
           session.groupJid,
-          `🚫 ${mentionTag(playerJid)}, tu ne peux pas t'auto-valider !\n👉 Un *autre joueur* doit taper *\`valide\`* pour confirmer que le défi est fait (ou tape *\`refus\`* pour passer).`,
+          `🚫 ${mentionTag(playerJid)}, tu ne peux pas t'auto-valider !\n👉 Le groupe doit taper *\`valide\`* pour confirmer que le défi est fait (ou tape *\`refus\`* pour prendre un gage de pénalité).`,
           [playerJid]
         );
         return true;
       }
 
+      if (!session.currentApprovals) session.currentApprovals = new Set();
+      session.currentApprovals.add(playerJid);
+      const neededVotes = session.participants.length >= 3 ? 2 : 1;
+
       await this.reactMessage(session.groupJid, messageKey, '✅');
+      if (session.currentApprovals.size < neededVotes) {
+        await this.sendMessage(
+          session.groupJid,
+          `🗳️ Validation *${session.currentApprovals.size}/${neededVotes}* par ${mentionTag(playerJid)} ! Encore *1 autre joueur* doit taper *\`valide\`* pour confirmer le défi de ${mentionTag(target.jid)}.`,
+          [playerJid, target.jid]
+        );
+        return true;
+      }
+
       await this.sendMessage(
         session.groupJid,
-        `✅ *Défi de ${mentionTag(target.jid)} validé par ${mentionTag(playerJid)} !* 🔥 On passe au tour suivant !`,
-        [target.jid, playerJid]
+        `✅ *Défi de ${mentionTag(target.jid)} validé par le groupe (${session.currentApprovals.size}/${neededVotes}) !* 🔥 On passe au tour suivant !`,
+        [target.jid, ...session.currentApprovals]
       );
       if (Math.random() < 0.35) {
         this.sendMoodSticker(session.groupJid, Math.random() < 0.5 ? 'hot' : 'rire');
@@ -2332,12 +2391,33 @@ export class GameManager {
       return true;
     }
 
-    // 3. Refus / Abandon du défi -> 0 pt et passe au joueur suivant
-    if (VOA_REFUSE_KEYWORDS.has(norm) && playerJid === target.jid) {
+    // 3. Refus du joueur ciblé OU rejet par le groupe ("non valide" / "pas valide") -> Gage de pénalité !
+    const isGroupReject =
+      playerJid !== target.jid &&
+      ['non valide', 'pas valide', 'invalide', 'refuse', 'triche', 'mal fait'].includes(norm);
+    const isSelfRefuse = VOA_REFUSE_KEYWORDS.has(norm) && playerJid === target.jid;
+
+    if (isGroupReject) {
+      if (!session.currentRejections) session.currentRejections = new Set();
+      session.currentRejections.add(playerJid);
+      const neededRejects = session.participants.length >= 3 ? 2 : 1;
+      await this.reactMessage(session.groupJid, messageKey, '❌');
+      if (session.currentRejections.size < neededRejects) {
+        await this.sendMessage(
+          session.groupJid,
+          `⚠️ Contesté par ${mentionTag(playerJid)} (*${session.currentRejections.size}/${neededRejects}*) ! Un autre vote *\`non valide\`* déclenchera un Gage de pénalité pour ${mentionTag(target.jid)} !`,
+          [playerJid, target.jid]
+        );
+        return true;
+      }
+    }
+
+    if (isSelfRefuse || (isGroupReject && (session.currentRejections?.size || 0) >= (session.participants.length >= 3 ? 2 : 1))) {
+      const penalty = VOA_PENALTY_GAGES[Math.floor(Math.random() * VOA_PENALTY_GAGES.length)];
       await this.reactMessage(session.groupJid, messageKey, '🐔');
       await this.sendMessage(
         session.groupJid,
-        `🐔 ${mentionTag(target.jid)} a refusé le défi ! On passe au joueur suivant !`,
+        `🐔 *DÉFI NON VALIDÉ POUR ${mentionTag(target.jid)} !*\n\n${penalty}\n\n_On enchaîne avec le joueur suivant !_`,
         [target.jid]
       );
       this.sendMoodSticker(session.groupJid, 'ndem');
@@ -2518,6 +2598,33 @@ export class GameManager {
     if (session.type === 'tournoi') {
       session.roundActive = true;
       await this.tournament.launchTournament(session);
+      return true;
+    }
+
+    if (session.type === 'blindtest') {
+      await this.newGames.sendBlindTestRound(session);
+      return true;
+    }
+
+    if (session.type === 'justeprix') {
+      await this.newGames.sendJustePrixRound(session);
+      return true;
+    }
+
+    if (session.type === 'qpc') {
+      session.roundActive = true;
+      await this.newGames.launchQpc(session);
+      return true;
+    }
+
+    if (session.type === 'motus') {
+      await this.newGames.sendMotusStart(session);
+      return true;
+    }
+
+    if (session.type === 'bluff') {
+      session.roundActive = true;
+      await this.newGames.launchBluff(session);
       return true;
     }
 
@@ -2802,6 +2909,26 @@ export class GameManager {
       return this.tournament.handleGroupMessage(session, playerJid, text, messageKey);
     }
 
+    if (session.type === 'blindtest') {
+      return this.newGames.handleBlindTestGuess(session, playerJid, playerName, text, messageKey);
+    }
+
+    if (session.type === 'justeprix') {
+      return this.newGames.handleJustePrixGuess(session, playerJid, playerName, text, messageKey);
+    }
+
+    if (session.type === 'qpc') {
+      return this.newGames.handleQpcMessage(session, playerJid, playerName, text, messageKey);
+    }
+
+    if (session.type === 'motus') {
+      return this.newGames.handleMotusGuess(session, playerJid, playerName, text, messageKey);
+    }
+
+    if (session.type === 'bluff') {
+      return this.newGames.handleBluffGroupVote(session, playerJid, playerName, text, messageKey);
+    }
+
     if (session.type === 'voa') {
       return this.handleTruthOrDareMove(session, playerJid, playerName, text, mentionedJids, messageKey);
     }
@@ -2931,6 +3058,14 @@ export class GameManager {
         Boolean(pickedLetter) ||
         isAnswerMatch(text, [...(item.options || []), ...(item.answers || [])]);
 
+      // Mode Mort Subite : un joueur éliminé ne peut plus répondre de toute la partie
+      if (session.suddenDeath && session.suddenDeathEliminated?.has(playerJid)) {
+        if (isQuizAttempt) {
+          await this.reactMessage(groupJid, messageKey, '💀');
+        }
+        return false;
+      }
+
       // Anti-triche : un joueur qui s'est déjà trompé sur cette question est bloqué jusqu'à la suivante
       if (session.eliminatedThisRound?.has(playerJid)) {
         if (isQuizAttempt) {
@@ -3004,6 +3139,17 @@ export class GameManager {
 
       if (isWrongAttempt) {
         if (session.type === 'quiz') {
+          // En mode Mort Subite, pas de Seconde Chance : 1 erreur = éliminé de toute la partie !
+          if (session.suddenDeath) {
+            session.suddenDeathEliminated?.add(playerJid);
+            await this.reactMessage(groupJid, messageKey, '💀');
+            await this.sendMessage(
+              groupJid,
+              `💀 *MORT SUBITE !* Mauvaise réponse de ${mentionTag(playerJid)} — tu es *éliminé(e)* jusqu'à la fin de ce Quiz !`,
+              [playerJid]
+            );
+            return false;
+          }
           // Avantage différencié : #1 Groupe = 2 Secondes Chances, #2 Groupe = 1 Seconde Chance, #3 = 0
           const vip = await scoreRepository.getPlayerVipStatus(groupJid, playerJid);
           const usedChances = session.secondChanceUsed?.get(playerJid) || 0;
@@ -3068,6 +3214,14 @@ export class GameManager {
       points: pointsEarned,
     });
 
+    // Bonus de rapidité éclair en Quiz (< 5 secondes -> +1 XP permanent bonus !)
+    let speedBonusText = '';
+    if (session.type === 'quiz' && elapsedSec < 5 && session.hintsUsedThisRound === 0) {
+      const { prevXp, nextXp } = await scoreRepository.addPlayerXp(playerJid, 1);
+      scoreRepository.notifyIfLevelUp({ groupJid, playerJid, playerName, prevXp, nextXp });
+      speedBonusText = ' • ⚡ *Éclair (+1 XP)*';
+    }
+
     const streakText =
       dbRecord && dbRecord.current_streak >= 3 ? ` 🔥 Série de ${dbRecord.current_streak} !` : '';
     const ptLabel = pointsEarned > 1 ? 'pts' : 'pt';
@@ -3077,7 +3231,7 @@ export class GameManager {
       groupJid,
       `✅ *Bravo ${mentionTag(playerJid)} !*${badgeLine}\n` +
         `💡 Réponse : *${displayAnswer}*\n` +
-        `⚡ Trouvé en *${elapsedSec.toFixed(1)}s* → *+${pointsEarned} ${ptLabel}*${streakText}`,
+        `⚡ Trouvé en *${elapsedSec.toFixed(1)}s* → *+${pointsEarned} ${ptLabel}*${speedBonusText}${streakText}`,
       [playerJid]
     );
 
@@ -3466,8 +3620,33 @@ export class GameManager {
       return;
     }
 
-    if (session.type === 'morpion' || session.type === 'puissance4' || session.type === 'calcul') {
+    if (session.type === 'morpion' || session.type === 'puissance4' || session.type === 'calcul' || session.type === 'justeprix' || session.type === 'qpc' || session.type === 'bluff') {
       await this.sendMessage(groupJid, 'ℹ️ Pas d’indice disponible pour ce jeu !');
+      return;
+    }
+
+    if (session.type === 'motus') {
+      const unrevealedIdx = session.revealedLetters.findIndex((ch) => ch === '_');
+      if (unrevealedIdx === -1) {
+        await this.sendMessage(groupJid, '💡 Toutes les lettres sont déjà révélées !');
+        return;
+      }
+      session.revealedLetters[unrevealedIdx] = session.targetWord[unrevealedIdx];
+      await this.sendMessage(
+        groupJid,
+        `💡 *Indice Motus :* \`${session.revealedLetters.join(' ')}\``
+      );
+      return;
+    }
+
+    if (session.type === 'blindtest') {
+      const btItem = session.items[session.currentIndex];
+      if (!btItem || session.hintsUsedThisRound >= 1) {
+        await this.sendMessage(groupJid, '💡 L’indice de ce son a déjà été donné.');
+        return;
+      }
+      session.hintsUsedThisRound = 1;
+      await this.sendMessage(groupJid, `💡 *Indice Blind Test :* ${btItem.hint}`);
       return;
     }
 
@@ -3527,6 +3706,30 @@ export class GameManager {
     if (session.type === 'pendu') {
       await this.sendMessage(groupJid, `⏭️ Pendu annulé ! Le mot était : *${session.displayWord}*`);
       await this.finishGame(groupJid, true);
+      return;
+    }
+
+    if (session.type === 'motus') {
+      await this.sendMessage(groupJid, `⏭️ Motus passé ! Le mot était : *${session.targetWord}*`);
+      await this.finishGame(groupJid, true);
+      return;
+    }
+
+    if (session.type === 'blindtest') {
+      session.roundActive = false;
+      this.clearTimers(session);
+      const bt = session.items[session.currentIndex];
+      await this.sendMessage(groupJid, `⏭️ Son passé ! C'était : *${bt.artist} — ${bt.title}*`);
+      this.newGames.scheduleBlindTestNext(session);
+      return;
+    }
+
+    if (session.type === 'justeprix') {
+      session.roundActive = false;
+      this.clearTimers(session);
+      const jp = session.items[session.currentIndex];
+      await this.sendMessage(groupJid, `⏭️ Article passé ! Le prix était : *${jp.price.toLocaleString('fr-FR')} FCFA*`);
+      this.newGames.scheduleJustePrixNext(session);
       return;
     }
 

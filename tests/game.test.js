@@ -12,6 +12,8 @@ import {
 } from '../src/commands/router.js';
 import { yuriBrain } from '../src/ai/yuriBrain.js';
 import { scoreRepository } from '../src/db/repository.js';
+import { assignWerewolfRoles } from '../src/games/werewolfGame.js';
+import { evaluateMotusGuess } from '../src/games/newGames.js';
 
 // Isole les tests unitaires en mémoire (sans écrire dans la vraie base Supabase)
 scoreRepository.useSupabase = false;
@@ -605,9 +607,9 @@ test('Commandes créateur : bloquées pour les autres, autorisées pour 23769304
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: ownerJid, senderName: 'Malcom', text: '!activer', gameManager, sendMessage });
   assert.ok(sent.at(-1).text.includes('de nouveau active'));
 
-  // Taper "aide" sans préfixe affiche le menu des 20 jeux
+  // Taper "aide" sans préfixe affiche le menu des 25 jeux
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: 'aide', gameManager, sendMessage });
-  assert.ok(sent.at(-1).text.includes('20 JEUX'));
+  assert.ok(sent.at(-1).text.includes('25 JEUX'));
 });
 
 test('Avantages VIP Top 3 Groupe & Global (Seconde Chance Quiz, !montitre, 3 Jokers, Immunité #1 Global)', async () => {
@@ -1352,8 +1354,8 @@ test('Activation obligatoire par groupe : Yuri reste silencieuse jusqu’à !Yur
   const lvlGm = new GameManager(async (jid, text, mentions = []) => lvlUpSent.push({ jid, text, mentions }));
   const lvlGroup = 'levelup-test@g.us';
   const lvlPlayer = '237699999999@s.whatsapp.net';
-  await scoreRepository.recordCorrectAnswer({ groupJid: lvlGroup, groupName: 'LevelTest', playerJid: lvlPlayer, playerName: 'Star', gameType: 'quiz', points: 18 });
-  assert.equal(lvlUpSent.length, 0);
+  await scoreRepository.recordCorrectAnswer({ groupJid: lvlGroup, groupName: 'LevelTest', playerJid: lvlPlayer, playerName: 'Star', gameType: 'quiz', points: 12 });
+  assert.equal(lvlUpSent.filter((m) => m.text.includes('PASSAGE DE NIVEAU')).length, 0);
   await scoreRepository.recordCorrectAnswer({ groupJid: lvlGroup, groupName: 'LevelTest', playerJid: lvlPlayer, playerName: 'Star', gameType: 'quiz', points: 4 });
   await new Promise((r) => setTimeout(r, 10));
   assert.ok(lvlUpSent.some((m) => m.text.includes('PASSAGE DE NIVEAU') && m.text.includes('Recrue 2')));
@@ -1371,14 +1373,127 @@ test('Activation obligatoire par groupe : Yuri reste silencieuse jusqu’à !Yur
   assert.ok(lvlUpSent.some((m) => m.text.includes('LES 11 LIGUES & AVANTAGES INÉDITS')));
   assert.ok(lvlUpSent.some((m) => m.text.includes('RÉPARTITION DES LIGUES')));
 
-  // XP permanent : survit à la remise à zéro des scores (changement de saison) + multiplicateur par jeu
+  // XP permanent : survit à la remise à zéro des scores (changement de saison) + multiplicateur par jeu + bonus succès
   const xpPlayer = '237688888888@s.whatsapp.net';
   await scoreRepository.recordCorrectAnswer({ groupJid: lvlGroup, groupName: 'LevelTest', playerJid: xpPlayer, playerName: 'Wolf', gameType: 'loupgarou', points: 5 });
-  assert.equal(await scoreRepository.getPlayerXp(xpPlayer), 15); // 5 pts × 3 (Loup-Garou)
+  // 5 pts × 3 (15 XP) + Succès "Premier Sang" (+5 XP) + Succès "Survivant de la Nuit" (+15 XP) = 35 XP
+  const xpAfterWolf = await scoreRepository.getPlayerXp(xpPlayer);
+  assert.equal(xpAfterWolf, 35);
   await scoreRepository.recordCorrectAnswer({ groupJid: lvlGroup, groupName: 'LevelTest', playerJid: xpPlayer, playerName: 'Wolf', gameType: 'quiz', points: 2 });
-  assert.equal(await scoreRepository.getPlayerXp(xpPlayer), 17); // + 2 pts × 1 (Quiz)
+  assert.equal(await scoreRepository.getPlayerXp(xpPlayer), 37); // + 2 pts × 1 (Quiz)
   await scoreRepository.resetScores(null);
-  assert.equal(await scoreRepository.getPlayerXp(xpPlayer), 17);
+  assert.equal(await scoreRepository.getPlayerXp(xpPlayer), 37);
   const profileAfterReset = await scoreRepository.getPlayerProfile(lvlGroup, xpPlayer);
   assert.ok(!profileAfterReset || (profileAfterReset.points || 0) === 0);
+});
+
+test('5 nouveaux jeux (#21-#25) + Quiz Mort Subite + Vote Groupe VoA + Nouveaux rôles Loup-Garou + Succès & Série Défi', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text, mentions = []) => sent.push({ jid, text, mentions });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'mega-upgrade-test@g.us';
+  const p1 = '237611111111@s.whatsapp.net';
+  const p2 = '237622222222@s.whatsapp.net';
+  const p3 = '237633333333@s.whatsapp.net';
+
+  // 1. Blind Test Afro (!21)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: '!blindtest 1', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: 'prêt', gameManager, sendMessage });
+  const btSong = gameManager.sessions.get(groupJid).items[0];
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: btSong.artist.trim(), gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('Bien joué')));
+  await gameManager.stopGame(groupJid);
+
+  // 2. Le Juste Prix 237 (!22) : PLUS -> MOINS -> BINGO
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: '!justeprix 1', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: 'prêt', gameManager, sendMessage });
+  const jpPrice = gameManager.sessions.get(groupJid).items[0].price;
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: String(Math.max(50, Math.floor(jpPrice / 2))), gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('PLUS'));
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: String(jpPrice * 2), gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('MOINS'));
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: String(jpPrice), gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('BINGO')));
+  await gameManager.stopGame(groupJid);
+
+  // 3. Motus Express (!24) : 🟩🟨⬛
+  assert.equal(evaluateMotusGuess('NDOLE', 'NDOLE'), '🟩🟩🟩🟩🟩');
+  assert.equal(evaluateMotusGuess('DOUALA', 'DALLAS'), '🟩🟨🟨⬛🟨⬛');
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: '!motus', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: 'prêt', gameManager, sendMessage });
+  const motusTarget = gameManager.sessions.get(groupJid).targetWord;
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: motusTarget, gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('MOTUS TROUVÉ')));
+
+  // 4. Duel de Bluff — Vrai ou Faux (!25) : MP + vote du groupe
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: '!bluff', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p2, senderName: 'Bobo', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p3, senderName: 'Coco', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: 'prêt', gameManager, sendMessage });
+  const bluffSession = gameManager.sessions.get(groupJid);
+  const speaker = bluffSession.participants[bluffSession.speakerIndex];
+  const voters = bluffSession.participants.filter((x) => x.jid !== speaker.jid);
+  await handleIncomingMessage({ chatJid: speaker.jid, groupName: '', senderJid: speaker.jid, senderName: speaker.name, text: 'faux J’ai déjà voyagé sur la Lune en taxi', gameManager, sendMessage });
+  assert.equal(bluffSession.phase, 'voting');
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: voters[0].jid, senderName: voters[0].name, text: 'vrai', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: voters[1].jid, senderName: voters[1].name, text: 'vrai', gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('Maître du Bluff')));
+  await gameManager.stopGame(groupJid);
+
+  // 4b. Questions pour un Champion (!23) : 4 manches croissantes & éliminations
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: '!qpc', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p2, senderName: 'Bobo', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p3, senderName: 'Coco', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: 'prêt', gameManager, sendMessage });
+  const qpcSession = gameManager.sessions.get(groupJid);
+  assert.ok(qpcSession.activeQuestion);
+  const qpcAns = ['A', 'B', 'C', 'D'][qpcSession.activeQuestion.correctIndex];
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: qpcAns, gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('Point pour')));
+  await gameManager.stopGame(groupJid);
+
+  // 5. Quiz Mort Subite + Bonus Éclair
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: '!quiz mortsubite 2', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: 'prêt', gameManager, sendMessage });
+  const qSession = gameManager.sessions.get(groupJid);
+  const q0 = qSession.items[0];
+  const wrongLetter = ['A', 'B', 'C', 'D'][(q0.correctIndex + 1) % 4];
+  const rightLetter = ['A', 'B', 'C', 'D'][q0.correctIndex];
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p2, senderName: 'Bobo', text: wrongLetter, gameManager, sendMessage });
+  assert.ok(qSession.suddenDeathEliminated.has(p2));
+  assert.ok(sent.some((m) => m.text.includes('MORT SUBITE')));
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: rightLetter, gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('Éclair (+1 XP)')));
+  await gameManager.stopGame(groupJid);
+
+  // 6. Action ou Vérité à 3 joueurs : vote à 2 validations + Gage de pénalité sur refus
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: '!voa', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: 'F', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p2, senderName: 'Bobo', text: 'moi H', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p3, senderName: 'Coco', text: 'moi H', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: 'prêt', gameManager, sendMessage });
+  const voaSession = gameManager.sessions.get(groupJid);
+  const activeVoa = voaSession.participants[voaSession.turnIndex % voaSession.participants.length];
+  const othersVoa = voaSession.participants.filter((x) => x.jid !== activeVoa.jid);
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: activeVoa.jid, senderName: activeVoa.name, text: 'action', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: othersVoa[0].jid, senderName: othersVoa[0].name, text: 'valide', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('1/2'));
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: activeVoa.jid, senderName: activeVoa.name, text: 'refus', gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('GAGE DE PÉNALITÉ')));
+  await gameManager.stopGame(groupJid);
+
+  // 7. Nouveaux rôles Loup-Garou dès 7, 8, 9 joueurs + Série Défi Quotidien + !succes
+  const roles9 = assignWerewolfRoles(Array.from({ length: 9 }, (_, i) => ({ jid: `p${i}@s.whatsapp.net`, name: `J${i}` }))).map((x) => x.role);
+  assert.ok(roles9.includes('garde') && roles9.includes('cupidon') && roles9.includes('petitefille'));
+
+  const s1 = await scoreRepository.updatePlayerDailyStreak(p1, '2026-12-20');
+  const s2 = await scoreRepository.updatePlayerDailyStreak(p1, '2026-12-21');
+  const s3 = await scoreRepository.updatePlayerDailyStreak(p1, '2026-12-22');
+  assert.equal(s1.streak, 1);
+  assert.equal(s2.streak, 2);
+  assert.equal(s3.streak, 3);
+  assert.equal(s3.bonusXp, 2);
+
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: '!succes', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('SUCCÈS & BADGES'));
 });

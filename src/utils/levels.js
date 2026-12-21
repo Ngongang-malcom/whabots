@@ -16,7 +16,7 @@ export const LEAGUE_PERKS = [
     tierIdx: 0,
     name: '🌱 Recrue',
     levels: 'Niv. 1–5',
-    shortPerk: '🎯 Accès aux 20 jeux & Défi quotidien',
+    shortPerk: '🎯 Accès aux 25 jeux & Défi quotidien',
     detail: 'Démarre ton ascension dans tous les jeux du groupe.',
   },
   {
@@ -204,9 +204,9 @@ export function formatLeaguesGuideMessage(
     headerExtra +
     `\n${lines.join('\n\n')}` +
     `\n\n✨ *COMMENT GAGNER DE L'XP ?* _(XP permanent : il ne se remet JAMAIS à zéro, même aux changements de saison)_\n` +
-    `• 🎯 Quiz, Devinettes, Pendu, Anagrammes, Calcul, Chrono : *1 pt = 1 XP*\n` +
-    `• ❌⭕ Morpion, 🔴🟡 Puissance 4, 💌 Confessions, 📅 Défi du jour : *1 pt = 2 XP*\n` +
-    `• 🐺 Loup-Garou, 🕵️ L'Infiltré, 🏟️ Tournoi : *1 pt = 3 XP*` +
+    `• 🎯 Quiz, Devinettes, Pendu, Anagrammes, Calcul, Chrono, Blind Test, Juste Prix : *1 pt = 1 XP*\n` +
+    `• ❌⭕ Morpion, 🔴🟡 Puissance 4, 💌 Confessions, 📅 Défi du jour, 🟩 Motus, 🎭 Bluff : *1 pt = 2 XP*\n` +
+    `• 🐺 Loup-Garou, 🕵️ L'Infiltré, 🏟️ Tournoi, 🏆 QPC : *1 pt = 3 XP*` +
     distBlock +
     `\n\n_Tape \`!profil\` pour ta barre d'XP • \`!ligue global\` pour la répartition mondiale ! 🔥_`
   );

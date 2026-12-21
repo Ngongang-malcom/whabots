@@ -1,0 +1,954 @@
+import { config } from '../config.js';
+import { BLIND_TEST_SONGS, JUSTE_PRIX_ITEMS, MOTUS_WORDS } from '../data/newGamesData.js';
+import { fetchQuizQuestions } from '../data/triviaApi.js';
+import { scoreRepository } from '../db/repository.js';
+import { isAnswerMatch, normalizeText, shuffle } from '../utils/normalize.js';
+import { matchWerewolfPlayer } from './werewolfGame.js';
+
+const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
+
+function mentionTag(jid) {
+  return `@${String(jid || '').split('@')[0]}`;
+}
+
+function cleanJid(jid) {
+  return String(jid || '').replace(/:\d+@/, '@');
+}
+
+/**
+ * Calcule le retour couleur officiel type Motus / Wordle à double passe :
+ * 🟩 = bonne lettre bien placée
+ * 🟨 = bonne lettre mal placée
+ * ⬛ = lettre absente
+ */
+export function evaluateMotusGuess(targetWord, guessWord) {
+  const target = targetWord.split('');
+  const guess = guessWord.split('');
+  const result = new Array(target.length).fill('⬛');
+  const remaining = new Map();
+
+  for (let i = 0; i < target.length; i++) {
+    if (guess[i] === target[i]) {
+      result[i] = '🟩';
+    } else {
+      remaining.set(target[i], (remaining.get(target[i]) || 0) + 1);
+    }
+  }
+
+  for (let i = 0; i < target.length; i++) {
+    if (result[i] === '🟩') continue;
+    const left = remaining.get(guess[i]) || 0;
+    if (left > 0) {
+      result[i] = '🟨';
+      remaining.set(guess[i], left - 1);
+    }
+  }
+
+  return result.join('');
+}
+
+/**
+ * Contrôleur des 5 nouveaux jeux (#21 à #25) :
+ * - 21. Blind Test Afro (!blindtest / !bt)
+ * - 22. Le Juste Prix 237 (!justeprix / !jp)
+ * - 23. Questions pour un Champion (!qpc / !champion)
+ * - 24. Motus Express (!motus / !wordle)
+ * - 25. Duel de Bluff — Vrai ou Faux (!bluff / !vraifaux)
+ */
+export class NewGamesController {
+  constructor(gameManager) {
+    this.gm = gameManager;
+  }
+
+  async sendDM(player, text) {
+    const dm = cleanJid(player.dmJid || player.jid);
+    try {
+      await this.gm.sendMessage(dm, text);
+      return true;
+    } catch {
+      if (dm !== cleanJid(player.jid)) {
+        try {
+          await this.gm.sendMessage(cleanJid(player.jid), text);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    }
+  }
+
+  // =========================================================================
+  // 21. BLIND TEST AFRO (!blindtest [nb])
+  // =========================================================================
+  async startBlindTest(groupJid, groupName, args = []) {
+    if (!(await this.gm.ensureGameAllowed(groupJid, 'blindtest'))) return;
+    if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
+
+    const countArg = args.find((a) => /^\d+$/.test(a));
+    const count = Math.min(15, Math.max(1, Number(countArg) || 5));
+
+    const recent = this.gm.getRecentIds(groupJid);
+    const pool = BLIND_TEST_SONGS.filter((s) => !recent.has(s.id));
+    const source = pool.length >= count ? pool : BLIND_TEST_SONGS;
+    const items = shuffle([...source]).slice(0, count);
+    for (const s of items) this.gm.rememberQuestionId(groupJid, s.id);
+
+    const session = {
+      type: 'blindtest',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      items,
+      currentIndex: 0,
+      scores: new Map(),
+      hintsUsedThisRound: 0,
+      roundStartedAt: null,
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    await this.gm.enterReadyLobby(
+      session,
+      `🎵 *BLIND TEST AFRO & CAMEROUN PRÉPARÉ !*\n` +
+        `🎶 Manches : *${items.length}* | ⏱️ Temps : *35s / son*`
+    );
+  }
+
+  async sendBlindTestRound(session) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+    this.gm.clearTimers(session);
+
+    const item = session.items[session.currentIndex];
+    if (!item) {
+      await this.gm.finishGame(session.groupJid);
+      return;
+    }
+
+    session.hintsUsedThisRound = 0;
+    session.roundStartedAt = Date.now();
+    session.roundActive = true;
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🎵 *BLIND TEST — Son ${session.currentIndex + 1}/${session.items.length}*\n` +
+        `🎧 Style : *${item.style}*\n\n` +
+        `🎤 ${item.clue}\n\n` +
+        `👉 _Donne le nom de *l'Artiste* ou le *Titre* du son ! (⏳ 35s • \`${config.prefix}indice\` si bloqué)_`
+    );
+
+    session.roundTimer = setTimeout(async () => {
+      if (!session.roundActive) return;
+      session.roundActive = false;
+      await this.gm.sendMessage(
+        session.groupJid,
+        `⏰ *Temps écoulé !*\n🎶 C'était : *${item.artist} — ${item.title}* !`
+      );
+      this.scheduleBlindTestNext(session);
+    }, 35 * 1000);
+  }
+
+  scheduleBlindTestNext(session) {
+    this.gm.clearTimers(session);
+    session.currentIndex += 1;
+    if (session.currentIndex >= session.items.length) {
+      session.nextRoundTimer = setTimeout(() => this.gm.finishGame(session.groupJid), 1500);
+    } else {
+      session.nextRoundTimer = setTimeout(() => this.sendBlindTestRound(session), 2200);
+    }
+  }
+
+  async handleBlindTestGuess(session, playerJid, playerName, text, messageKey) {
+    const item = session.items[session.currentIndex];
+    if (!item || !session.roundActive) return false;
+
+    const accepted = [item.artist.trim(), item.title.trim(), ...(item.answers || [])];
+    if (!isAnswerMatch(text, accepted)) return false;
+
+    session.roundActive = false;
+    this.gm.clearTimers(session);
+    await this.gm.reactMessage(session.groupJid, messageKey, '✅');
+
+    const vip = await scoreRepository.getPlayerVipStatus(session.groupJid, playerJid);
+    const elapsed = Math.max(0.5, (Date.now() - session.roundStartedAt) / 1000);
+    const hintProtected = session.hintsUsedThisRound === 0 || vip.hasHintProtection;
+    const pts = elapsed <= 18 && hintProtected ? 2 : 1;
+
+    const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
+    prev.name = playerName;
+    prev.points += pts;
+    prev.correct += 1;
+    session.scores.set(playerJid, prev);
+
+    await scoreRepository.recordCorrectAnswer({
+      groupJid: session.groupJid,
+      groupName: session.groupName,
+      playerJid,
+      playerName,
+      gameType: 'blindtest',
+      points: pts,
+    });
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🎶✅ *Bien joué ${mentionTag(playerJid)} !* (*+${pts} pt${pts > 1 ? 's' : ''}*)\n` +
+        `💿 Son : *${item.artist.trim()} — ${item.title.trim()}* (${elapsed.toFixed(1)}s)`,
+      [playerJid]
+    );
+    this.scheduleBlindTestNext(session);
+    return true;
+  }
+
+  // =========================================================================
+  // 22. LE JUSTE PRIX 237 (!justeprix [nb])
+  // =========================================================================
+  async startJustePrix(groupJid, groupName, args = []) {
+    if (!(await this.gm.ensureGameAllowed(groupJid, 'justeprix'))) return;
+    if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
+
+    const countArg = args.find((a) => /^\d+$/.test(a));
+    const count = Math.min(10, Math.max(1, Number(countArg) || 5));
+
+    const recent = this.gm.getRecentIds(groupJid);
+    const pool = JUSTE_PRIX_ITEMS.filter((i) => !recent.has(i.id));
+    const source = pool.length >= count ? pool : JUSTE_PRIX_ITEMS;
+    const items = shuffle([...source]).slice(0, count);
+    for (const i of items) this.gm.rememberQuestionId(groupJid, i.id);
+
+    const session = {
+      type: 'justeprix',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      items,
+      currentIndex: 0,
+      minBound: 0,
+      maxBound: Infinity,
+      scores: new Map(),
+      roundStartedAt: null,
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    await this.gm.enterReadyLobby(
+      session,
+      `💰 *LE JUSTE PRIX 237 PRÉPARÉ !*\n` +
+        `🛒 Articles : *${items.length}* | ⏱️ Temps : *40s / article*`
+    );
+  }
+
+  async sendJustePrixRound(session) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+    this.gm.clearTimers(session);
+
+    const item = session.items[session.currentIndex];
+    if (!item) {
+      await this.gm.finishGame(session.groupJid);
+      return;
+    }
+
+    session.minBound = 0;
+    session.maxBound = Infinity;
+    session.roundStartedAt = Date.now();
+    session.roundActive = true;
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `💰 *LE JUSTE PRIX — Article ${session.currentIndex + 1}/${session.items.length}*\n` +
+        `🏷️ Catégorie : *${item.category}*\n\n` +
+        `${item.item}\n\n` +
+        `👉 _Envoie un prix en *FCFA* (ex: \`2500\`) — je te dis *PLUS* ou *MOINS* en direct ! (⏳ 40s)_`
+    );
+
+    session.roundTimer = setTimeout(async () => {
+      if (!session.roundActive) return;
+      session.roundActive = false;
+      await this.gm.sendMessage(
+        session.groupJid,
+        `⏰ *Temps écoulé !*\n💵 Le juste prix était : *${item.price.toLocaleString('fr-FR')} FCFA* !`
+      );
+      this.scheduleJustePrixNext(session);
+    }, 40 * 1000);
+  }
+
+  scheduleJustePrixNext(session) {
+    this.gm.clearTimers(session);
+    session.currentIndex += 1;
+    if (session.currentIndex >= session.items.length) {
+      session.nextRoundTimer = setTimeout(() => this.gm.finishGame(session.groupJid), 1500);
+    } else {
+      session.nextRoundTimer = setTimeout(() => this.sendJustePrixRound(session), 2200);
+    }
+  }
+
+  async handleJustePrixGuess(session, playerJid, playerName, text, messageKey) {
+    const item = session.items[session.currentIndex];
+    if (!item || !session.roundActive) return false;
+
+    const cleaned = text.trim().replace(/\s+/g, '').replace(/(?:fcfa|cfa|f)$/i, '');
+    if (!/^\d{2,8}$/.test(cleaned)) return false;
+
+    const guess = Number(cleaned);
+    if (!guess || guess <= 0) return false;
+
+    const target = item.price;
+    const diffRatio = Math.abs(guess - target) / target;
+
+    // Victoire si prix exact (ou à ±3 % près sur les gros montants >= 3000 FCFA)
+    const isExact = guess === target || (target >= 3000 && diffRatio <= 0.03);
+    if (isExact) {
+      session.roundActive = false;
+      this.gm.clearTimers(session);
+      await this.gm.reactMessage(session.groupJid, messageKey, '✅');
+
+      const pts = guess === target ? 2 : 1;
+      const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
+      prev.name = playerName;
+      prev.points += pts;
+      prev.correct += 1;
+      session.scores.set(playerJid, prev);
+
+      await scoreRepository.recordCorrectAnswer({
+        groupJid: session.groupJid,
+        groupName: session.groupName,
+        playerJid,
+        playerName,
+        gameType: 'justeprix',
+        points: pts,
+      });
+
+      await this.gm.sendMessage(
+        session.groupJid,
+        `💰🎉 *BINGO ${mentionTag(playerJid)} !* (*+${pts} pt${pts > 1 ? 's' : ''}*)\n` +
+          `💵 Le juste prix était bien *${target.toLocaleString('fr-FR')} FCFA* !`,
+        [playerJid]
+      );
+      this.scheduleJustePrixNext(session);
+      return true;
+    }
+
+    if (guess < target) {
+      session.minBound = Math.max(session.minBound, guess);
+    } else {
+      session.maxBound = Math.min(session.maxBound, guess);
+    }
+
+    const dir = guess < target ? '📈 *C’est PLUS !*' : '📉 *C’est MOINS !*';
+    const hot = diffRatio <= 0.12 ? ' 🔥 *(Tu brûles !)*' : '';
+    const rangeTxt =
+      session.minBound > 0 && Number.isFinite(session.maxBound)
+        ? `\n🎯 Fourchette : entre *${session.minBound.toLocaleString('fr-FR')}* et *${session.maxBound.toLocaleString('fr-FR')} FCFA*`
+        : '';
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `${dir}${hot} _(${mentionTag(playerJid)} : ${guess.toLocaleString('fr-FR')} FCFA)_${rangeTxt}`,
+      [playerJid]
+    );
+    return true;
+  }
+
+  // =========================================================================
+  // 23. QUESTIONS POUR UN CHAMPION (!qpc) — 4 MANCHES & ÉLIMINATIONS
+  // =========================================================================
+  async startQpc(groupJid, groupName, hostJid, hostName) {
+    if (!(await this.gm.ensureGameAllowed(groupJid, 'qpc'))) return;
+    if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
+
+    const cleanHost = cleanJid(hostJid);
+    const session = {
+      type: 'qpc',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      minPlayers: 2,
+      participants: [{ jid: cleanHost, name: hostName }],
+      stageIndex: 0, // 0..3 (4 manches)
+      questionInStage: 0,
+      stageQuestions: [],
+      stageScores: new Map(),
+      activeQuestion: null,
+      eliminatedThisQuestion: new Set(),
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    await this.gm.openMultiplayerLobby(
+      session,
+      `🏆 *QUESTIONS POUR UN CHAMPION — INSCRIPTIONS !* _(min 2 joueurs, 4 manches éliminatoires)_`,
+      cleanHost
+    );
+  }
+
+  async launchQpc(session) {
+    session.survivors = session.participants.map((p) => ({ jid: cleanJid(p.jid), name: p.name }));
+    session.stageIndex = 0;
+    await this.startQpcStage(session);
+  }
+
+  async startQpcStage(session) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+    this.gm.clearTimers(session);
+
+    const STAGES = [
+      { name: '🟢 MANCHE 1 — ÉCHAUFFEMENT (Facile)', difficulty: 'facile', count: 2 },
+      { name: '🟡 MANCHE 2 — QUATRE À LA SUITE (Normal)', difficulty: 'normal', count: 2 },
+      { name: '🟠 MANCHE 3 — DEMI-FINALE (Difficile)', difficulty: 'difficile', count: 2 },
+      { name: '🔴 MANCHE 4 — FACE-À-FACE FINAL (Difficile)', difficulty: 'difficile', count: 3 },
+    ];
+
+    if (session.survivors.length <= 1 || session.stageIndex >= STAGES.length) {
+      await this.concludeQpc(session);
+      return;
+    }
+
+    const stage = STAGES[session.stageIndex];
+    const recent = this.gm.getRecentIds(session.groupJid);
+    const fetched = await fetchQuizQuestions({
+      count: stage.count,
+      difficulty: stage.difficulty,
+      excludeIds: recent,
+    });
+    const questions = Array.isArray(fetched) ? fetched : fetched?.questions || [];
+    for (const q of questions) this.gm.rememberQuestionId(session.groupJid, q.id);
+
+    session.currentStage = stage;
+    session.stageQuestions = questions;
+    session.questionInStage = 0;
+    session.stageScores = new Map(session.survivors.map((s) => [s.jid, 0]));
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🏆 *${stage.name}*\n` +
+        `👥 En lice (${session.survivors.length}) : ${session.survivors.map((s) => mentionTag(s.jid)).join(', ')}\n` +
+        (session.survivors.length > 2
+          ? `⚠️ _Le joueur avec le moins de points à la fin de cette manche sera ÉLIMINÉ !_ 💀`
+          : `🔥 _Dernier duel pour le titre de Grand Champion !_`),
+      session.survivors.map((s) => s.jid)
+    );
+
+    await this.sendQpcQuestion(session);
+  }
+
+  async sendQpcQuestion(session) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+    this.gm.clearTimers(session);
+
+    const q = session.stageQuestions[session.questionInStage];
+    if (!q) {
+      await this.endQpcStage(session);
+      return;
+    }
+
+    session.activeQuestion = q;
+    session.eliminatedThisQuestion = new Set();
+    session.roundActive = true;
+
+    const opts = q.options
+      ? '\n\n' + q.options.map((o, idx) => `*${OPTION_LETTERS[idx]}.* ${o}`).join('\n')
+      : '';
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `❓ *${session.currentStage.name} — Question ${session.questionInStage + 1}/${session.stageQuestions.length}*\n\n` +
+        `*${q.question}*${opts}\n\n` +
+        `⚡ _Seuls les qualifiés en lice peuvent répondre ! (⏳ 25s)_`
+    );
+
+    session.roundTimer = setTimeout(async () => {
+      if (!session.roundActive) return;
+      session.roundActive = false;
+      const ans = q.options ? `${OPTION_LETTERS[q.correctIndex]}. ${q.options[q.correctIndex]}` : q.answers?.[0];
+      await this.gm.sendMessage(session.groupJid, `⏰ Temps écoulé ! Réponse : *${ans}*`);
+      session.questionInStage += 1;
+      await this.sendQpcQuestion(session);
+    }, 25 * 1000);
+  }
+
+  async handleQpcMessage(session, playerJid, playerName, text, messageKey) {
+    const q = session.activeQuestion;
+    if (!q || !session.roundActive) return false;
+
+    const clean = cleanJid(playerJid);
+    const survivor = session.survivors.find((s) => s.jid === clean);
+    if (!survivor) return false;
+    if (session.eliminatedThisQuestion.has(clean)) return false;
+
+    const norm = normalizeText(text);
+    const correctLetter = q.options ? OPTION_LETTERS[q.correctIndex] : null;
+    const correctText = q.options ? q.options[q.correctIndex] : q.answers?.[0];
+    const letterMatch = norm.match(/^(?:(?:reponse|option|choix|la|le|c est|je dis)\s+)?([abcd])$/);
+    const pickedLetter = letterMatch ? letterMatch[1] : null;
+
+    const isAttempt =
+      Boolean(pickedLetter) || isAnswerMatch(text, [...(q.options || []), ...(q.answers || [])]);
+    if (!isAttempt) return false;
+
+    let isCorrect = false;
+    if (correctLetter && pickedLetter === correctLetter.toLowerCase()) {
+      isCorrect = true;
+    } else {
+      const accepted = [...(q.answers || [])];
+      if (correctText) accepted.push(correctText);
+      isCorrect = isAnswerMatch(text, accepted);
+    }
+
+    if (!isCorrect) {
+      session.eliminatedThisQuestion.add(clean);
+      await this.gm.reactMessage(session.groupJid, messageKey, '❌');
+      return false;
+    }
+
+    session.roundActive = false;
+    this.gm.clearTimers(session);
+    await this.gm.reactMessage(session.groupJid, messageKey, '✅');
+
+    session.stageScores.set(clean, (session.stageScores.get(clean) || 0) + 1);
+    const prev = session.scores.get(clean) || { name: playerName || survivor.name, points: 0, correct: 0 };
+    prev.points += 1;
+    prev.correct += 1;
+    session.scores.set(clean, prev);
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `✅ *Point pour ${mentionTag(clean)} !* (Manche : *${session.stageScores.get(clean)} pt*)`,
+      [clean]
+    );
+
+    session.questionInStage += 1;
+    session.nextRoundTimer = setTimeout(() => this.sendQpcQuestion(session), 1800);
+    return true;
+  }
+
+  async endQpcStage(session) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+
+    // Élimine le joueur le plus bas s'il reste plus de 2 joueurs (ou à la fin de la Manche 4 désigne le champion)
+    const ranked = [...session.survivors].sort((a, b) => {
+      const sa = session.stageScores.get(a.jid) || 0;
+      const sb = session.stageScores.get(b.jid) || 0;
+      if (sb !== sa) return sb - sa;
+      const ta = session.scores.get(a.jid)?.points || 0;
+      const tb = session.scores.get(b.jid)?.points || 0;
+      return tb - ta;
+    });
+
+    if (session.stageIndex < 3 && ranked.length > 2) {
+      const eliminated = ranked.pop();
+      session.survivors = ranked;
+      await this.gm.sendMessage(
+        session.groupJid,
+        `💀 *FIN DE MANCHE — ÉLIMINATION !*\n` +
+          `${mentionTag(eliminated.jid)} quitte la compétition !\n` +
+          `✅ Qualifiés pour la suite : ${ranked.map((r) => mentionTag(r.jid)).join(', ')}`,
+        [eliminated.jid, ...ranked.map((r) => r.jid)]
+      );
+    } else {
+      session.survivors = ranked;
+    }
+
+    session.stageIndex += 1;
+    if (session.stageIndex >= 4 || session.survivors.length <= 1) {
+      await this.concludeQpc(session);
+      return;
+    }
+
+    session.nextRoundTimer = setTimeout(() => this.startQpcStage(session), 2200);
+  }
+
+  async concludeQpc(session) {
+    this.gm.clearTimers(session);
+    this.gm.sessions.delete(session.groupJid);
+
+    const ranked = [...(session.survivors || [])].sort(
+      (a, b) => (session.scores.get(b.jid)?.points || 0) - (session.scores.get(a.jid)?.points || 0)
+    );
+    const champion = ranked[0];
+    if (!champion) {
+      await this.gm.sendMessage(session.groupJid, `🏆 Fin de Questions pour un Champion !`);
+      return;
+    }
+
+    await scoreRepository.recordCorrectAnswer({
+      groupJid: session.groupJid,
+      groupName: session.groupName,
+      playerJid: champion.jid,
+      playerName: champion.name,
+      gameType: 'qpc',
+      points: 3,
+    });
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🏆🎉 *GRAND CHAMPION — QUESTIONS POUR UN CHAMPION !*\n\n` +
+        `👑 Bravo à ${mentionTag(champion.jid)} qui survit aux 4 manches et remporte *+3 pts* (*+9 XP*) ! 🔥`,
+      [champion.jid]
+    );
+    this.gm.sendMoodSticker(session.groupJid, 'bravo', { force: true });
+  }
+
+  // =========================================================================
+  // 24. MOTUS EXPRESS (!motus) — 5 À 7 LETTRES, 6 ESSAIS, 🟩🟨⬛
+  // =========================================================================
+  async startMotus(groupJid, groupName) {
+    if (!(await this.gm.ensureGameAllowed(groupJid, 'motus'))) return;
+    if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
+
+    const recent = this.gm.getRecentIds(groupJid);
+    const pool = MOTUS_WORDS.filter((w) => !recent.has(`motus-${w.word}`));
+    const source = pool.length > 0 ? pool : MOTUS_WORDS;
+    const chosen = source[Math.floor(Math.random() * source.length)];
+    this.gm.rememberQuestionId(groupJid, `motus-${chosen.word}`);
+
+    const session = {
+      type: 'motus',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      targetWord: chosen.word,
+      themeHint: chosen.hint,
+      maxAttempts: 6,
+      attempts: [], // { word, grid, playerName }
+      revealedLetters: chosen.word.split('').map((ch, idx) => (idx === 0 ? ch : '_')),
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    await this.gm.enterReadyLobby(
+      session,
+      `🟩 *MOTUS EXPRESS PRÉPARÉ !*\n` +
+        `🔤 Longueur : *${chosen.word.length} lettres* | 🎯 Essais : *6*`
+    );
+  }
+
+  async sendMotusStart(session) {
+    session.roundActive = true;
+    this.gm.resetInactivityTimer(session, 300);
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🟩 *MOTUS EXPRESS — C’EST PARTI !*\n` +
+        `💡 Indice : _${session.themeHint}_\n\n` +
+        `🔤 Mot (*${session.targetWord.length} lettres*) : \`${session.revealedLetters.join(' ')}\`\n\n` +
+        `👉 Proposez un mot de *${session.targetWord.length} lettres* commençant ou non par *${session.targetWord[0]}* !\n` +
+        `🟩 Bien placée • 🟨 Mal placée • ⬛ Absente _(6 essais)_`
+    );
+  }
+
+  async handleMotusGuess(session, playerJid, playerName, text, messageKey) {
+    if (!session.roundActive) return false;
+    const clean = normalizeText(text).toUpperCase().replace(/\s+/g, '');
+    if (!/^[A-Z]+$/.test(clean)) return false;
+    if (clean.length !== session.targetWord.length) return false;
+
+    this.gm.resetInactivityTimer(session, 300);
+    const grid = evaluateMotusGuess(session.targetWord, clean);
+    for (let i = 0; i < clean.length; i++) {
+      if (clean[i] === session.targetWord[i]) {
+        session.revealedLetters[i] = session.targetWord[i];
+      }
+    }
+    session.attempts.push({ word: clean, grid, playerName });
+
+    if (clean === session.targetWord) {
+      session.roundActive = false;
+      this.gm.clearTimers(session);
+      await this.gm.reactMessage(session.groupJid, messageKey, '✅');
+
+      const pts = 2;
+      session.scores.set(playerJid, { name: playerName, points: pts, correct: 1 });
+      await scoreRepository.recordCorrectAnswer({
+        groupJid: session.groupJid,
+        groupName: session.groupName,
+        playerJid,
+        playerName,
+        gameType: 'motus',
+        points: pts,
+      });
+
+      const historyBlock = session.attempts
+        .map((a) => `${a.grid}  \`${a.word}\``)
+        .join('\n');
+
+      await this.gm.sendMessage(
+        session.groupJid,
+        `🟩🎉 *MOTUS TROUVÉ PAR ${mentionTag(playerJid)} !* (*+${pts} pts*)\n\n` +
+          `${historyBlock}\n\n` +
+          `💡 Mot : *${session.targetWord}* (${session.attempts.length}/${session.maxAttempts} essais)`,
+        [playerJid]
+      );
+      await this.gm.finishGame(session.groupJid);
+      return true;
+    }
+
+    await this.gm.reactMessage(session.groupJid, messageKey, '🟨');
+    if (session.attempts.length >= session.maxAttempts) {
+      session.roundActive = false;
+      this.gm.clearTimers(session);
+      const historyBlock = session.attempts
+        .map((a) => `${a.grid}  \`${a.word}\``)
+        .join('\n');
+      await this.gm.sendMessage(
+        session.groupJid,
+        `💀 *FIN DU MOTUS (6/6 essais utilisés) !*\n\n${historyBlock}\n\n💡 Le mot caché était : *${session.targetWord}* !`
+      );
+      await this.gm.finishGame(session.groupJid);
+      return true;
+    }
+
+    const historyBlock = session.attempts
+      .map((a) => `${a.grid}  \`${a.word}\``)
+      .join('\n');
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🟩 *MOTUS (${session.attempts.length}/${session.maxAttempts})*\n\n` +
+        `${historyBlock}\n\n` +
+        `🔤 Lettres trouvées : \`${session.revealedLetters.join(' ')}\` _(${session.targetWord.length} lettres)_`
+    );
+    return true;
+  }
+
+  // =========================================================================
+  // 25. DUEL DE BLUFF — VRAI OU FAUX (!bluff, min 3 joueurs, affirmation en MP)
+  // =========================================================================
+  async startBluff(groupJid, groupName, hostJid, hostName, hostAltJid = '') {
+    if (!(await this.gm.ensureGameAllowed(groupJid, 'bluff'))) return;
+    if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
+
+    const cleanHost = cleanJid(hostJid);
+    const cleanDm = cleanJid(hostAltJid || hostJid);
+    const session = {
+      type: 'bluff',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      minPlayers: 3,
+      participants: [{ jid: cleanHost, dmJid: cleanDm, name: hostName }],
+      speakerIndex: 0,
+      phase: 'lobby', // 'waiting_dm' | 'voting'
+      currentStatement: null, // { speaker, isTrue, statement }
+      votes: new Map(), // voterJid -> boolean (true=vrai, false=faux)
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    await this.gm.openMultiplayerLobby(
+      session,
+      `🎭 *DUEL DE BLUFF (VRAI OU FAUX) — INSCRIPTIONS !* _(min 3 joueurs)_`,
+      cleanHost
+    );
+  }
+
+  async launchBluff(session) {
+    session.participants = shuffle(session.participants);
+    session.speakerIndex = 0;
+    await this.promptNextBluffSpeaker(session);
+  }
+
+  async promptNextBluffSpeaker(session) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+    this.gm.clearTimers(session);
+
+    if (session.speakerIndex >= session.participants.length) {
+      await this.gm.finishGame(session.groupJid);
+      return;
+    }
+
+    const speaker = session.participants[session.speakerIndex];
+    session.phase = 'waiting_dm';
+    session.currentStatement = null;
+    session.votes = new Map();
+    session.roundActive = true;
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🎭 *DUEL DE BLUFF — Manche ${session.speakerIndex + 1}/${session.participants.length}*\n\n` +
+        `🎙️ C'est au tour de ${mentionTag(speaker.jid)} !\n` +
+        `📩 _Je viens de lui envoyer un message privé pour qu'il/elle prépare son affirmation secrète (VRAIE ou FAUSSE)…_ (⏳ 75s)`,
+      [speaker.jid]
+    );
+
+    await this.sendDM(
+      speaker,
+      `🎭 *DUEL DE BLUFF (${session.groupName}) — À TOI !*\n\n` +
+        `Envoie-moi ici une affirmation sur toi en commençant par *\`vrai\`* ou *\`faux\`* :\n` +
+        `• Exemple 1 : \`vrai J'ai déjà raté un avion en dormant à l'aéroport\`\n` +
+        `• Exemple 2 : \`faux J'ai déjà gagné 500 000 FCFA à un jeu\`\n\n` +
+        `😈 _Si tu pièges la majorité du groupe, tu gagnes *+2 pts* !_ (⏳ 75s)`
+    );
+
+    session.roundTimer = setTimeout(async () => {
+      if (session.phase !== 'waiting_dm') return;
+      await this.gm.sendMessage(
+        session.groupJid,
+        `⏰ ${mentionTag(speaker.jid)} n'a pas envoyé son affirmation à temps — on passe au suivant !`,
+        [speaker.jid]
+      );
+      session.speakerIndex += 1;
+      await this.promptNextBluffSpeaker(session);
+    }, 75 * 1000);
+  }
+
+  async handlePrivateMessage(session, senderJid, senderAltJid, text) {
+    if (session.type !== 'bluff' || session.phase !== 'waiting_dm') return false;
+    const speaker = session.participants[session.speakerIndex];
+    if (!speaker) return false;
+
+    const matched = matchWerewolfPlayer([speaker], senderJid, senderAltJid);
+    if (!matched) return false;
+
+    const trimmed = text.trim();
+    const m = trimmed.match(/^(vrai|vraie|true|faux|fausse|false)[\s,:\-]+(.{6,280})$/i);
+    if (!m) {
+      await this.sendDM(
+        speaker,
+        `⚠️ Commence ton message par *\`vrai\`* ou *\`faux\`* suivi de ton affirmation !\nExemple : \`faux J'ai déjà rencontré Samuel Eto'o au restaurant\``
+      );
+      return true;
+    }
+
+    const isTrue = /^(vrai|vraie|true)$/i.test(m[1]);
+    const statement = m[2].trim();
+
+    this.gm.clearTimers(session);
+    session.currentStatement = { speaker, isTrue, statement };
+    session.phase = 'voting';
+    session.votes = new Map();
+
+    await this.sendDM(
+      speaker,
+      `✅ Affirmation enregistrée (${isTrue ? 'VRAI' : 'FAUX'}) ! Retourne dans le groupe regarder leurs votes 😈`
+    );
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🎭 *AFFIRMATION DE ${mentionTag(speaker.jid)} :*\n\n` +
+        `💬 _« ${statement} »_\n\n` +
+        `⚖️ Alors le groupe : *\`vrai\`* ou *\`faux\`* ? Votez maintenant ! (⏳ 45s)`,
+      [speaker.jid]
+    );
+
+    session.roundTimer = setTimeout(() => {
+      this.resolveBluffVotes(session);
+    }, 45 * 1000);
+    return true;
+  }
+
+  async handleBluffGroupVote(session, playerJid, playerName, text, messageKey) {
+    if (session.phase !== 'voting' || !session.currentStatement) return false;
+    const clean = cleanJid(playerJid);
+    const speaker = session.currentStatement.speaker;
+    if (clean === speaker.jid) return false;
+
+    const norm = normalizeText(text);
+    let vote = null;
+    if (['vrai', 'vraie', 'true', ' c est vrai', 'c est vrai'].includes(norm)) vote = true;
+    else if (['faux', 'fausse', 'false', 'bluff', 'mensonge', 'c est faux'].includes(norm)) vote = false;
+    if (vote === null) return false;
+
+    session.votes.set(clean, { vote, name: playerName });
+    await this.gm.reactMessage(session.groupJid, messageKey, '🗳️');
+
+    const expectedVoters = session.participants.filter((p) => p.jid !== speaker.jid).length;
+    if (expectedVoters > 0 && session.votes.size >= expectedVoters) {
+      const allParticipantsVoted = session.participants
+        .filter((p) => p.jid !== speaker.jid)
+        .every((p) => session.votes.has(p.jid));
+      if (allParticipantsVoted) {
+        await this.resolveBluffVotes(session);
+      }
+    }
+    return true;
+  }
+
+  async resolveBluffVotes(session) {
+    if (!this.gm.sessions.has(session.groupJid) || session.phase !== 'voting') return;
+    this.gm.clearTimers(session);
+    session.phase = 'revealing';
+
+    const { speaker, isTrue, statement } = session.currentStatement;
+    const winners = [];
+    let fooledCount = 0;
+
+    for (const [voterJid, entry] of session.votes.entries()) {
+      if (entry.vote === isTrue) {
+        winners.push({ jid: voterJid, name: entry.name });
+      } else {
+        fooledCount += 1;
+      }
+    }
+
+    for (const w of winners) {
+      const prev = session.scores.get(w.jid) || { name: w.name, points: 0, correct: 0 };
+      prev.points += 1;
+      prev.correct += 1;
+      session.scores.set(w.jid, prev);
+      await scoreRepository.recordCorrectAnswer({
+        groupJid: session.groupJid,
+        groupName: session.groupName,
+        playerJid: w.jid,
+        playerName: w.name,
+        gameType: 'bluff',
+        points: 1,
+      });
+    }
+
+    const totalVotes = session.votes.size;
+    const blufferWon = totalVotes > 0 && fooledCount >= Math.ceil(totalVotes / 2);
+    if (blufferWon) {
+      const prev = session.scores.get(speaker.jid) || { name: speaker.name, points: 0, correct: 0 };
+      prev.points += 2;
+      prev.correct += 1;
+      session.scores.set(speaker.jid, prev);
+      await scoreRepository.recordCorrectAnswer({
+        groupJid: session.groupJid,
+        groupName: session.groupName,
+        playerJid: speaker.jid,
+        playerName: speaker.name,
+        gameType: 'bluff',
+        points: 2,
+      });
+    }
+
+    const verdictLabel = isTrue ? '✅ *C’ÉTAIT VRAI !*' : '😈 *C’ÉTAIT FAUX (PUR BLUFF) !*';
+    const winnersLine =
+      winners.length > 0
+        ? `🕵️ Bons détectives (*+1 pt*) : ${winners.map((w) => mentionTag(w.jid)).join(', ')}`
+        : `😱 *Personne n'a deviné juste !*`;
+    const blufferLine = blufferWon
+      ? `🎭 *Maître du Bluff !* ${mentionTag(speaker.jid)} a piégé ${fooledCount}/${totalVotes} votant(s) → *+2 pts* !`
+      : `👀 Le groupe n'est pas tombé dans le panneau (${fooledCount}/${totalVotes} piégé(s)).`;
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🎭 *VERDICT DU BLUFF !*\n` +
+        `💬 _« ${statement} »_\n\n` +
+        `${verdictLabel}\n` +
+        `${winnersLine}\n` +
+        `${blufferLine}`,
+      [speaker.jid, ...winners.map((w) => w.jid)]
+    );
+
+    session.speakerIndex += 1;
+    session.nextRoundTimer = setTimeout(() => this.promptNextBluffSpeaker(session), 2500);
+  }
+}

@@ -8,7 +8,8 @@ export const GAME_RULES = {
     rules: [
       'Des questions à choix multiples (A, B, C, D) s’enchaînent sur des thèmes variés.',
       'Pour répondre, tape simplement la lettre (*A*, *B*, *C* ou *D*) ou la réponse complète dans le chat.',
-      'Le premier joueur à trouver remporte *2 pts* (si rapide sans indice) ou *1 pt* !',
+      'Le premier joueur à trouver remporte *2 pts* (si rapide sans indice) ou *1 pt* — et *+1 XP bonus éclair* s’il répond en moins de 5 secondes ⚡ !',
+      '💀 *Mode Mort Subite* (`!quiz mortsubite` ou `!quiz ms`) : la moindre erreur t’élimine pour tout le reste de la partie !',
       '⚠️ *1 seule tentative par question* : en cas de mauvaise réponse (❌), tu es bloqué (🚫) jusqu’à la question suivante.',
       `Bloqué ? Tape *${p}indice* pour activer un *joker 50/50* (élimine 2 mauvaises réponses).`,
       `Commandes en jeu : *${p}indice*, *${p}skip* (passer), *${p}stop* (arrêter).`,
@@ -77,7 +78,8 @@ export const GAME_RULES = {
       'À ton tour, choisis entre *vérité*, *action* ou *hasard* (245+ questions & défis hot 18+ en base !).',
       '🚫 *Interdiction de choisir Vérité 2 fois de suite* (mais tu peux enchaîner *Action* autant de fois que tu veux 🔥).',
       'Quand une action ou vérité demande de mentionner quelqu’un du groupe, choisis une personne *du sexe opposé* !',
-      '✅ *Validation par les autres* : un autre joueur doit taper *`valide`* pour confirmer le défi et passer au tour suivant (interdit de s’auto-valider !).',
+      '✅ *Vote de validation du groupe* : dès 3+ inscrits, il faut *2 validations* du groupe (`valide`) pour valider le défi (1 validation à 2 joueurs).',
+      '😈 *Gage de pénalité* : si tu tapes `refus` (ou si le groupe vote `non valide` 2 fois), Yuri t’inflige un Gage de Pénalité immédiat !',
       '🃏 *1 Carte Joker par joueur/partie* : *`joker renvoi`* 🔄 (renvoie au joueur précédent), *`joker cible @ami`* 🎯 (transfère à un inscrit) ou *`joker bouclier`* 🛡️ (esquive sans pénalité).',
     ],
   },
@@ -124,17 +126,7 @@ export const GAME_RULES = {
       '1️⃣ *Inscriptions :* minimum *4 joueurs* tapent `moi`, puis un inscrit tape `prêt`. Yuri envoie à chacun son *rôle secret en message privé* (garde-le secret !).',
       '2️⃣ *🌙 La Nuit (en privé) :* seuls les joueurs qui reçoivent un message privé de Yuri répondent par un *chiffre*. Les autres ne font rien et attendent le matin !',
       '3️⃣ *☀️ Le Jour (dans le groupe) :* Yuri annonce qui a été éliminé cette nuit. Tout le monde discute, accuse, bluffe… puis chacun tape le *chiffre* (ex: `2`) de la personne qu’il soupçonne !',
-      '🎭 *Les rôles :* 🐺 *Loup* (choisit 1 victime la nuit) • 🔮 *Voyante* (découvre 1 rôle la nuit) • 🧪 *Sorcière* (peut sauver 1 fois et tuer 1 fois) • 🏹 *Chasseur* (s’il meurt, il élimine 1 personne) • 🛡️ *Garde* (protège 1 personne la nuit) • 🧑‍🌾 *Villageois* (enquête et vote le jour).',
-    ],
-  },
-  loupgarou: {
-    title: '🐺 LOUP-GAROU — COMMENT JOUER ? (Super simple !)',
-    rules: [
-      '🎯 *Le but :* 2 équipes secrètes ! Les *🐺 Loups* se cachent parmi les *🧑‍🌾 Villageois* et essaient d’éliminer tout le monde. Les *Villageois* doivent démasquer et éliminer tous les Loups !',
-      '1️⃣ *Inscriptions :* minimum *4 joueurs* tapent `moi`, puis un inscrit tape `prêt`. Yuri envoie à chacun son *rôle secret en message privé* (garde-le secret !).',
-      '2️⃣ *🌙 La Nuit (en privé) :* seuls les joueurs qui reçoivent un message privé de Yuri répondent par un *chiffre*. Les autres ne font rien et attendent le matin !',
-      '3️⃣ *☀️ Le Jour (dans le groupe) :* Yuri annonce qui a été éliminé cette nuit. Tout le monde discute, accuse, bluffe… puis chacun tape le *chiffre* (ex: `2`) de la personne qu’il soupçonne !',
-      '🎭 *Les rôles :* 🐺 *Loup* (choisit 1 victime la nuit) • 🔮 *Voyante* (découvre 1 rôle la nuit) • 🧪 *Sorcière* (peut sauver 1 fois et tuer 1 fois) • 🏹 *Chasseur* (s’il meurt, il élimine 1 personne) • 🛡️ *Garde* (protège 1 personne la nuit) • 🧑‍🌾 *Villageois* (enquête et vote le jour).',
+      '🎭 *Les rôles :* 🐺 *Loup* • 🔮 *Voyante* • 🧪 *Sorcière* • 🏹 *Chasseur* • 🛡️ *Salvateur* (dès 7 j., protège 1 personne/nuit) • 💘 *Cupidon* (dès 8 j., lie 2 amoureux à la vie à la mort) • 👧 *Petite Fille* (dès 9 j., espionne les Loups) • 🧑‍🌾 *Villageois*.',
     ],
   },
   infiltre: {
@@ -195,6 +187,50 @@ export const GAME_RULES = {
       'Yuri tire un *arbre de tournoi* (Quarts → Demi-finales → Finale).',
       'À chaque match 1v1, seuls les 2 adversaires jouent : le 1er à donner la bonne réponse se qualifie et élimine l’autre !',
       'Le grand vainqueur gagne *+2 pts* et un *Trophée permanent 🏟️* dans `!trophees` et `!profil` !',
+    ],
+  },
+  blindtest: {
+    title: '🎵 BLIND TEST AFRO & CAMEROUN',
+    rules: [
+      'Yuri envoie des paroles cultes ou un indice sur un hit Afro, Makossa, Bikutsi, Rap, Afrobeats ou Coupé-Décalé.',
+      'Le premier joueur qui tape le nom de *l’Artiste* ou le *Titre* du son remporte *2 pts* (si rapide sans indice) ou *1 pt* !',
+      `Tape *${p}indice* si tout le groupe sèche.`,
+    ],
+  },
+  justeprix: {
+    title: '💰 LE JUSTE PRIX 237 (en FCFA)',
+    rules: [
+      'Yuri présente un article du quotidien au Cameroun (marché, street-food, transport, tech…).',
+      'Envoie un montant en *FCFA* dans le chat (ex: `2500`).',
+      'Yuri répond en direct *📈 C’est PLUS !* ou *📉 C’est MOINS !* (et *🔥 Tu brûles !* quand tu es tout près).',
+      'Le premier à tomber sur le juste prix remporte *+2 pts* !',
+    ],
+  },
+  qpc: {
+    title: '🏆 QUESTIONS POUR UN CHAMPION (4 Manches Éliminatoires)',
+    rules: [
+      'Il faut *au moins 2 joueurs* inscrits (`moi`) avant qu’un inscrit tape `prêt`.',
+      'La compétition se joue en *4 manches à difficulté croissante* (Facile → Normal → Difficile → Face-à-Face Final).',
+      '💀 À la fin de chaque manche (tant qu’il reste plus de 2 joueurs), le joueur avec le plus petit score est *éliminé* !',
+      'Le survivant final remporte *+3 pts* (*+9 XP*) !',
+    ],
+  },
+  motus: {
+    title: '🟩 MOTUS EXPRESS (🟩🟨⬛)',
+    rules: [
+      'Un mot secret de *5 à 7 lettres* est caché, avec sa *1re lettre* et un indice révélés.',
+      'Le groupe dispose de *6 essais* pour trouver le mot.',
+      'À chaque mot proposé de la bonne longueur : 🟩 = bien placée, 🟨 = mal placée, ⬛ = absente.',
+      'Celui qui trouve le mot exact rafle *+2 pts* (*+4 XP*) !',
+    ],
+  },
+  bluff: {
+    title: '🎭 DUEL DE BLUFF — VRAI OU FAUX',
+    rules: [
+      'Il faut *au moins 3 joueurs* inscrits (`moi`) avant qu’un inscrit tape `prêt`.',
+      'À son tour, le joueur désigné envoie *en privé à Yuri* une affirmation sur lui en commençant par `vrai` ou `faux` (ex: `faux J’ai déjà dormi au poste`).',
+      'Yuri publie l’affirmation dans le groupe : tous les autres votent *`vrai`* ou *`faux`* !',
+      'Ceux qui devinent juste gagnent *+1 pt*, et si le bluffeur piège au moins la moitié des votants, il gagne *+2 pts* !',
     ],
   },
 };

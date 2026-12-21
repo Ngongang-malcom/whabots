@@ -5,6 +5,7 @@ import { GAME_RULES, formatRulesMessage } from '../data/rules.js';
 import { normalizeText } from '../utils/normalize.js';
 import { yuriBrain } from '../ai/yuriBrain.js';
 import { formatWeeklyStatusMessage } from '../games/weeklyTournament.js';
+import { ACHIEVEMENTS, formatAchievementsMessage } from '../data/achievements.js';
 import { computePlayerLevel, formatLeaguesGuideMessage } from '../utils/levels.js';
 
 export { computePlayerLevel };
@@ -193,7 +194,7 @@ function buildHelpMessage() {
   const p = config.prefix;
   return (
     `╭────────────────────╮\n` +
-    `   🎮 *${config.botName.toUpperCase()} — 20 JEUX*\n` +
+    `   🎮 *${config.botName.toUpperCase()} — 25 JEUX*\n` +
     `╰────────────────────╯\n\n` +
     `🔥 *JEUX DE SOIRÉE & AMBIANCE (HOT)*\n\n` +
     `1️⃣ 🔥 *Action ou Vérité 18+* _(200 questions hot, min 2 joueurs)_\n` +
@@ -214,6 +215,7 @@ function buildHelpMessage() {
     `6️⃣ 🎯 *Quiz Afrique & Cameroun* _(100 % Afrique & 🇨🇲, 10 thèmes)_\n` +
     `   • \`${p}quiz\` (ou \`${p}6\`) — 5 questions variées Afrique & Cameroun\n` +
     `   • \`${p}quiz cameroun 10\` — Spécial Cameroun (1 à 20 questions)\n` +
+    `   • \`${p}quiz mortsubite 8\` (ou \`${p}quiz ms\`) — 💀 1 erreur = éliminé !\n` +
     `   • \`${p}quiz musique 5\` — Choisir un thème (\`${p}quiz categories\`)\n` +
     `   • \`${p}quiz difficile 5\` — Niveau : \`facile\`, \`normal\`, \`difficile\`\n\n` +
     `7️⃣ 🧩 *Devinettes* _(160 énigmes Cameroun, Afrique & classiques)_\n` +
@@ -249,8 +251,18 @@ function buildHelpMessage() {
     `   • \`${p}chrono\` (ou \`${p}19\`) — Balance 3 réponses chaudes avant la fin du chrono !\n\n` +
     `2️⃣0️⃣ 🏟️ *Tournoi à élimination* _(bracket 1v1, min 4 joueurs)_\n` +
     `   • \`${p}tournoi\` ou \`${p}tournoi calcul\` (ou \`${p}20\`) — Arbre jusqu'à la Finale !\n` +
-    `   • \`${p}hebdo\` — Tournoi Hebdomadaire Auto (1 semaine, qualifs + finales multi-jeux)\n` +
+    `   • \`${p}hebdo\` — Tournoi Hebdomadaire Auto (\`${p}hebdo moi\` + duels 1v1)\n` +
     `   • \`${p}tournoi groupes\` (ou \`${p}top groupes\`) — Compétition entre groupes !\n\n` +
+    `2️⃣1️⃣ 🎵 *Blind Test Afro & Cameroun* _(Makossa, Bikutsi, Rap, Afrobeats…)_\n` +
+    `   • \`${p}blindtest\` ou \`${p}bt 8\` (ou \`${p}21\`) — Trouve l'artiste ou le titre !\n\n` +
+    `2️⃣2️⃣ 💰 *Le Juste Prix 237* _(articles du quotidien en FCFA)_\n` +
+    `   • \`${p}justeprix\` ou \`${p}jp 5\` (ou \`${p}22\`) — Indices *PLUS* / *MOINS* en direct !\n\n` +
+    `2️⃣3️⃣ 🏆 *Questions pour un Champion* _(4 manches croissantes & éliminations)_\n` +
+    `   • \`${p}qpc\` (ou \`${p}champion\` / \`${p}23\`) — Survit jusqu'au Face-à-Face final !\n\n` +
+    `2️⃣4️⃣ 🟩 *Motus Express* _(mot de 5 à 7 lettres en 6 essais, 🟩🟨⬛)_\n` +
+    `   • \`${p}motus\` (ou \`${p}wordle\` / \`${p}24\`) — Trouve le mot avec les couleurs !\n\n` +
+    `2️⃣5️⃣ 🎭 *Duel de Bluff — Vrai ou Faux* _(affirmation secrète en MP, min 3 j.)_\n` +
+    `   • \`${p}bluff\` (ou \`${p}vraifaux\` / \`${p}25\`) — Piège le groupe pour rafler +2 pts !\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🧠 *INTELLIGENCE ARTIFICIELLE (${config.botName.toUpperCase()})*\n` +
     `• \`Yuri, <ta question>\` ou \`${p}ia <question>\` — Discute & raisonne avec Yuri\n` +
@@ -264,7 +276,7 @@ function buildHelpMessage() {
     `• \`moi\` — S'inscrire à un jeu de soirée • \`prêt\` / \`go\` — Démarrer\n` +
     `• \`${p}indice\` (joker 50/50) • \`${p}skip\` (passer) • \`${p}stop\` (arrêter) • \`${p}partie\` (statut en cours)\n` +
     `• \`${p}top\` (groupe) • \`${p}top global\` • \`${p}top groupes\` • \`${p}profil [@ami]\`\n` +
-    `• \`${p}saison\` • \`${p}trophees [@ami]\` • \`${p}ligues\` • \`${p}config\` • \`${p}vip\` • \`${p}montitre <surnom>\`\n` +
+    `• \`${p}saison\` • \`${p}trophees [@ami]\` • \`${p}succes [@ami]\` • \`${p}ligues\` • \`${p}config\` • \`${p}vip\` • \`${p}montitre <surnom>\`\n` +
     `• \`${p}st [cat]\` • \`${p}stickers\` — Stickers de Yuri\n\n` +
     `👑 _Créée par *${config.ownerName}*_`
   );
@@ -348,7 +360,7 @@ export async function handleIncomingMessage({
     if (yuriSticker) {
       await sendSticker(chatJid, yuriSticker);
     } else {
-      await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 20 jeux !`);
+      await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 25 jeux !`);
     }
     return;
   }
@@ -463,6 +475,11 @@ export async function handleIncomingMessage({
       18: 'flag',
       19: 'chrono',
       20: 'tournoi',
+      21: 'blindtest',
+      22: 'justeprix',
+      23: 'qpc',
+      24: 'motus',
+      25: 'bluff',
     };
     const cmd = numShortcuts[rawCmd] || rawCmd.toLowerCase();
 
@@ -630,6 +647,11 @@ export async function handleIncomingMessage({
       flag: 'flag', greenflag: 'flag', redflag: 'flag',
       chrono: 'chrono', top3hot: 'chrono',
       tournoi: 'tournoi', tournois: 'tournoi', tournament: 'tournoi', bracket: 'tournoi',
+      blindtest: 'blindtest', bt: 'blindtest', musique: 'blindtest',
+      justeprix: 'justeprix', jp: 'justeprix', prix: 'justeprix',
+      qpc: 'qpc', champion: 'qpc',
+      motus: 'motus', wordle: 'motus',
+      bluff: 'bluff', vraifaux: 'bluff',
     };
     const requestedGame = CMD_TO_GAME[cmd];
     const tournoiSub = normalizeText(args[0] || '');
@@ -1143,6 +1165,7 @@ export async function handleIncomingMessage({
       'flag', 'greenflag', 'redflag',
       'chrono', 'top3hot',
       'tournoi', 'tournois', 'tournament', 'bracket',
+      'blindtest', 'bt', 'justeprix', 'jp', 'qpc', 'champion', 'motus', 'wordle', 'bluff', 'vraifaux',
       'defi', 'défi', 'quotidien', 'daily',
       'rejoindre', 'join', 'moi',
       'indice', 'hint', 'skip', 'passer', 'stop', 'arreter',
@@ -1181,6 +1204,11 @@ export async function handleIncomingMessage({
       flag: 'flag', greenflag: 'flag', redflag: 'flag',
       chrono: 'chrono', top3hot: 'chrono',
       tournoi: 'tournoi', tournois: 'tournoi', tournament: 'tournoi', bracket: 'tournoi',
+      blindtest: 'blindtest', bt: 'blindtest', musique: 'blindtest',
+      justeprix: 'justeprix', jp: 'justeprix', prix: 'justeprix',
+      qpc: 'qpc', champion: 'qpc',
+      motus: 'motus', wordle: 'motus',
+      bluff: 'bluff', vraifaux: 'bluff',
     };
     const requestedGame = CMD_TO_GAME[cmd];
     const tournoiSub = normalizeText(args[0] || '');
@@ -1222,7 +1250,7 @@ export async function handleIncomingMessage({
         if (yuriSticker) {
           await sendSticker(chatJid, yuriSticker);
         } else {
-          await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 20 jeux !`);
+          await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 25 jeux !`);
         }
         return;
       }
@@ -1273,6 +1301,16 @@ export async function handleIncomingMessage({
           flag: 'flag',
           chrono: 'chrono',
           tournoi: 'tournoi',
+          blindtest: 'blindtest',
+          bt: 'blindtest',
+          justeprix: 'justeprix',
+          jp: 'justeprix',
+          qpc: 'qpc',
+          champion: 'qpc',
+          motus: 'motus',
+          wordle: 'motus',
+          bluff: 'bluff',
+          vraifaux: 'bluff',
         };
         const resolved = aliasMap[key];
         if (!resolved) {
@@ -1659,6 +1697,46 @@ export async function handleIncomingMessage({
       case 'top3hot':
         await gameManager.startChrono(chatJid, groupName, senderJid, senderName, senderAltJid);
         return;
+
+      case 'blindtest':
+      case 'bt':
+        await gameManager.newGames.startBlindTest(chatJid, groupName, args);
+        return;
+
+      case 'justeprix':
+      case 'jp':
+        await gameManager.newGames.startJustePrix(chatJid, groupName, args);
+        return;
+
+      case 'qpc':
+      case 'champion':
+        await gameManager.newGames.startQpc(chatJid, groupName, senderJid, senderName);
+        return;
+
+      case 'motus':
+      case 'wordle':
+        await gameManager.newGames.startMotus(chatJid, groupName);
+        return;
+
+      case 'bluff':
+      case 'vraifaux':
+        await gameManager.newGames.startBluff(chatJid, groupName, senderJid, senderName, senderAltJid);
+        return;
+
+      case 'succes':
+      case 'succès':
+      case 'badges':
+      case 'badge':
+      case 'achievements': {
+        const targetJid = (mentionedJids[0] || senderJid).replace(/:\d+@/, '@');
+        const unlocked = await scoreRepository.getPlayerAchievements(targetJid).catch(() => []);
+        await sendMessage(
+          chatJid,
+          formatAchievementsMessage(mentionTag(targetJid), unlocked),
+          [targetJid]
+        );
+        return;
+      }
 
       case 'hebdo':
       case 'semaine':
@@ -2210,7 +2288,7 @@ export async function handleIncomingMessage({
       case 'score':
       case 'stats': {
         const targetJid = (mentionedJids[0] || senderJid).replace(/:\d+@/, '@');
-        const [profile, vip, trophies, favStats, seasonState, weeklyState, dailyStatus, playerXp] = await Promise.all([
+        const [profile, vip, trophies, favStats, seasonState, weeklyState, dailyStatus, playerXp, dailyStreakInfo, unlockedAch] = await Promise.all([
           scoreRepository.getPlayerProfile(chatJid, targetJid),
           scoreRepository.getPlayerVipStatus(chatJid, targetJid),
           scoreRepository.getPlayerTrophies(targetJid),
@@ -2219,6 +2297,8 @@ export async function handleIncomingMessage({
           scoreRepository.getWeeklyTournamentState().catch(() => null),
           scoreRepository.getDailyChallengeBoard?.(chatJid).catch(() => []),
           scoreRepository.getPlayerXp(targetJid).catch(() => 0),
+          scoreRepository.getPlayerDailyStreak(targetJid).catch(() => ({ streak: 0, bestStreak: 0 })),
+          scoreRepository.getPlayerAchievements(targetJid).catch(() => []),
         ]);
         if (!profile && trophies.length === 0 && favStats.totalPlays === 0 && !playerXp) {
           await sendMessage(
@@ -2243,6 +2323,11 @@ export async function handleIncomingMessage({
           chrono: '⚡ Chrono Hot',
           tournoi: '🏟️ Tournoi',
           defi: '📅 Défi Quotidien',
+          blindtest: '🎵 Blind Test Afro',
+          justeprix: '💰 Le Juste Prix 237',
+          qpc: '🏆 Questions pour un Champion',
+          motus: '🟩 Motus Express',
+          bluff: '🎭 Duel de Bluff',
         };
 
         // Niveau progressif basé sur l'XP PERMANENT (jamais remis à zéro par les saisons)
@@ -2266,9 +2351,13 @@ export async function handleIncomingMessage({
           ? `*${weeklyEntry.totalPts} pts* (${weeklyState.phase === 'qualifications' ? 'Qualifications' : isQualified ? '✅ Qualifié' : 'Éliminé'})`
           : '_Pas encore inscrit cette semaine_';
 
-        // Défi quotidien du jour
+        // Défi quotidien du jour + série consécutive
         const didDaily = Array.isArray(dailyStatus) && dailyStatus.some((r) => r.player_jid === targetJid);
-        const dailyLine = didDaily ? '✅ Validé aujourd’hui' : '⏳ Pas encore fait (`!defi`)';
+        const dStreakTxt =
+          (dailyStreakInfo?.streak || 0) > 0
+            ? ` (🔥 série *${dailyStreakInfo.streak}j*, record *${dailyStreakInfo.bestStreak}j*)`
+            : '';
+        const dailyLine = `${didDaily ? '✅ Validé aujourd’hui' : '⏳ Pas encore fait (`!defi`)'}${dStreakTxt}`;
 
         // Top 3 jeux favoris
         const topGamesText =
@@ -2323,8 +2412,9 @@ export async function handleIncomingMessage({
             `• 🎯 Quiz réussis : *${profile?.quiz_correct ?? 0}* | 🧩 Devinettes : *${profile?.riddle_correct ?? 0}*\n` +
             `• 🎮 Total actions scorées : *${favStats.totalPlays}*\n` +
             `• ❤️ *Jeux favoris :* ${topGamesText}\n\n` +
-            `🏆 *VITRINE DES TROPHÉES (${trophies.length})*\n` +
+            `🏆 *VITRINE DES TROPHÉES (${trophies.length}) & SUCCÈS (${(unlockedAch || []).length}/${ACHIEVEMENTS.length})*\n` +
             `${trophyBlock}\n` +
+            `  • 🎖️ Succès débloqués : *${(unlockedAch || []).length}/${ACHIEVEMENTS.length}* _(\`${p}succes\`)_\n` +
             yuriBlock +
             `\n⚡ *AVANTAGES ACTIFS*\n` +
             `• 🎁 Ligue : ${leaguePerk.shortPerk} _(\`${p}ligues\`)_\n` +

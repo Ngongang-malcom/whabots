@@ -33,10 +33,24 @@ export const WEREWOLF_ROLES = {
   },
   garde: {
     id: 'garde',
-    name: 'Garde',
+    name: 'Salvateur',
     emoji: '🛡️',
     team: 'village',
     desc: 'Chaque nuit, tu protèges un joueur contre l’attaque des Loups-Garous (impossible de protéger la même personne deux nuits de suite).',
+  },
+  cupidon: {
+    id: 'cupidon',
+    name: 'Cupidon',
+    emoji: '💘',
+    team: 'village',
+    desc: 'Lors de la 1re nuit, tu désignes en privé 2 amoureux (ex: `1 2`). Si l’un meurt, l’autre meurt immédiatement de chagrin !',
+  },
+  petitefille: {
+    id: 'petitefille',
+    name: 'Petite Fille',
+    emoji: '👧',
+    team: 'village',
+    desc: 'Tu entrouvres les yeux la nuit : quand les Loups chassent, tu reçois en privé un indice discret sur l’un des Loups !',
   },
   villageois: {
     id: 'villageois',
@@ -92,14 +106,17 @@ export function assignWerewolfRoles(participants) {
     deck.push('loup', 'voyante', 'sorciere', 'villageois');
   } else if (n === 5) {
     deck.push('loup', 'voyante', 'sorciere', 'chasseur', 'villageois');
-  } else if (n <= 7) {
-    deck.push('loup', 'loup', 'voyante', 'sorciere', 'chasseur');
-    while (deck.length < n) deck.push('villageois');
+  } else if (n === 6) {
+    deck.push('loup', 'loup', 'voyante', 'sorciere', 'chasseur', 'villageois');
+  } else if (n === 7) {
+    deck.push('loup', 'loup', 'voyante', 'sorciere', 'chasseur', 'garde', 'villageois');
+  } else if (n === 8) {
+    deck.push('loup', 'loup', 'voyante', 'sorciere', 'chasseur', 'garde', 'cupidon', 'villageois');
   } else if (n <= 10) {
-    deck.push('loup', 'loup', 'voyante', 'sorciere', 'chasseur', 'garde');
+    deck.push('loup', 'loup', 'voyante', 'sorciere', 'chasseur', 'garde', 'cupidon', 'petitefille');
     while (deck.length < n) deck.push('villageois');
   } else {
-    deck.push('loup', 'loup', 'loup', 'voyante', 'sorciere', 'chasseur', 'garde');
+    deck.push('loup', 'loup', 'loup', 'voyante', 'sorciere', 'chasseur', 'garde', 'cupidon', 'petitefille');
     while (deck.length < n) deck.push('villageois');
   }
 
@@ -119,6 +136,18 @@ export function getAlivePlayers(session) {
 
 export function checkWerewolfWinner(session) {
   const alive = getAlivePlayers(session);
+  // Victoire spéciale du Couple (Loup + Villageois amoureux seuls survivants)
+  if (
+    alive.length === 2 &&
+    Array.isArray(session.lovers) &&
+    session.lovers.length === 2 &&
+    alive.every((p) => session.lovers.includes(p.jid)) &&
+    alive.some((p) => p.role === 'loup') &&
+    alive.some((p) => p.role !== 'loup')
+  ) {
+    return 'couple';
+  }
+
   const wolves = alive.filter((p) => p.role === 'loup');
   const villagers = alive.filter((p) => p.role !== 'loup');
 
@@ -158,6 +187,7 @@ export class WerewolfController {
     session.phase = 'starting';
     session.witchPotions = { heal: true, poison: true };
     session.lastGuardedJid = null;
+    session.lovers = []; // [jid1, jid2] désignés par Cupidon à la Nuit 1
     session.nightActions = {};
     session.dayVotes = new Map();
     session.pendingHunter = null;
@@ -214,6 +244,7 @@ export class WerewolfController {
       wolfVotes: new Map(), // wolfJid -> targetJid
       seerTarget: null,
       guardTarget: null,
+      cupidDone: session.nightNumber > 1,
       witchDecision: null, // { type: 'heal' | 'poison' | 'pass', targetJid? }
     };
 
@@ -221,6 +252,7 @@ export class WerewolfController {
     const wolves = alive.filter((p) => p.role === 'loup');
     const seer = alive.find((p) => p.role === 'voyante');
     const guard = alive.find((p) => p.role === 'garde');
+    const cupid = session.nightNumber === 1 ? alive.find((p) => p.role === 'cupidon') : null;
 
     const numberedTargets = (list) =>
       list.map((p, idx) => `*${idx + 1}.* ${p.name}`).join('\n');
@@ -229,12 +261,13 @@ export class WerewolfController {
       wolfTargets: alive.filter((p) => p.role !== 'loup'),
       seerTargets: seer ? alive.filter((p) => p.jid !== seer.jid) : [],
       guardTargets: guard ? alive.filter((p) => p.jid !== session.lastGuardedJid) : [],
+      cupidTargets: cupid ? [...alive] : [],
     };
 
     await this.gm.sendMessage(
       session.groupJid,
       `🌙 *NUIT #${session.nightNumber} — Le village s'endort…*\n\n` +
-        `📩 Les joueurs avec un pouvoir secret (🐺 Loups${seer ? ', 🔮 Voyante' : ''}${guard ? ', 🛡️ Garde' : ''}) viennent de recevoir un *message privé* : répondez juste par un chiffre !\n` +
+        `📩 Les joueurs avec un pouvoir secret (🐺 Loups${seer ? ', 🔮 Voyante' : ''}${guard ? ', 🛡️ Salvateur' : ''}${cupid ? ', 💘 Cupidon' : ''}) viennent de recevoir un *message privé* : répondez juste par un chiffre !\n` +
         `😴 _Si tu n'as rien reçu en privé de ${config.botName}, tu n'as rien à faire : attends simplement le matin !_ (⏳ 55s)`
     );
 
@@ -258,13 +291,23 @@ export class WerewolfController {
       );
     }
 
-    // 3. Garde en MP
+    // 3. Salvateur (Garde) en MP
     if (guard && session.nightLists.guardTargets.length > 0) {
       await this.sendDM(
         guard,
-        `🛡️ *NUIT #${session.nightNumber} — Garde !*\n` +
+        `🛡️ *NUIT #${session.nightNumber} — Salvateur !*\n` +
           `Qui veux-tu protéger cette nuit ? Réponds par le *numéro* :\n\n` +
           `${numberedTargets(session.nightLists.guardTargets)}`
+      );
+    }
+
+    // 4. Cupidon (Nuit 1 uniquement) en MP
+    if (cupid && session.nightLists.cupidTargets.length >= 2) {
+      await this.sendDM(
+        cupid,
+        `💘 *NUIT #1 — Cupidon !*\n` +
+          `Choisis *2 joueurs* à unir par les flèches de l'amour en envoyant leurs *2 numéros séparés par un espace* (ex: \`1 3\`) :\n\n` +
+          `${numberedTargets(session.nightLists.cupidTargets)}`
       );
     }
 
@@ -279,12 +322,14 @@ export class WerewolfController {
     const wolves = alive.filter((p) => p.role === 'loup');
     const seer = alive.find((p) => p.role === 'voyante');
     const guard = alive.find((p) => p.role === 'garde');
+    const cupid = session.nightNumber === 1 ? alive.find((p) => p.role === 'cupidon') : null;
 
     const wolvesDone = wolves.every((w) => session.nightActions.wolfVotes.has(w.jid));
     const seerDone = !seer || session.nightLists.seerTargets.length === 0 || Boolean(session.nightActions.seerTarget);
     const guardDone = !guard || session.nightLists.guardTargets.length === 0 || Boolean(session.nightActions.guardTarget);
+    const cupidDone = !cupid || Boolean(session.nightActions.cupidDone);
 
-    return wolvesDone && seerDone && guardDone;
+    return wolvesDone && seerDone && guardDone && cupidDone;
   }
 
   computeWolfTarget(session) {
@@ -305,6 +350,20 @@ export class WerewolfController {
     session.lastGuardedJid = guardTarget;
 
     let wolfVictimJid = this.computeWolfTarget(session);
+
+    // Petite Fille : reçoit un indice discret en MP sur l'un des Loups vivants !
+    const littleGirl = getAlivePlayers(session).find((p) => p.role === 'petitefille');
+    const aliveWolves = getAlivePlayers(session).filter((p) => p.role === 'loup');
+    if (littleGirl && aliveWolves.length > 0 && wolfVictimJid) {
+      const spiedWolf = aliveWolves[Math.floor(Math.random() * aliveWolves.length)];
+      const initial = (spiedWolf.name || '?').trim().charAt(0).toUpperCase();
+      await this.sendDM(
+        littleGirl,
+        `👧 *Espionnage nocturne (Petite Fille) :*\n` +
+          `Tu as aperçu une ombre rôder dans la nuit… Le prénom/pseudo de l'un des Loups commence par la lettre *« ${initial} »* ! 🤫`
+      );
+    }
+
     if (wolfVictimJid && wolfVictimJid === guardTarget) {
       wolfVictimJid = null; // Protégé par le Garde !
     }
@@ -346,6 +405,32 @@ export class WerewolfController {
     }
 
     await this.resolveNight(session);
+  }
+
+  async applyLoverHeartbreak(session, newlyDeadPlayers) {
+    if (!Array.isArray(session.lovers) || session.lovers.length !== 2) return [];
+    const heartbreakVictims = [];
+    for (const dead of [...newlyDeadPlayers]) {
+      if (session.lovers.includes(dead.jid)) {
+        const partnerJid = session.lovers.find((j) => j !== dead.jid);
+        const partner = session.players.find((p) => p.jid === partnerJid && p.alive);
+        if (partner) {
+          partner.alive = false;
+          heartbreakVictims.push({ partner, lostLove: dead });
+          newlyDeadPlayers.push(partner);
+        }
+      }
+    }
+    for (const { partner, lostLove } of heartbreakVictims) {
+      const r = WEREWOLF_ROLES[partner.role];
+      await this.gm.sendMessage(
+        session.groupJid,
+        `💔 *DRAME AMOUREUX !* Fou/folle de chagrin après la mort de ${mentionTag(lostLove.jid)}, son âme sœur ${mentionTag(partner.jid)} meurt à son tour !\n` +
+          `🎭 Son rôle était : ${r.emoji} *${r.name.toUpperCase()}* !`,
+        [lostLove.jid, partner.jid]
+      );
+    }
+    return heartbreakVictims.map((h) => h.partner);
   }
 
   async resolveNight(session) {
@@ -394,6 +479,7 @@ export class WerewolfController {
           `${deathLines.join('\n')}`,
         diedPlayers.map((p) => p.jid)
       );
+      await this.applyLoverHeartbreak(session, diedPlayers);
     }
 
     const deadHunter = diedPlayers.find((p) => p.role === 'chasseur');
@@ -525,9 +611,12 @@ export class WerewolfController {
         `🎭 Son vrai rôle était : ${r.emoji} *${r.name.toUpperCase()}* !`,
       [victim.jid]
     );
+    const dayDead = [victim];
+    await this.applyLoverHeartbreak(session, dayDead);
 
-    if (victim.role === 'chasseur') {
-      await this.triggerHunterShot(session, victim, 'night');
+    const deadHunter = dayDead.find((p) => p.role === 'chasseur');
+    if (deadHunter) {
+      await this.triggerHunterShot(session, deadHunter, 'night');
       return;
     }
 
@@ -556,8 +645,43 @@ export class WerewolfController {
       return true;
     }
 
-    // Phase NUIT : Loup / Voyante / Garde
+    // Phase NUIT : Cupidon / Loup / Voyante / Salvateur
     if (session.phase === 'night') {
+      if (player.role === 'cupidon' && session.nightNumber === 1) {
+        if (session.nightActions.cupidDone) {
+          await this.sendDM(player, `💘 Tu as déjà uni les deux amoureux !`);
+          return true;
+        }
+        const pairMatch = norm.match(/^(?:amour\s+)?(\d+)[\s,;/-]+(\d+)$/);
+        if (!pairMatch) {
+          await this.sendDM(player, `💘 Envoie *2 numéros différents* séparés par un espace (ex: \`1 2\`).`);
+          return true;
+        }
+        const i1 = Number(pairMatch[1]) - 1;
+        const i2 = Number(pairMatch[2]) - 1;
+        const t1 = session.nightLists.cupidTargets?.[i1];
+        const t2 = session.nightLists.cupidTargets?.[i2];
+        if (!t1 || !t2 || i1 === i2) {
+          await this.sendDM(player, `⚠️ Choisis 2 numéros valides et différents entre 1 et ${session.nightLists.cupidTargets.length} !`);
+          return true;
+        }
+        session.lovers = [t1.jid, t2.jid];
+        session.nightActions.cupidDone = true;
+        await this.sendDM(player, `💘 Flèches tirées ! *${t1.name}* et *${t2.name}* sont désormais liés par l'amour.`);
+        await this.sendDM(
+          t1,
+          `💘 *Coup de foudre !* Cupidon t'a uni(e) secrètement à *${t2.name}* !\n_Protège-le/la à tout prix : si l'un de vous meurt, l'autre meurt de chagrin !_`
+        );
+        await this.sendDM(
+          t2,
+          `💘 *Coup de foudre !* Cupidon t'a uni(e) secrètement à *${t1.name}* !\n_Protège-le/la à tout prix : si l'un de vous meurt, l'autre meurt de chagrin !_`
+        );
+        if (this.checkIfMainNightComplete(session)) {
+          await this.finishMainNightPhase(session);
+        }
+        return true;
+      }
+
       const numMatch = norm.match(/^(?:(?:numero|choix|vote)\s+)?(\d+)$/);
       if (!numMatch) return false;
       const idx = Number(numMatch[1]) - 1;
@@ -679,6 +803,7 @@ export class WerewolfController {
         `🎭 C'était ${r.emoji} *${r.name.toUpperCase()}* !`,
       [hunter.jid, target.jid]
     );
+    await this.applyLoverHeartbreak(session, [target]);
     await this.continueAfterHunter(session);
     return true;
   }
@@ -731,9 +856,12 @@ export class WerewolfController {
     this.gm.clearTimers(session);
     this.gm.sessions.delete(session.groupJid);
 
-    const winners = session.players.filter((p) =>
-      winnerTeam === 'loups' ? p.role === 'loup' : p.role !== 'loup'
-    );
+    const winners =
+      winnerTeam === 'couple'
+        ? session.players.filter((p) => session.lovers?.includes(p.jid))
+        : session.players.filter((p) =>
+            winnerTeam === 'loups' ? p.role === 'loup' : p.role !== 'loup'
+          );
 
     // +2 pts pour chaque joueur de l'équipe gagnante (respecte le barème max 2 pts)
     for (const w of winners) {
@@ -749,13 +877,16 @@ export class WerewolfController {
 
     const revealLines = session.players.map((p) => {
       const r = WEREWOLF_ROLES[p.role];
-      return `${p.alive ? '🟢' : '💀'} ${mentionTag(p.jid)} — ${r.emoji} *${r.name}*`;
+      const loveIcon = session.lovers?.includes(p.jid) ? ' 💘' : '';
+      return `${p.alive ? '🟢' : '💀'} ${mentionTag(p.jid)} — ${r.emoji} *${r.name}*${loveIcon}`;
     });
 
     const headline =
-      winnerTeam === 'loups'
-        ? `🐺🔥 *VICTOIRE DES LOUPS-GAROUS !*\nLes Loups ont pris le contrôle du village !`
-        : `🎉☀️ *VICTOIRE DU VILLAGE !*\nTous les Loups-Garous ont été démasqués !`;
+      winnerTeam === 'couple'
+        ? `💘🔥 *VICTOIRE DU COUPLE MAUDIT !*\nL'amour a triomphé de tout le village et de la meute !`
+        : winnerTeam === 'loups'
+          ? `🐺🔥 *VICTOIRE DES LOUPS-GAROUS !*\nLes Loups ont pris le contrôle du village !`
+          : `🎉☀️ *VICTOIRE DU VILLAGE !*\nTous les Loups-Garous ont été démasqués !`;
 
     await this.gm.sendMessage(
       session.groupJid,

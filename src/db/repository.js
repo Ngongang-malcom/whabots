@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { config } from '../config.js';
 import { DARES, TRUTHS } from '../data/truthOrDare.js';
+import { ACHIEVEMENTS } from '../data/achievements.js';
 import { computePlayerLevel } from '../utils/levels.js';
 import {
   DAILY_BONUS_GAMES,
@@ -16,10 +17,15 @@ export const GAME_XP_MULTIPLIERS = {
   loupgarou: 3,
   infiltre: 3,
   tournoi: 3,
+  qpc: 3,
   puissance4: 2,
   morpion: 2,
   confession: 2,
   defi: 2,
+  motus: 2,
+  bluff: 2,
+  blindtest: 1,
+  justeprix: 1,
 };
 
 const FRENCH_MONTHS = [
@@ -90,6 +96,11 @@ class ScoreRepository {
     this.playerXpLoading = null;
     this.pendingXpDeltas = {};
     this.xpSaveChain = Promise.resolve();
+    this.achievementUnlockHandler = null;
+    this.memoryDailyStreaks = {}; // cleanJid -> { lastDate, streak, bestStreak }
+    this.dailyStreaksLoaded = false;
+    this.memoryPlayerAchievements = {}; // cleanJid -> string[] (achievement ids)
+    this.playerAchievementsLoaded = false;
 
     if (this.useSupabase) {
       this.supabase = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
@@ -112,6 +123,150 @@ class ScoreRepository {
 
   setLevelUpHandler(handler) {
     this.levelUpHandler = typeof handler === 'function' ? handler : null;
+  }
+
+  setAchievementUnlockHandler(handler) {
+    this.achievementUnlockHandler = typeof handler === 'function' ? handler : null;
+  }
+
+  async loadDailyStreaks() {
+    if (this.useSupabase && !this.dailyStreaksLoaded) {
+      const { data } = await this.supabase
+        .from('whatsapp_auth')
+        .select('value')
+        .eq('key', 'bot::daily_streaks')
+        .maybeSingle();
+      if (data?.value && typeof data.value === 'object') {
+        this.memoryDailyStreaks = data.value;
+      }
+      this.dailyStreaksLoaded = true;
+    }
+    return this.memoryDailyStreaks;
+  }
+
+  async getPlayerDailyStreak(playerJid) {
+    const clean = String(playerJid || '').replace(/:\d+@/, '@');
+    const all = await this.loadDailyStreaks();
+    return all[clean] || { lastDate: null, streak: 0, bestStreak: 0 };
+  }
+
+  async updatePlayerDailyStreak(playerJid, challengeDate) {
+    const clean = String(playerJid || '').replace(/:\d+@/, '@');
+    const all = await this.loadDailyStreaks();
+    const cur = all[clean] || { lastDate: null, streak: 0, bestStreak: 0 };
+    if (cur.lastDate === challengeDate) {
+      return { streak: cur.streak, bestStreak: cur.bestStreak, bonusXp: 0, incremented: false };
+    }
+
+    let isConsecutive = false;
+    if (cur.lastDate && challengeDate) {
+      const prevUtc = new Date(`${cur.lastDate}T00:00:00Z`);
+      const currUtc = new Date(`${challengeDate}T00:00:00Z`);
+      const diffDays = Math.round((currUtc - prevUtc) / 86400000);
+      isConsecutive = diffDays === 1;
+    }
+
+    const nextStreak = isConsecutive ? (cur.streak || 0) + 1 : 1;
+    const nextBest = Math.max(cur.bestStreak || 0, nextStreak);
+    all[clean] = { lastDate: challengeDate, streak: nextStreak, bestStreak: nextBest };
+    this.memoryDailyStreaks = all;
+
+    if (this.useSupabase) {
+      await this.supabase
+        .from('whatsapp_auth')
+        .upsert({ key: 'bot::daily_streaks', value: all }, { onConflict: 'key' });
+    }
+
+    const bonusXp =
+      nextStreak % 7 === 0 ? 5 : nextStreak >= 3 ? 2 : 0;
+    return { streak: nextStreak, bestStreak: nextBest, bonusXp, incremented: true };
+  }
+
+  async loadPlayerAchievements() {
+    if (this.useSupabase && !this.playerAchievementsLoaded) {
+      const { data } = await this.supabase
+        .from('whatsapp_auth')
+        .select('value')
+        .eq('key', 'bot::player_achievements')
+        .maybeSingle();
+      if (data?.value && typeof data.value === 'object') {
+        this.memoryPlayerAchievements = data.value;
+      }
+      this.playerAchievementsLoaded = true;
+    }
+    return this.memoryPlayerAchievements;
+  }
+
+  async getPlayerAchievements(playerJid) {
+    const clean = String(playerJid || '').replace(/:\d+@/, '@');
+    const all = await this.loadPlayerAchievements();
+    return Array.isArray(all[clean]) ? [...all[clean]] : [];
+  }
+
+  async checkAndUnlockAchievements({
+    groupJid,
+    playerJid,
+    playerName,
+    profileRow = null,
+  }) {
+    const clean = String(playerJid || '').replace(/:\d+@/, '@');
+    if (!clean) return [];
+
+    const all = await this.loadPlayerAchievements();
+    const unlocked = new Set(Array.isArray(all[clean]) ? all[clean] : []);
+
+    await this.getPlayerFavoriteGame(clean); // garantit memoryPlayerGameStats chargé
+    const gameCounts = this.memoryPlayerGameStats[clean] || {};
+    const totalPlays = Object.values(gameCounts).reduce((s, n) => s + (Number(n) || 0), 0);
+    const dailyInfo = await this.getPlayerDailyStreak(clean);
+    const row = profileRow || (groupJid ? await this.getPlayerProfile(groupJid, clean).catch(() => null) : null);
+
+    const ctx = {
+      totalPlays,
+      gameCounts,
+      bestStreak: row?.best_streak || 0,
+      quizCorrect: row?.quiz_correct || 0,
+      riddleCorrect: row?.riddle_correct || 0,
+      dailyBestStreak: dailyInfo?.bestStreak || 0,
+    };
+
+    const newlyUnlocked = [];
+    for (const ach of ACHIEVEMENTS) {
+      if (unlocked.has(ach.id)) continue;
+      if (ach.check(ctx)) {
+        unlocked.add(ach.id);
+        newlyUnlocked.push(ach);
+      }
+    }
+
+    if (newlyUnlocked.length === 0) return [];
+
+    all[clean] = [...unlocked];
+    this.memoryPlayerAchievements = all;
+    if (this.useSupabase) {
+      this.supabase
+        .from('whatsapp_auth')
+        .upsert({ key: 'bot::player_achievements', value: all }, { onConflict: 'key' })
+        .catch(() => {});
+    }
+
+    const totalBonusXp = newlyUnlocked.reduce((s, a) => s + (a.xpReward || 0), 0);
+    if (totalBonusXp > 0) {
+      const { prevXp, nextXp } = await this.addPlayerXp(clean, totalBonusXp);
+      this.notifyIfLevelUp({ groupJid, playerJid: clean, playerName, prevXp, nextXp });
+    }
+
+    if (this.achievementUnlockHandler && groupJid) {
+      Promise.resolve(
+        this.achievementUnlockHandler({
+          groupJid,
+          playerJid: clean,
+          playerName: playerName || clean.split('@')[0],
+          achievements: newlyUnlocked,
+        })
+      ).catch(() => {});
+    }
+    return newlyUnlocked;
   }
 
   // =========================================================================
@@ -417,9 +572,10 @@ class ScoreRepository {
         best_streak: Math.max(existing.best_streak, nextStreak),
       };
       this.memoryScores.set(key, updated);
-      this.trackPlayerGameActivity(playerJid, gameType).catch(() => {});
+      await this.trackPlayerGameActivity(playerJid, gameType).catch(() => {});
       this.recordWeeklyTournamentPoints({ groupJid, playerJid, playerName, gameType, points }).catch(() => {});
       await this.awardGameXp({ groupJid, playerJid, playerName, gameType, earnedPoints });
+      await this.checkAndUnlockAchievements({ groupJid, playerJid, playerName, profileRow: updated }).catch(() => {});
       return updated;
     }
 
@@ -462,9 +618,10 @@ class ScoreRepository {
       return null;
     }
 
-    this.trackPlayerGameActivity(playerJid, gameType).catch(() => {});
+    await this.trackPlayerGameActivity(playerJid, gameType).catch(() => {});
     this.recordWeeklyTournamentPoints({ groupJid, playerJid, playerName, gameType, points }).catch(() => {});
     await this.awardGameXp({ groupJid, playerJid, playerName, gameType, earnedPoints });
+    await this.checkAndUnlockAchievements({ groupJid, playerJid, playerName, profileRow: data }).catch(() => {});
     return data;
   }
 
@@ -586,9 +743,20 @@ class ScoreRepository {
         correct_at: new Date().toISOString(),
         display_name: playerName || playerJid.split('@')[0],
       });
-      this.trackPlayerGameActivity(playerJid, 'defi').catch(() => {});
+      await this.trackPlayerGameActivity(playerJid, 'defi').catch(() => {});
+      const streakInfo = await this.updatePlayerDailyStreak(playerJid, challengeDate);
       await this.awardGameXp({ groupJid, playerJid, playerName, gameType: 'defi', earnedPoints: 1 });
-      return { status: 'recorded' };
+      if (streakInfo.bonusXp > 0) {
+        const { prevXp, nextXp } = await this.addPlayerXp(playerJid, streakInfo.bonusXp);
+        this.notifyIfLevelUp({ groupJid, playerJid, playerName, prevXp, nextXp });
+      }
+      await this.checkAndUnlockAchievements({ groupJid, playerJid, playerName }).catch(() => {});
+      return {
+        status: 'recorded',
+        dailyStreak: streakInfo.streak,
+        bestDailyStreak: streakInfo.bestStreak,
+        streakBonusXp: streakInfo.bonusXp,
+      };
     }
 
     const { data, error } = await this.supabase
@@ -610,10 +778,22 @@ class ScoreRepository {
       return { status: 'error' };
     }
     if (data) {
-      this.trackPlayerGameActivity(playerJid, 'defi').catch(() => {});
+      await this.trackPlayerGameActivity(playerJid, 'defi').catch(() => {});
+      const streakInfo = await this.updatePlayerDailyStreak(playerJid, challengeDate);
       await this.awardGameXp({ groupJid, playerJid, playerName, gameType: 'defi', earnedPoints: 1 });
+      if (streakInfo.bonusXp > 0) {
+        const { prevXp, nextXp } = await this.addPlayerXp(playerJid, streakInfo.bonusXp);
+        this.notifyIfLevelUp({ groupJid, playerJid, playerName, prevXp, nextXp });
+      }
+      await this.checkAndUnlockAchievements({ groupJid, playerJid, playerName }).catch(() => {});
+      return {
+        status: 'recorded',
+        dailyStreak: streakInfo.streak,
+        bestDailyStreak: streakInfo.bestStreak,
+        streakBonusXp: streakInfo.bonusXp,
+      };
     }
-    return { status: data ? 'recorded' : 'already_completed' };
+    return { status: 'already_completed' };
   }
 
   async getDailyChallengeLeaderboard(groupJid, challengeDate, limit = 10) {

@@ -1142,4 +1142,13 @@ test('Saisons & Trophées, Réglages par groupe (!config), Tournoi élimination 
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p1, senderName: 'P1', text: '!profil', gameManager, sendMessage });
   const profMsg = sent.at(-1).text;
   assert.ok(profMsg.includes('PROFIL COMPLET') || profMsg.includes("n'a pas encore de points"));
+
+  // 6. Changement automatique de saison au 1er du mois (heure du Cameroun)
+  const st = await scoreRepository.getSeasonState();
+  st.currentSeason.monthKey = '2026-11';
+  const autoRes = await scoreRepository.checkAndRolloverMonthlySeason(new Date('2026-12-01T00:05:00+01:00'));
+  assert.ok(autoRes && autoRes.newSeason.name.includes('Décembre 2026'));
+  // Ne relance pas une 2e fois le même mois
+  const secondCheck = await scoreRepository.checkAndRolloverMonthlySeason(new Date('2026-12-15T12:00:00+01:00'));
+  assert.equal(secondCheck, null);
 });

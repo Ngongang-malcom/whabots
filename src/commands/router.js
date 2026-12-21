@@ -1487,6 +1487,7 @@ export async function handleIncomingMessage({
           `🗓️ *SAISON EN COURS — ${cur.name.toUpperCase()}*\n\n` +
             `• Saison n° : *#${cur.number}*\n` +
             `• En cours depuis : *${daysActive} jour${daysActive > 1 ? 's' : ''}*\n` +
+            `• Renouvellement auto : *chaque 1er du mois à 00h00 (heure du Cameroun)*\n` +
             `• Trophées : tape \`${p}trophees\` pour voir tes badges !` +
             hallBlock
         );

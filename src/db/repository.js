@@ -2,6 +2,28 @@ import { createClient } from '@supabase/supabase-js';
 import { config } from '../config.js';
 import { DARES, TRUTHS } from '../data/truthOrDare.js';
 
+const FRENCH_MONTHS = [
+  'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
+  'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre',
+];
+
+export function getCameroonMonthKey(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Douala',
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(date);
+  const year = parts.find((p) => p.type === 'year')?.value || String(date.getUTCFullYear());
+  const month = parts.find((p) => p.type === 'month')?.value || String(date.getUTCMonth() + 1).padStart(2, '0');
+  return `${year}-${month}`;
+}
+
+export function formatMonthlySeasonName(monthKey) {
+  const [year, monthStr] = String(monthKey || '').split('-');
+  const idx = Math.max(0, Math.min(11, (Number(monthStr) || 1) - 1));
+  return `Saison ${FRENCH_MONTHS[idx]} ${year || ''}`.trim();
+}
+
 /**
  * Couche de persistance : utilise Supabase si configuré dans .env,
  * sinon bascule automatiquement sur un stockage en mémoire pour permettre
@@ -22,7 +44,12 @@ class ScoreRepository {
     this.memoryDisabledGroups = []; // groupJid[]
     this.memoryGlobalDisabled = false;
     this.memorySeasons = {
-      currentSeason: { number: 1, name: 'Saison 1', startedAt: new Date().toISOString() },
+      currentSeason: {
+        number: 1,
+        name: formatMonthlySeasonName(getCameroonMonthKey()),
+        monthKey: getCameroonMonthKey(),
+        startedAt: new Date().toISOString(),
+      },
       history: [],
       trophiesByPlayer: {},
     };
@@ -817,10 +844,12 @@ class ScoreRepository {
     };
 
     const nextNum = (ended.number || 1) + 1;
+    const monthKey = getCameroonMonthKey();
     state.history = [archived, ...(state.history || [])].slice(0, 20);
     state.currentSeason = {
       number: nextNum,
-      name: (customName || '').trim() || `Saison ${nextNum}`,
+      name: (customName || '').trim() || formatMonthlySeasonName(monthKey),
+      monthKey,
       startedAt: new Date().toISOString(),
     };
 
@@ -832,6 +861,26 @@ class ScoreRepository {
       newSeason: state.currentSeason,
       trophiesAwarded: globalTop3.length + groupAwarded,
     };
+  }
+
+  /**
+   * Vérifie si on est passé au 1er d'un nouveau mois (heure du Cameroun, Africa/Douala).
+   * Si oui, clôture automatiquement la saison précédente, distribue les trophées et lance la nouvelle !
+   */
+  async checkAndRolloverMonthlySeason(now = new Date()) {
+    const state = await this.getSeasonState();
+    const currentMonthKey = getCameroonMonthKey(now);
+
+    if (!state.currentSeason.monthKey) {
+      state.currentSeason.monthKey = currentMonthKey;
+      await this.saveSeasonState(state);
+      return null;
+    }
+
+    if (state.currentSeason.monthKey !== currentMonthKey) {
+      return this.startNewSeason(formatMonthlySeasonName(currentMonthKey));
+    }
+    return null;
   }
 
   // =========================================================================

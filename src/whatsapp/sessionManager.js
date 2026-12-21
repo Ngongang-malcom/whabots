@@ -622,7 +622,12 @@ export class SessionManager {
   /**
    * Lance automatiquement un jeu officiel du Tournoi Hebdomadaire dans un groupe (si aucune partie en cours).
    */
-  async autoStartTournamentGame(groupJid, autoGame, autoArgs = []) {
+  async autoStartTournamentGame(
+    groupJid,
+    autoGame,
+    autoArgs = [],
+    { prefer1v1Duels = false, phaseLabel = '' } = {}
+  ) {
     const runtime = [...this.sessions.values()].find((s) => s.connected && s.sock && !s.stopped);
     if (!runtime?.gameManager || !groupJid?.endsWith('@g.us')) return false;
     if (runtime.gameManager.hasActiveGame(groupJid)) return false;
@@ -634,6 +639,19 @@ export class SessionManager {
     } catch {}
 
     const gm = runtime.gameManager;
+
+    if (prefer1v1Duels) {
+      const competitors = await scoreRepository.getWeeklyDuelCompetitors(groupJid).catch(() => []);
+      if (competitors.length >= 2) {
+        const duelMode = autoGame === 'calcul' ? 'calcul' : 'quiz';
+        await gm.startWeeklyDuels(groupJid, groupName, competitors, {
+          mode: duelMode,
+          phaseLabel,
+        });
+        return true;
+      }
+    }
+
     const pickSurpriseTopic = () =>
       SURPRISE_AI_TOPICS[Math.floor(Math.random() * SURPRISE_AI_TOPICS.length)];
 

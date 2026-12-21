@@ -1177,16 +1177,28 @@ test('Tournoi Hebdomadaire 100 % autonome (Qualifications -> Quarts -> Demis -> 
     weekKey: '2026-W52',
     phase: 'qualifications',
     startedAt: monday.toISOString(),
+    registeredPlayers: {},
     standings: {},
     qualifiedJids: [],
     activeGroups: [],
     history: [],
   });
 
-  // Lundi (Quiz = ×2 !) : 3 joueurs marquent des points
+  // Lundi (Quiz = ×2 !) : les joueurs doivent d'abord s'inscrire pour que leurs points comptent
   const j1 = '237650000001@s.whatsapp.net';
   const j2 = '237650000002@s.whatsapp.net';
   const j3 = '237650000003@s.whatsapp.net';
+  const jUnreg = '237650000099@s.whatsapp.net';
+
+  // Un joueur non inscrit ne marque pas de points au tournoi
+  const unregRes = await scoreRepository.recordWeeklyTournamentPoints({ groupJid, playerJid: jUnreg, playerName: 'Fantome', gameType: 'quiz', points: 5, now: monday });
+  assert.equal(unregRes, null);
+
+  // Inscription des 3 joueurs
+  await scoreRepository.registerWeeklyPlayer({ groupJid, playerJid: j1, playerName: 'Boss', now: monday });
+  await scoreRepository.registerWeeklyPlayer({ groupJid, playerJid: j2, playerName: 'Rival', now: monday });
+  await scoreRepository.registerWeeklyPlayer({ groupJid, playerJid: j3, playerName: 'Outsider', now: monday });
+
   await scoreRepository.recordWeeklyTournamentPoints({ groupJid, playerJid: j1, playerName: 'Boss', gameType: 'quiz', points: 2, now: monday });
   await scoreRepository.recordWeeklyTournamentPoints({ groupJid, playerJid: j2, playerName: 'Rival', gameType: 'calcul', points: 2, now: monday });
   await scoreRepository.recordWeeklyTournamentPoints({ groupJid, playerJid: j3, playerName: 'Outsider', gameType: 'pendu', points: 1, now: monday });
@@ -1252,6 +1264,22 @@ test('Tournoi Hebdomadaire 100 % autonome (Qualifications -> Quarts -> Demis -> 
   assert.equal(launchEv?.autoGame, 'quiz');
   const launchDup = await scoreRepository.checkDailyTournamentSchedule(new Date('2026-12-28T20:40:00+01:00'));
   assert.equal(launchDup, null);
+
+  // Vérifie inscription par commande (!hebdo moi / !tournois moi) + lancement direct des duels 1v1 (!hebdo 1v1 calcul)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hebdo', senderJid: j1, senderName: 'Boss', text: '!hebdo moi', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('INSCRIT'));
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hebdo', senderJid: j2, senderName: 'Rival', text: '!tournois moi', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('INSCRIT'));
+
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hebdo', senderJid: j1, senderName: 'Boss', text: '!hebdo 1v1 calcul', gameManager, sendMessage });
+  assert.equal(gameManager.hasActiveGame(groupJid), true);
+  const duelSession = gameManager.sessions.get(groupJid);
+  assert.equal(duelSession.isWeeklyDuel, true);
+  assert.ok(duelSession.activeMatch);
+  const duelAns = duelSession.activeQuestion.answer;
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hebdo', senderJid: duelSession.activeMatch.p1.jid, senderName: duelSession.activeMatch.p1.name, text: duelAns, gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('remporte le match')));
+  await gameManager.stopGame(groupJid);
 });
 
 test('Activation obligatoire par groupe : Yuri reste silencieuse jusqu’à !Yuri on (créateur uniquement)', async () => {

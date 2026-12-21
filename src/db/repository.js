@@ -1263,6 +1263,109 @@ class ScoreRepository {
     return this.memoryWeeklyEnabledGroups;
   }
 
+  async registerWeeklyPlayer({ groupJid, playerJid, playerName, now = new Date() }) {
+    const clean = String(playerJid || '').replace(/:\d+@/, '@');
+    if (!clean) return { status: 'invalid' };
+
+    const state = await this.getWeeklyTournamentState(now);
+    if (!state.registeredPlayers || typeof state.registeredPlayers !== 'object') {
+      state.registeredPlayers = {};
+    }
+
+    if (state.registeredPlayers[clean]) {
+      state.registeredPlayers[clean].name = playerName || state.registeredPlayers[clean].name;
+      if (groupJid && groupJid.endsWith('@g.us')) {
+        state.registeredPlayers[clean].groupJid = groupJid;
+      }
+      await this.saveWeeklyTournamentState(state);
+      return {
+        status: 'already_registered',
+        totalRegistered: Object.keys(state.registeredPlayers).length,
+        state,
+      };
+    }
+
+    const totalInGroup = Object.values(state.registeredPlayers).filter(
+      (p) => !groupJid || p.groupJid === groupJid
+    ).length;
+    if (state.phase !== 'qualifications' && (state.qualifiedJids?.length || 0) >= 2 && totalInGroup >= 2) {
+      return {
+        status: 'closed',
+        phase: state.phase,
+        totalRegistered: Object.keys(state.registeredPlayers).length,
+        state,
+      };
+    }
+
+    const safeName = playerName || clean.split('@')[0];
+    state.registeredPlayers[clean] = {
+      jid: clean,
+      name: safeName,
+      groupJid: groupJid || null,
+      registeredAt: now.toISOString(),
+    };
+    if (!state.standings[clean]) {
+      state.standings[clean] = {
+        jid: clean,
+        name: safeName,
+        qualifPts: 0,
+        phasePts: 0,
+        totalPts: 0,
+        gamesPlayed: 0,
+      };
+    }
+    if (groupJid && groupJid.endsWith('@g.us') && !state.activeGroups.includes(groupJid)) {
+      state.activeGroups = [...state.activeGroups, groupJid].slice(-25);
+    }
+
+    await this.saveWeeklyTournamentState(state);
+    return {
+      status: 'registered',
+      totalRegistered: Object.keys(state.registeredPlayers).length,
+      state,
+    };
+  }
+
+  async unregisterWeeklyPlayer({ playerJid, now = new Date() }) {
+    const clean = String(playerJid || '').replace(/:\d+@/, '@');
+    const state = await this.getWeeklyTournamentState(now);
+    if (!state.registeredPlayers?.[clean]) {
+      return { status: 'not_registered', state };
+    }
+    delete state.registeredPlayers[clean];
+    state.qualifiedJids = (state.qualifiedJids || []).filter((j) => j !== clean);
+    await this.saveWeeklyTournamentState(state);
+    return {
+      status: 'unregistered',
+      totalRegistered: Object.keys(state.registeredPlayers).length,
+      state,
+    };
+  }
+
+  async getWeeklyDuelCompetitors(groupJid, now = new Date()) {
+    const state = await this.getWeeklyTournamentState(now);
+    const registered = Object.values(state.registeredPlayers || {}).filter(
+      (p) => !groupJid || !p.groupJid || p.groupJid === groupJid
+    );
+    if (registered.length === 0) return [];
+
+    const byPtsDesc = (a, b) => {
+      const sa = state.standings?.[a.jid]?.totalPts || 0;
+      const sb = state.standings?.[b.jid]?.totalPts || 0;
+      return sb - sa;
+    };
+
+    if (state.phase !== 'qualifications' && (state.qualifiedJids?.length || 0) >= 2) {
+      const qSet = new Set(state.qualifiedJids);
+      const qualifiedInGroup = registered.filter((p) => qSet.has(p.jid)).sort(byPtsDesc);
+      if (qualifiedInGroup.length >= 2) {
+        return qualifiedInGroup.map((p) => ({ jid: p.jid, name: p.name }));
+      }
+    }
+
+    return registered.sort(byPtsDesc).map((p) => ({ jid: p.jid, name: p.name }));
+  }
+
   async recordWeeklyTournamentPoints({
     groupJid,
     playerJid,
@@ -1275,6 +1378,9 @@ class ScoreRepository {
     if (!clean || !points || points <= 0) return null;
 
     const state = await this.getWeeklyTournamentState(now);
+    // Seuls les joueurs inscrits (!hebdo moi / !tournois moi) marquent des points au Tournoi Hebdomadaire
+    if (!state.registeredPlayers?.[clean]) return null;
+
     const { dayOfWeek } = getCameroonWeekInfo(now);
     const bonusInfo = DAILY_BONUS_GAMES[dayOfWeek] || DAILY_BONUS_GAMES[1];
     const multiplier = bonusInfo.games.includes(gameType) ? 2 : 1;
@@ -1454,7 +1560,9 @@ class ScoreRepository {
         finale: '🏆 *GRANDE FINALE (Dimanche)* — Dernier soir pour sacrer le Grand Champion !',
       };
 
+      const registeredCount = Object.keys(state.registeredPlayers || {}).length;
       const top3 = Object.values(state.standings || {})
+        .filter((p) => state.registeredPlayers?.[p.jid])
         .sort((a, b) => (b.totalPts || 0) - (a.totalPts || 0))
         .slice(0, 3);
       const leaderBlock =
@@ -1470,12 +1578,13 @@ class ScoreRepository {
         announcement:
           `📣🏟️ *POINT TOURNOI HEBDOMADAIRE (${state.weekKey})*\n\n` +
           `📍 *Phase actuelle :* ${phaseInfo[state.phase] || state.phase}\n` +
-          `🗓️ *Déroulement :* Lun–Jeu Qualifs (Top 8) → Ven Quarts (Top 4) → Sam Demis (Top 2) → Dim Finale !\n` +
+          `📝 *Inscrits :* *${registeredCount} joueur(s)* — tape \`!hebdo moi\` (ou \`!tournois moi\`) pour t'inscrire et participer aux *duels 1v1* !\n` +
+          `🗓️ *Déroulement :* Lun–Jeu Qualifs (Top 8) → Ven Quarts 1v1 (Top 4) → Sam Demis 1v1 (Top 2) → Dim Finale 1v1 !\n` +
           `✨ *Épreuve officielle ce soir (${bonus.day}) :* ${bonus.label}\n` +
           `⏰ *Rendez-vous :* rappel à *20h15*, lancement automatique à *20h30* !\n` +
           `${leaderBlock}\n` +
           `${WEEKLY_CHAMPION_PERKS_TEXT}\n\n` +
-          `👉 _Tape \`!hebdo\` à tout moment pour suivre le classement ! 🔥_`,
+          `👉 _Tape \`!hebdo moi\` pour t'inscrire ou \`!hebdo\` pour le classement ! 🔥_`,
       };
     }
 
@@ -1488,6 +1597,7 @@ class ScoreRepository {
     ) {
       state.lastReminderDate = dateKey;
       await this.saveWeeklyTournamentState(state);
+      const registeredCount = Object.keys(state.registeredPlayers || {}).length;
       return {
         type: 'reminder',
         targetGroups,
@@ -1495,11 +1605,11 @@ class ScoreRepository {
           `⏰ *RAPPEL TOURNOI HEBDOMADAIRE (${state.weekKey}) — DANS 15 MINUTES !*\n\n` +
           `🏟️ Rendez-vous à *20h30* pile : je lance automatiquement l'épreuve officielle du soir !\n` +
           `✨ *Épreuve de ce ${bonus.day} :* ${bonus.label}\n` +
-          `👉 Préparez-vous, les points comptent *×2* pour le tournoi ! 🔥`,
+          `📝 *Inscrits :* *${registeredCount} joueur(s)* — pas encore inscrit(e) ? Tape \`!hebdo moi\` maintenant pour entrer dans les *duels 1v1* ! 🔥`,
       };
     }
 
-    // 2. Lancement automatique de l'épreuve du jour à 20h30 (fenêtre 20h30 -> 20h55)
+    // 3. Lancement automatique de l'épreuve du jour à 20h30 (fenêtre 20h30 -> 20h55)
     if (
       totalMinutes >= LAUNCH_START &&
       totalMinutes <= LAUNCH_END &&
@@ -1507,15 +1617,27 @@ class ScoreRepository {
     ) {
       state.lastLaunchedDate = dateKey;
       await this.saveWeeklyTournamentState(state);
+      const isKnockoutDay = state.phase !== 'qualifications';
+      const phaseLabels = {
+        quarts: 'Quarts de Finale 1v1',
+        demis: 'Demi-finales 1v1',
+        finale: 'Grande Finale 1v1',
+      };
       return {
         type: 'launch',
         targetGroups,
         autoGame: bonus.autoGame,
         autoArgs: bonus.autoArgs,
-        announcement:
-          `🚨🏟️ *C'EST L'HEURE DU TOURNOI HEBDOMADAIRE (${state.weekKey}) !*\n\n` +
-          `✨ *Épreuve officielle de ce ${bonus.day} :* ${bonus.label}\n` +
-          `🔥 Je lance la partie maintenant — tapez *\`prêt\`* dès que vous êtes là !`,
+        prefer1v1Duels: isKnockoutDay,
+        phaseLabel: phaseLabels[state.phase] || '',
+        announcement: isKnockoutDay
+          ? `🚨⚔️ *DUELS 1v1 — ${phaseLabels[state.phase]?.toUpperCase() || 'TOURNOI HEBDO'} (${state.weekKey}) !*\n\n` +
+            `🎯 Les joueurs inscrits s'affrontent maintenant en *1v1 à élimination directe* pour départager le gagnant !\n` +
+            `🔥 Que le meilleur gagne !`
+          : `🚨🏟️ *C'EST L'HEURE DU TOURNOI HEBDOMADAIRE (${state.weekKey}) !*\n\n` +
+            `✨ *Épreuve officielle de ce ${bonus.day} :* ${bonus.label}\n` +
+            `📝 Pas encore inscrit(e) ? Tape \`!hebdo moi\` pour que tes points comptent et entrer dans les *duels 1v1* !\n` +
+            `🔥 Je lance la partie maintenant — tapez *\`prêt\`* dès que vous êtes là !`,
       };
     }
 

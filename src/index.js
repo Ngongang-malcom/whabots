@@ -43,7 +43,10 @@ async function checkScheduledCompetitions() {
         await sessionManager.broadcastToGroupAll(gJid, dailyEvent.announcement).catch(() => {});
         if (dailyEvent.type === 'launch' && dailyEvent.autoGame) {
           await sessionManager
-            .autoStartTournamentGame(gJid, dailyEvent.autoGame, dailyEvent.autoArgs)
+            .autoStartTournamentGame(gJid, dailyEvent.autoGame, dailyEvent.autoArgs, {
+              prefer1v1Duels: Boolean(dailyEvent.prefer1v1Duels),
+              phaseLabel: dailyEvent.phaseLabel || '',
+            })
             .catch(() => {});
         }
       }

@@ -632,7 +632,13 @@ export async function handleIncomingMessage({
     const tournoiSub = normalizeText(args[0] || '');
     const isTournoiMeta =
       (cmd === 'tournoi' || cmd === 'tournois') &&
-      ['groupes', 'groupe', 'inter', 'hebdo', 'semaine', 'auto', 'on', 'off', 'activer', 'desactiver'].includes(tournoiSub);
+      [
+        'groupes', 'groupe', 'inter', 'hebdo', 'semaine', 'auto',
+        'on', 'off', 'activer', 'desactiver',
+        'moi', 'inscrire', 'inscription', 'join', 'rejoindre',
+        'quitter', 'desinscrire', 'inscrits', 'liste',
+        '1v1', 'duel', 'duels', 'match', 'matchs',
+      ].includes(tournoiSub);
     if (requestedGame && !isTournoiMeta) {
       const allowed = await gameManager.ensureGameAllowed(chatJid, requestedGame);
       if (!allowed) return;
@@ -1177,7 +1183,13 @@ export async function handleIncomingMessage({
     const tournoiSub = normalizeText(args[0] || '');
     const isTournoiMeta =
       (cmd === 'tournoi' || cmd === 'tournois') &&
-      ['groupes', 'groupe', 'inter', 'hebdo', 'semaine', 'auto', 'on', 'off', 'activer', 'desactiver'].includes(tournoiSub);
+      [
+        'groupes', 'groupe', 'inter', 'hebdo', 'semaine', 'auto',
+        'on', 'off', 'activer', 'desactiver',
+        'moi', 'inscrire', 'inscription', 'join', 'rejoindre',
+        'quitter', 'desinscrire', 'inscrits', 'liste',
+        '1v1', 'duel', 'duels', 'match', 'matchs',
+      ].includes(tournoiSub);
     if (requestedGame && !isTournoiMeta) {
       const allowed = await gameManager.ensureGameAllowed(chatJid, requestedGame);
       if (!allowed) return;
@@ -1649,6 +1661,85 @@ export async function handleIncomingMessage({
       case 'semaine':
       case 'championship': {
         await scoreRepository.advanceWeeklyTournamentIfNeeded();
+        const sub = normalizeText(args[0] || '');
+
+        if (['moi', 'inscrire', 'inscription', 'join', 'rejoindre'].includes(sub)) {
+          const res = await scoreRepository.registerWeeklyPlayer({
+            groupJid: chatJid,
+            playerJid: senderJid,
+            playerName: senderName,
+          });
+          if (res.status === 'closed') {
+            await sendMessage(
+              chatJid,
+              `⏳ ${mentionTag(senderJid)}, les inscriptions de cette semaine sont déjà clôturées (phase *${res.phase}* en cours). Rendez-vous Lundi prochain !`,
+              [senderJid]
+            );
+            return;
+          }
+          if (res.status === 'already_registered') {
+            await sendMessage(
+              chatJid,
+              `✅ ${mentionTag(senderJid)}, tu es déjà inscrit(e) au Tournoi Hebdomadaire ! (*${res.totalRegistered}* inscrit(s) au total)\n` +
+                `⚔️ Tape \`${p}hebdo 1v1\` pour lancer les duels 1v1 entre inscrits !`,
+              [senderJid]
+            );
+            return;
+          }
+          await sendMessage(
+            chatJid,
+            `🏟️✅ ${mentionTag(senderJid)} est officiellement *INSCRIT(E)* au Tournoi Hebdomadaire ! (*${res.totalRegistered}* inscrit(s))\n` +
+              `🔥 Tes points comptent maintenant pour les *Qualifications* et tu entreras dans les *duels 1v1* !\n` +
+              `_Dès 2 inscrits, vous pouvez aussi lancer les duels 1v1 avec \`${p}hebdo 1v1\`._`,
+            [senderJid]
+          );
+          return;
+        }
+
+        if (['quitter', 'desinscrire', 'leave'].includes(sub)) {
+          const res = await scoreRepository.unregisterWeeklyPlayer({ playerJid: senderJid });
+          await sendMessage(
+            chatJid,
+            res.status === 'unregistered'
+              ? `👋 ${mentionTag(senderJid)} s'est désinscrit(e) du Tournoi Hebdomadaire.`
+              : `ℹ️ ${mentionTag(senderJid)}, tu n'étais pas inscrit(e) au Tournoi Hebdomadaire.`,
+            [senderJid]
+          );
+          return;
+        }
+
+        if (['inscrits', 'liste', 'joueurs'].includes(sub)) {
+          const competitors = await scoreRepository.getWeeklyDuelCompetitors(chatJid);
+          if (competitors.length === 0) {
+            await sendMessage(
+              chatJid,
+              `📝 Aucun joueur inscrit pour le moment ! Tape \`${p}hebdo moi\` pour t'inscrire au tournoi et aux duels 1v1.`
+            );
+            return;
+          }
+          const lines = competitors.map((c, i) => `${i + 1}. ${mentionTag(c.jid)} (*${c.name}*)`);
+          await sendMessage(
+            chatJid,
+            `📝 *INSCRITS AU TOURNOI HEBDOMADAIRE (${competitors.length})*\n\n` +
+              `${lines.join('\n')}\n\n` +
+              `⚔️ Tape \`${p}hebdo 1v1\` (ou \`${p}hebdo 1v1 calcul\`) pour lancer les duels 1v1 entre les inscrits !`,
+            competitors.map((c) => c.jid)
+          );
+          return;
+        }
+
+        if (['1v1', 'duel', 'duels', 'match', 'matchs'].includes(sub)) {
+          const competitors = await scoreRepository.getWeeklyDuelCompetitors(chatJid);
+          const modeArg = normalizeText(args[1] || '');
+          const duelMode = ['calcul', 'math', 'maths'].includes(modeArg) ? 'calcul' : 'quiz';
+          const state = await scoreRepository.getWeeklyTournamentState();
+          await gameManager.startWeeklyDuels(chatJid, groupName, competitors, {
+            mode: duelMode,
+            phaseLabel: state.phase,
+          });
+          return;
+        }
+
         const state = await scoreRepository.getWeeklyTournamentState();
         await sendMessage(chatJid, formatWeeklyStatusMessage(state));
         return;
@@ -1659,6 +1750,70 @@ export async function handleIncomingMessage({
       case 'tournament':
       case 'bracket': {
         const sub = normalizeText(args[0] || '');
+        if (['moi', 'inscrire', 'inscription', 'join', 'rejoindre'].includes(sub)) {
+          await scoreRepository.advanceWeeklyTournamentIfNeeded();
+          const res = await scoreRepository.registerWeeklyPlayer({
+            groupJid: chatJid,
+            playerJid: senderJid,
+            playerName: senderName,
+          });
+          if (res.status === 'closed') {
+            await sendMessage(
+              chatJid,
+              `⏳ ${mentionTag(senderJid)}, les inscriptions de cette semaine sont clôturées (phase *${res.phase}* en cours).`,
+              [senderJid]
+            );
+            return;
+          }
+          await sendMessage(
+            chatJid,
+            res.status === 'already_registered'
+              ? `✅ ${mentionTag(senderJid)}, tu es déjà inscrit(e) au tournoi ! (*${res.totalRegistered}* inscrit(s))`
+              : `🏟️✅ ${mentionTag(senderJid)} est *INSCRIT(E)* au tournoi ! (*${res.totalRegistered}* inscrit(s))\n⚔️ Dès 2 inscrits, tapez \`${p}tournois 1v1\` (ou \`${p}hebdo 1v1\`) pour lancer les duels 1v1 !`,
+            [senderJid]
+          );
+          return;
+        }
+        if (['quitter', 'desinscrire', 'leave'].includes(sub)) {
+          const res = await scoreRepository.unregisterWeeklyPlayer({ playerJid: senderJid });
+          await sendMessage(
+            chatJid,
+            res.status === 'unregistered'
+              ? `👋 ${mentionTag(senderJid)} s'est désinscrit(e) du tournoi.`
+              : `ℹ️ ${mentionTag(senderJid)}, tu n'étais pas inscrit(e).`,
+            [senderJid]
+          );
+          return;
+        }
+        if (['inscrits', 'liste'].includes(sub)) {
+          const competitors = await scoreRepository.getWeeklyDuelCompetitors(chatJid);
+          if (competitors.length === 0) {
+            await sendMessage(
+              chatJid,
+              `📝 Aucun joueur inscrit ! Tape \`${p}tournois moi\` (ou \`${p}hebdo moi\`) pour t'inscrire.`
+            );
+            return;
+          }
+          await sendMessage(
+            chatJid,
+            `📝 *INSCRITS AU TOURNOI (${competitors.length})*\n\n` +
+              competitors.map((c, i) => `${i + 1}. ${mentionTag(c.jid)} (*${c.name}*)`).join('\n') +
+              `\n\n⚔️ Tape \`${p}tournois 1v1\` pour lancer les duels 1v1 !`,
+            competitors.map((c) => c.jid)
+          );
+          return;
+        }
+        if (['1v1', 'duel', 'duels', 'match', 'matchs'].includes(sub)) {
+          const competitors = await scoreRepository.getWeeklyDuelCompetitors(chatJid);
+          const modeArg = normalizeText(args[1] || '');
+          const duelMode = ['calcul', 'math', 'maths'].includes(modeArg) ? 'calcul' : 'quiz';
+          const state = await scoreRepository.getWeeklyTournamentState();
+          await gameManager.startWeeklyDuels(chatJid, groupName, competitors, {
+            mode: duelMode,
+            phaseLabel: state.phase,
+          });
+          return;
+        }
         if (sub === 'on' || sub === 'activer') {
           if (!isOwner) {
             await sendMessage(chatJid, `🔒 Commande réservée exclusivement à l'admin.`);

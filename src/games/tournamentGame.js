@@ -283,18 +283,29 @@ export class TournamentController {
       gameType: 'tournoi',
       points: 2,
     });
+    if (session.isWeeklyDuel) {
+      await scoreRepository.recordWeeklyTournamentPoints({
+        groupJid: session.groupJid,
+        playerJid: champion.jid,
+        playerName: champion.name,
+        gameType: session.mode === 'calcul' ? 'calcul' : 'quiz',
+        points: 5,
+      });
+    }
     await scoreRepository.awardTrophy(champion.jid, {
       badge: '🏟️',
-      label: `Vainqueur Tournoi (${session.mode === 'calcul' ? 'Calcul' : 'Quiz'})`,
+      label: session.isWeeklyDuel
+        ? `Vainqueur Duels 1v1 (${session.weeklyPhaseLabel || 'Tournoi Hebdo'})`
+        : `Vainqueur Tournoi (${session.mode === 'calcul' ? 'Calcul' : 'Quiz'})`,
       scope: 'tournament',
       rank: 1,
     });
 
     await this.gm.sendMessage(
       session.groupJid,
-      `🏆🎉 *GRAND CHAMPION DU TOURNOI !*\n\n` +
+      `🏆🎉 *${session.isWeeklyDuel ? `GRAND VAINQUEUR DES DUELS 1v1${session.weeklyPhaseLabel ? ` — ${session.weeklyPhaseLabel.toUpperCase()}` : ''} !` : 'GRAND CHAMPION DU TOURNOI !'}*\n\n` +
         `👑 Félicitations à ${mentionTag(champion.jid)} !\n` +
-        `⭐ Récompense : *+2 pts* + Trophée permanent *🏟️ Vainqueur Tournoi* (visible dans \`!trophees\` & \`!profil\`) !`,
+        `⭐ Récompense : *+2 pts*${session.isWeeklyDuel ? ' + *bonus Tournoi Hebdo (+5 pts)*' : ''} + Trophée permanent *🏟️ Vainqueur Tournoi* (visible dans \`!trophees\` & \`!profil\`) !`,
       [champion.jid]
     );
     this.gm.sendMoodSticker(session.groupJid, 'bravo', { force: true });

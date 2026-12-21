@@ -148,9 +148,11 @@ export function createEmptyWeeklyState(now = new Date()) {
     weekKey,
     phase: getPhaseForDay(dayOfWeek),
     startedAt: now.toISOString(),
+    // Joueurs inscrits officiellement (!hebdo moi / !tournois moi) : cleanJid -> { jid, name, groupJid, registeredAt }
+    registeredPlayers: {},
     // Map-like object: playerJid -> { jid, name, qualifPts, phasePts, totalPts, gamesPlayed }
     standings: {},
-    // Liste des JIDs qualifiés pour la phase actuelle (vide en qualifications = tout le monde)
+    // Liste des JIDs qualifiés pour la phase actuelle (vide en qualifications = tous les inscrits)
     qualifiedJids: [],
     // Groupes ayant participé cette semaine (pour les annonces automatiques)
     activeGroups: [],
@@ -185,6 +187,15 @@ export function formatWeeklyStatusMessage(state, now = new Date()) {
     ranked = entries.sort((a, b) => (b.qualifPts || 0) - (a.qualifPts || 0) || (b.totalPts || 0) - (a.totalPts || 0));
   }
 
+  const registeredList = Object.values(state.registeredPlayers || {});
+  const registeredNames =
+    registeredList.length > 0
+      ? registeredList
+          .slice(0, 12)
+          .map((p) => p.name)
+          .join(', ') + (registeredList.length > 12 ? ` (+${registeredList.length - 12})` : '')
+      : '_Aucun inscrit encore — tape `!hebdo moi` pour t’inscrire !_';
+
   const lines =
     ranked.length > 0
       ? ranked.slice(0, 8).map((p, idx) => {
@@ -199,7 +210,7 @@ export function formatWeeklyStatusMessage(state, now = new Date()) {
               : '•';
           return `${medal} *${p.name}* — *${pts} pts* ${tag}`;
         })
-      : ['_Aucun joueur classé pour le moment — joue à n’importe quel jeu pour te qualifier !_'];
+      : ['_Aucun inscrit classé pour le moment — tape `!hebdo moi` puis joue pour marquer des points !_'];
 
   const lastChamp = state.history?.[0];
   const histLine = lastChamp?.champion
@@ -211,10 +222,13 @@ export function formatWeeklyStatusMessage(state, now = new Date()) {
     `${phaseTitles[state.phase] || state.phase}\n` +
     `✨ *Bonus du jour (${bonus.day}) :* ${bonus.label}\n` +
     `⏰ *Épreuve auto du soir :* *20h30* (rappel *20h15*, heure du Cameroun)\n\n` +
-    `📊 *${isKnockout ? 'Qualifiés en lice' : 'Classement des Qualifications (Top 8 qualifiés)'} :*\n` +
+    `📝 *Inscrits (${registeredList.length}) :* ${registeredNames}\n` +
+    `👉 Pour participer & jouer les *duels 1v1* : tape \`!hebdo moi\` (ou \`!tournois moi\`)\n` +
+    `⚔️ Lancer les duels 1v1 entre inscrits : \`!hebdo 1v1\` (ou \`!tournois 1v1\`)\n\n` +
+    `📊 *${isKnockout ? 'Qualifiés en lice (Duels 1v1)' : 'Classement des Qualifications (Top 8 qualifiés)'} :*\n` +
     `${lines.join('\n')}\n\n` +
     `${WEEKLY_CHAMPION_PERKS_TEXT}\n\n` +
-    `_100 % automatique : joue aux jeux du groupe pour marquer des points toute la semaine !_` +
+    `_Les joueurs inscrits s'affrontent en duels 1v1 (Quarts → Demis → Finale) pour sacrer le Champion !_` +
     histLine
   );
 }

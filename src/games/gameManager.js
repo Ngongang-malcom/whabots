@@ -1846,6 +1846,42 @@ export class GameManager {
     );
   }
 
+  /**
+   * Lance directement un tableau de duels 1v1 entre les joueurs inscrits au Tournoi Hebdomadaire.
+   */
+  async startWeeklyDuels(groupJid, groupName, competitors = [], { mode = 'quiz', phaseLabel = '' } = {}) {
+    if (!(await this.ensureNoActiveGame(groupJid))) return false;
+    if (!Array.isArray(competitors) || competitors.length < 2) {
+      await this.sendMessage(
+        groupJid,
+        `⚠️ Il faut au moins *2 joueurs inscrits* au tournoi (\`!hebdo moi\`) pour lancer les duels 1v1 !`
+      );
+      return false;
+    }
+
+    const session = {
+      type: 'tournoi',
+      mode: mode === 'calcul' ? 'calcul' : 'quiz',
+      isWeeklyDuel: true,
+      weeklyPhaseLabel: phaseLabel || '',
+      status: 'active',
+      groupJid,
+      groupName,
+      minPlayers: 2,
+      participants: competitors.map((c) => ({ jid: c.jid, name: c.name })),
+      scores: new Map(),
+      roundActive: true,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    this.sessions.set(groupJid, session);
+    await this.tournament.launchTournament(session);
+    return true;
+  }
+
   // =========================================================================
   // 7. ACTION OU VÉRITÉ (MULTI-JOUEURS HOT — MIN 2 JOUEURS)
   // =========================================================================

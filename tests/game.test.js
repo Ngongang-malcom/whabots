@@ -4,6 +4,7 @@ import { isAnswerMatch, normalizeText } from '../src/utils/normalize.js';
 import { GameManager } from '../src/games/gameManager.js';
 import {
   clearBlacklistCache,
+  computePlayerLevel,
   disableGroupInCache,
   handleIncomingMessage,
   isGroupPaused,
@@ -1332,4 +1333,13 @@ test('Activation obligatoire par groupe : Yuri reste silencieuse jusqu’à !Yur
   } finally {
     setRequireGroupOptIn(false);
   }
+
+  // Vérifie que la courbe de niveaux est progressive et exigeante
+  const lvl1 = computePlayerLevel(0);
+  const lvlMid = computePlayerLevel(150);
+  const lvlHigh = computePlayerLevel(5000);
+  assert.equal(lvl1.level, 1);
+  assert.ok(lvlMid.level >= 3 && lvlMid.level <= 6, `150 pts ne doit pas dépasser le niveau 6 (obtenu ${lvlMid.level})`);
+  assert.ok(lvlMid.xpNeeded > lvl1.xpNeeded, 'Chaque niveau doit demander plus d’XP que le précédent');
+  assert.ok(lvlHigh.level >= 15 && lvlHigh.level < 25, `5000 pts doit correspondre à un haut rang exigeant (obtenu ${lvlHigh.level})`);
 });

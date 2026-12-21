@@ -98,6 +98,40 @@ export function disableGroupInCache(chatJid) {
   enabledGroups.delete(chatJid);
 }
 
+export function computePlayerLevel(points = 0) {
+  let remaining = Math.max(0, Math.floor(Number(points) || 0));
+  let level = 1;
+  let xpNeeded = 20;
+
+  while (remaining >= xpNeeded) {
+    remaining -= xpNeeded;
+    level += 1;
+    const step = level - 1;
+    xpNeeded = 20 + step * 15 + step * step * 3;
+  }
+
+  const filled = Math.max(0, Math.min(8, Math.round((remaining / xpNeeded) * 8)));
+  const xpBar = `${'▓'.repeat(filled)}${'░'.repeat(8 - filled)}`;
+  const title =
+    level >= 35
+      ? '🌌 Immortel'
+      : level >= 26
+        ? '👑 Légende'
+        : level >= 21
+          ? '🏆 Grand Maître'
+          : level >= 16
+            ? '⚔️ Maître'
+            : level >= 12
+              ? '💎 Vétéran'
+              : level >= 8
+                ? '🔥 Expert'
+                : level >= 4
+                  ? '⚡ Challenger'
+                  : '🌱 Recrue';
+
+  return { level, xpInLevel: remaining, xpNeeded, xpBar, title };
+}
+
 export function isGroupPaused(chatJid) {
   if (globalDisabled) return true;
   if (chatJid && chatJid.endsWith('@g.us')) {
@@ -2207,22 +2241,15 @@ export async function handleIncomingMessage({
           defi: '📅 Défi Quotidien',
         };
 
-        // Système de Niveau & barre de progression (1 niveau tous les 10 pts)
+        // Système de Niveau progressif (courbe quadratique exigeante : chaque palier demande nettement plus d'XP)
         const pts = profile?.points ?? 0;
-        const level = Math.floor(pts / 10) + 1;
-        const xpInLevel = pts % 10;
-        const filled = Math.round((xpInLevel / 10) * 8);
-        const xpBar = `${'▓'.repeat(filled)}${'░'.repeat(8 - filled)}`;
-        const levelTitle =
-          level >= 15
-            ? '👑 Légende'
-            : level >= 10
-              ? '⚔️ Maître'
-              : level >= 6
-                ? '🔥 Expert'
-                : level >= 3
-                  ? '⚡ Challenger'
-                  : '🌱 Recrue';
+        const {
+          level,
+          xpInLevel,
+          xpNeeded,
+          xpBar,
+          title: levelTitle,
+        } = computePlayerLevel(pts);
 
         const gender = gameManager.playerGenders?.get(targetJid);
         const genderStr = gender === 'H' ? ' • ♂️ Homme' : gender === 'F' ? ' • ♀️ Femme' : '';
@@ -2277,7 +2304,7 @@ export async function handleIncomingMessage({
             `  📊 *PROFIL COMPLET*\n` +
             `╰────────────────────╯\n` +
             `👤 *Joueur :* ${mentionTag(targetJid)}${genderStr}\n` +
-            `🎖️ *Niveau ${level}* (${levelTitle}) \`[${xpBar}]\` ${xpInLevel}/10\n` +
+            `🎖️ *Niveau ${level}* (${levelTitle}) \`[${xpBar}]\` ${xpInLevel}/${xpNeeded} XP\n` +
             badgeBlock +
             `\n🏆 *CLASSEMENTS & COMPÉTITIONS*\n` +
             `• 🗓️ Saison : *${seasonState.currentSeason.name}*\n` +

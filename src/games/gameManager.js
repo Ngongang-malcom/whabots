@@ -1433,24 +1433,29 @@ export class GameManager {
 
     const minP = session.minPlayers || 2;
     const isHot = HOT_GENDER_GAMES.has(session.type);
-    const hostEntry = session.participants?.[0];
+    const hasHost = Boolean(hostJid && session.participants?.length > 0);
+    const hostEntry = hasHost ? session.participants[0] : null;
     if (isHot && hostEntry && !hostEntry.gender) {
       hostEntry.gender = this.playerGenders.get(hostEntry.jid) || null;
     }
-    const hostBadge = isHot ? genderBadge(hostEntry?.gender) : '';
+    const hostBadge = isHot && hostEntry ? genderBadge(hostEntry.gender) : '';
     const joinLine = isHot
       ? `✋ *Tape \`moi H\` (homme ♂️) ou \`moi F\` (femme ♀️) pour t’inscrire !*\n` +
-        (!hostEntry?.gender ? `👉 ${mentionTag(hostJid)}, précise ton sexe en tapant *\`H\`* ou *\`F\`* !\n` : '')
+        (hasHost && !hostEntry?.gender ? `👉 ${mentionTag(hostJid)}, précise ton sexe en tapant *\`H\`* ou *\`F\`* !\n` : '')
       : `✋ *Tape \`moi\` (ou \`je joue\`) pour t’inscrire !*\n`;
+
+    const rosterBlock = hasHost
+      ? `👥 *Joueurs inscrits (1/${minP} min) :*\n1. ${mentionTag(hostJid)}${hostBadge}\n\n`
+      : `👥 *Joueurs inscrits (0/${minP} min) :*\n_Sois le premier à taper \`moi\` !_\n\n`;
 
     await this.sendMessage(
       session.groupJid,
       `${header}\n\n${rulesBlock}\n\n` +
-        `👥 *Joueurs inscrits (1/${minP} min) :*\n1. ${mentionTag(hostJid)}${hostBadge}\n\n` +
+        `${rosterBlock}` +
         `━━━━━━━━━━━━━━━━━━\n` +
         `${joinLine}` +
         `🚀 *Une fois au moins ${minP} joueurs inscrits, tape \`prêt\` (ou \`go\`) pour lancer !*`,
-      [hostJid]
+      hasHost ? [hostJid] : []
     );
 
     this.resetLobbyTimer(
@@ -1578,15 +1583,15 @@ export class GameManager {
       return;
     }
 
-    const cleanHost = String(hostJid || '').replace(/:\d+@/, '@');
-    const dmJid = String(hostAltJid || hostJid || '').replace(/:\d+@/, '@');
+    const cleanHost = hostJid ? String(hostJid).replace(/:\d+@/, '@') : null;
+    const dmJid = cleanHost ? String(hostAltJid || hostJid).replace(/:\d+@/, '@') : null;
     const session = {
       type: 'loupgarou',
       status: 'waiting_ready',
       groupJid,
       groupName,
       minPlayers: 4,
-      participants: [{ jid: cleanHost, dmJid, name: hostName }],
+      participants: cleanHost ? [{ jid: cleanHost, dmJid, name: hostName }] : [],
       players: [],
       scores: new Map(),
       roundActive: false,
@@ -1615,15 +1620,15 @@ export class GameManager {
       return;
     }
 
-    const cleanHost = String(hostJid || '').replace(/:\d+@/, '@');
-    const dmJid = String(hostAltJid || hostJid || '').replace(/:\d+@/, '@');
+    const cleanHost = hostJid ? String(hostJid).replace(/:\d+@/, '@') : null;
+    const dmJid = cleanHost ? String(hostAltJid || hostJid).replace(/:\d+@/, '@') : null;
     const session = {
       type: 'infiltre',
       status: 'waiting_ready',
       groupJid,
       groupName,
       minPlayers: 3,
-      participants: [{ jid: cleanHost, dmJid, name: hostName }],
+      participants: cleanHost ? [{ jid: cleanHost, dmJid, name: hostName }] : [],
       players: [],
       scores: new Map(),
       roundActive: false,

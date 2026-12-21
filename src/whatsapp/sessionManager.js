@@ -13,6 +13,7 @@ import qrcode from 'qrcode-terminal';
 import { config } from '../config.js';
 import { GameManager } from '../games/gameManager.js';
 import { handleIncomingMessage } from '../commands/router.js';
+import { SURPRISE_AI_TOPICS } from '../games/weeklyTournament.js';
 import {
   deleteSessionRecord,
   listSavedSessions,
@@ -615,14 +616,27 @@ export class SessionManager {
     } catch {}
 
     const gm = runtime.gameManager;
+    const pickSurpriseTopic = () =>
+      SURPRISE_AI_TOPICS[Math.floor(Math.random() * SURPRISE_AI_TOPICS.length)];
+
     if (autoGame === 'quiz') {
       await gm.startQuiz(groupJid, groupName, autoArgs);
+    } else if (autoGame === 'quizia_surprise') {
+      const topic = pickSurpriseTopic();
+      await gm.startAiQuiz(groupJid, groupName, [...topic.split(' '), ...(autoArgs || ['10'])]);
+    } else if (autoGame === 'devinette_ai') {
+      const topic = pickSurpriseTopic();
+      await gm.startRiddle(groupJid, groupName, [...topic.split(' '), ...(autoArgs || ['6'])]);
     } else if (autoGame === 'devinette') {
       await gm.startRiddle(groupJid, groupName, autoArgs);
     } else if (autoGame === 'calcul') {
       await gm.startMath(groupJid, groupName, autoArgs);
     } else if (autoGame === 'anagramme') {
       await gm.startAnagram(groupJid, groupName, autoArgs);
+    } else if (autoGame === 'infiltre') {
+      await gm.startInfiltre(groupJid, groupName, null, config.botName);
+    } else if (autoGame === 'loupgarou') {
+      await gm.startWerewolf(groupJid, groupName, null, config.botName);
     } else {
       await gm.startQuiz(groupJid, groupName, ['8']);
     }

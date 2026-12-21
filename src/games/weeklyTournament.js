@@ -8,14 +8,67 @@
  * - Dimanche       : GRANDE FINALE (tous les jeux comptent !)                       -> Couronnement Lundi 00h00 + Trophée permanent !
  */
 
+export const SURPRISE_AI_TOPICS = [
+  'Culture Pop & Cinéma',
+  'Légendes du Sport Africain & Mondial',
+  'Musique Afro, Rap & Stars',
+  'Records, Mystères & Insolites',
+  'Cuisine & Traditions du Monde',
+  'Sciences, Espace & Tech',
+  'Séries, Mangas & Jeux Vidéo',
+  'Histoire & Grands Personnages',
+];
+
 export const DAILY_BONUS_GAMES = {
-  1: { day: 'Lundi', games: ['quiz'], autoGame: 'quiz', autoArgs: ['8'], label: '🎯 Quiz (×2 pts tournoi)' },
-  2: { day: 'Mardi', games: ['devinette', 'anagramme'], autoGame: 'devinette', autoArgs: ['6'], label: '🧩 Devinettes & 🔤 Anagrammes (×2)' },
-  3: { day: 'Mercredi', games: ['calcul', 'pendu'], autoGame: 'calcul', autoArgs: ['8'], label: '🧮 Calcul & 🪢 Pendu (×2)' },
-  4: { day: 'Jeudi', games: ['anagramme', 'morpion', 'puissance4'], autoGame: 'anagramme', autoArgs: ['8'], label: '🔤 Anagrammes, ❌⭕ Morpion & 🔴🟡 P4 (×2)' },
-  5: { day: 'Vendredi', games: ['quiz', 'devinette'], autoGame: 'quiz', autoArgs: ['8'], label: '🎯 Quiz & 🧩 Devinettes (×2)' },
-  6: { day: 'Samedi', games: ['calcul', 'pendu', 'anagramme'], autoGame: 'calcul', autoArgs: ['8'], label: '🧮 Calcul, 🪢 Pendu & 🔤 Anagrammes (×2)' },
-  7: { day: 'Dimanche', games: ['quiz', 'devinette', 'calcul', 'pendu', 'anagramme', 'morpion', 'puissance4'], autoGame: 'quiz', autoArgs: ['10'], label: '🏆 GRANDE FINALE — Multi-jeux (×2)' },
+  1: {
+    day: 'Lundi',
+    games: ['quiz'],
+    autoGame: 'quiz',
+    autoArgs: ['cameroun', 'difficile', '8'],
+    label: '🇨🇲 Défi Culture Cameroun & Afrique — Difficile (×2 pts tournoi)',
+  },
+  2: {
+    day: 'Mardi',
+    games: ['infiltre', 'devinette'],
+    autoGame: 'infiltre',
+    autoArgs: [],
+    label: '🕵️‍♂️ Soirée Bluff : L’Infiltré (×2 pts tournoi)',
+  },
+  3: {
+    day: 'Mercredi',
+    games: ['devinette', 'anagramme'],
+    autoGame: 'devinette_ai',
+    autoArgs: ['6'],
+    label: '🧠 Énigmes IA Surprise — Thème inédit (×2 pts tournoi)',
+  },
+  4: {
+    day: 'Jeudi',
+    games: ['anagramme', 'pendu'],
+    autoGame: 'anagramme',
+    autoArgs: ['8'],
+    label: '⚡ Blitz des Mots : Anagrammes & Pendu (×2 pts tournoi)',
+  },
+  5: {
+    day: 'Vendredi',
+    games: ['loupgarou', 'quiz'],
+    autoGame: 'loupgarou',
+    autoArgs: [],
+    label: '🐺 Nuit du Loup-Garou — Spécial Quarts (×2 pts tournoi)',
+  },
+  6: {
+    day: 'Samedi',
+    games: ['calcul', 'pendu', 'anagramme'],
+    autoGame: 'calcul',
+    autoArgs: ['difficile', '10'],
+    label: '🧮 Raid Calcul Mental Difficile — Spécial Demis (×2 pts tournoi)',
+  },
+  7: {
+    day: 'Dimanche',
+    games: ['quiz', 'devinette', 'calcul', 'pendu', 'anagramme', 'morpion', 'puissance4', 'loupgarou', 'infiltre'],
+    autoGame: 'quizia_surprise',
+    autoArgs: ['10'],
+    label: '🏆 GRANDE FINALE — Super Quiz IA Inédit 100 % surprise (×2)',
+  },
 };
 
 const MEDALS = ['🥇', '🥈', '🥉'];

@@ -1262,16 +1262,16 @@ class ScoreRepository {
     const targetGroups = [...targetGroupsSet];
     if (targetGroups.length === 0) return null;
 
-    // 1. Bulletin d'information en journée à 13h00 (fenêtre 13h00 -> 13h45)
+    // 1. Bulletin d'information en journée dès 13h00 (rattrapage auto jusqu'à 20h00 si non envoyé aujourd'hui)
     const DAYTIME_START = 13 * 60;
-    const DAYTIME_END = 13 * 60 + 45;
+    const DAYTIME_END = 20 * 60;
     const REMINDER_START = 20 * 60 + 15;
     const LAUNCH_START = 20 * 60 + 30;
     const LAUNCH_END = 20 * 60 + 55;
 
     if (
       totalMinutes >= DAYTIME_START &&
-      totalMinutes <= DAYTIME_END &&
+      totalMinutes < DAYTIME_END &&
       state.lastDaytimeDate !== dateKey
     ) {
       state.lastDaytimeDate = dateKey;

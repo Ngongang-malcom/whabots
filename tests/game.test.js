@@ -607,9 +607,16 @@ test('Commandes créateur : bloquées pour les autres, autorisées pour 23769304
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: ownerJid, senderName: 'Malcom', text: '!activer', gameManager, sendMessage });
   assert.ok(sent.at(-1).text.includes('de nouveau active'));
 
-  // Taper "aide" sans préfixe affiche le menu des 25 jeux
+  // Taper "aide" sans préfixe envoie les 4 messages par catégorie, et "aide hot" n'envoie que la catégorie Hot
+  const beforeHelpCount = sent.length;
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: 'aide', gameManager, sendMessage });
+  assert.equal(sent.length - beforeHelpCount, 4);
   assert.ok(sent.at(-1).text.includes('25 JEUX'));
+
+  const beforeFilterCount = sent.length;
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: 'aide hot', gameManager, sendMessage });
+  assert.equal(sent.length - beforeFilterCount, 1);
+  assert.ok(sent.at(-1).text.includes('JEUX HOT & SOIRÉE 18+'));
 });
 
 test('Avantages VIP Top 3 Groupe & Global (Seconde Chance Quiz, !montitre, 3 Jokers, Immunité #1 Global)', async () => {

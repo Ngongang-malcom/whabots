@@ -191,96 +191,103 @@ function buildBannedRebuke(senderJid) {
   ]);
 }
 
-function buildHelpMessage() {
+function buildHelpMessages(filterRaw = '') {
   const p = config.prefix;
-  return (
-    `╭────────────────────╮\n` +
-    `   🎮 *${config.botName.toUpperCase()} — 25 JEUX*\n` +
-    `╰────────────────────╯\n\n` +
-    `🔥 *JEUX DE SOIRÉE & AMBIANCE (HOT)*\n\n` +
-    `1️⃣ 🔥 *Action ou Vérité 18+* _(200 questions hot, min 2 joueurs)_\n` +
-    `   • \`${p}voa\` (ou \`${p}1\`) — Ouvre les inscriptions (\`moi\` puis \`prêt\`)\n` +
-    `   • En jeu : \`vérité\`, \`action\` ou \`hasard\` → puis \`suivant\`\n\n` +
-    `2️⃣ 🍻 *Je n'ai jamais — Hot* _(40 phrases, min 2 joueurs)_\n` +
-    `   • \`${p}jnj\` ou \`${p}jnj 10\` (ou \`${p}2\`) — Choisis le nb de manches (2-20)\n` +
-    `   • En jeu : chacun vote \`oui\` 😈 ou \`non\` 😇\n\n` +
-    `3️⃣ 👀 *Qui est le plus susceptible…* _(min 2 joueurs)_\n` +
-    `   • \`${p}qui\` ou \`${p}qui 10\` (ou \`${p}3\`) — Choisis le nb de manches (2-15)\n` +
-    `   • En jeu : vote par numéro (\`1\`, \`2\`…) ou \`@mention\`\n\n` +
-    `4️⃣ 💋 *Kiss / Marry / Kill* _(entre membres du groupe, min 2 joueurs)_\n` +
-    `   • \`${p}kmk\` (ou \`${p}4\`) — Tire 3 personnes : 💋 Embrasser, 💍 Marier, 💀 Éliminer\n\n` +
-    `5️⃣ ⚖️ *Tu préfères ? — Hot & Dilemmes* _(ouvert à tout le groupe)_\n` +
-    `   • \`${p}tp\` ou \`${p}tp 10\` (ou \`${p}5\`) — Vote \`A\` ou \`B\` pendant 35s\n\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `🧠 *QUIZ, MOTS, MATHS & DUELS*\n\n` +
-    `6️⃣ 🎯 *Quiz Afrique & Cameroun* _(100 % Afrique & 🇨🇲, 10 thèmes)_\n` +
-    `   • \`${p}quiz\` (ou \`${p}6\`) — 5 questions variées Afrique & Cameroun\n` +
-    `   • \`${p}quiz cameroun 10\` — Spécial Cameroun (1 à 20 questions)\n` +
-    `   • \`${p}quiz mortsubite 8\` (ou \`${p}quiz ms\`) — 💀 1 erreur = éliminé !\n` +
-    `   • \`${p}quiz musique 5\` — Choisir un thème (\`${p}quiz categories\`)\n` +
-    `   • \`${p}quiz difficile 5\` — Niveau : \`facile\`, \`normal\`, \`difficile\`\n\n` +
-    `7️⃣ 🧩 *Devinettes* _(160 énigmes Cameroun, Afrique & classiques)_\n` +
-    `   • \`${p}devinette\` ou \`${p}devinette 5\` (ou \`${p}7\`) — 1 à 10 manches\n\n` +
-    `8️⃣ 🪢 *Le Pendu* _(175 mots Cameroun & Afrique, 6 vies)_\n` +
-    `   • \`${p}pendu\` (ou \`${p}8\`) — Propose une lettre ou le mot entier\n\n` +
-    `9️⃣ 🔤 *Anagrammes Express* _(170 mots Cameroun & Afrique, chrono 30s)_\n` +
-    `   • \`${p}anagramme\` ou \`${p}anagramme 8\` (ou \`${p}9\`) — 1 à 15 manches\n\n` +
-    `🔟 🧮 *Calcul Mental Express* _(course de maths 20s)_\n` +
-    `   • \`${p}calcul\` ou \`${p}calcul 10\` (ou \`${p}10\`) — 1 à 15 manches\n` +
-    `   • \`${p}calcul facile\` | \`${p}calcul difficile\` — Choisir le niveau\n\n` +
-    `1️⃣1️⃣ ❌⭕ *Morpion (Tic-Tac-Toe)* _(grille 3×3, tape 1 à 9)_\n` +
-    `   • \`${p}morpion @ami\` — Duel 1v1 contre un membre du groupe\n` +
-    `   • \`${p}morpion\` (ou \`${p}11\`) — Mode solo contre l'IA du bot\n\n` +
-    `1️⃣2️⃣ 🔴🟡 *Puissance 4* _(grille 6×7, aligne 4 jetons, tape 1 à 7)_\n` +
-    `   • \`${p}p4 @ami\` (ou \`${p}puissance4 @ami\`) — Duel 1v1 contre un membre\n` +
-    `   • \`${p}p4\` (ou \`${p}12\`) — Mode solo contre l'IA du bot\n\n` +
-    `1️⃣3️⃣ 🐺 *Loup-Garou* _(bluff & rôles secrets en MP, min 4 joueurs)_\n` +
-    `   • \`${p}lg\` (ou \`${p}loupgarou\` / \`${p}13\`) — Inscriptions (\`moi\` puis \`prêt\`)\n` +
-    `   • 🌙 Nuit en privé avec Yuri • ☀️ Débat & vote dans le groupe !\n\n` +
-    `1️⃣4️⃣ 🕵️‍♂️ *L'Infiltré* _(mots secrets en MP, indices & vote, min 3 joueurs)_\n` +
-    `   • \`${p}infiltre\` (ou \`${p}undercover\` / \`${p}14\`) — Inscriptions (\`moi\` puis \`prêt\`)\n` +
-    `   • 🗣️ Chacun donne 1 indice, puis votez pour démasquer l'Infiltré !\n\n` +
-    `1️⃣5️⃣ 💌 *Confessions Anonymes 18+* _(secrets en MP, devinez l'auteur, min 3 j.)_\n` +
-    `   • \`${p}confession\` (ou \`${p}15\`) — Envoie ton secret en MP, tout le monde devine !\n\n` +
-    `1️⃣6️⃣ 🍾 *La Bouteille Hot* _(duos aléatoires & défis chauds, min 2 j.)_\n` +
-    `   • \`${p}bouteille\` (ou \`${p}16\`) — Tourne la bouteille pour un gage à deux !\n\n` +
-    `1️⃣7️⃣ 🔥 *Compatibilité au Lit* _(test secret en MP à 2 joueurs)_\n` +
-    `   • \`${p}compatibilite @ami\` (ou \`${p}compat\` / \`${p}17\`) — Verdict en % dans le groupe !\n\n` +
-    `1️⃣8️⃣ 🚦 *Green Flag / Red Flag 18+* _(ouvert à tout le groupe)_\n` +
-    `   • \`${p}flag\` ou \`${p}flag 10\` (ou \`${p}18\`) — Vote \`green\` 🟢 ou \`red\` 🔴 !\n\n` +
-    `1️⃣9️⃣ ⚡ *Chrono Express Hot* _(Cite 3… en 25s, min 2 j.)_\n` +
-    `   • \`${p}chrono\` (ou \`${p}19\`) — Balance 3 réponses chaudes avant la fin du chrono !\n\n` +
-    `2️⃣0️⃣ 🏟️ *Tournoi à élimination* _(bracket 1v1, min 4 joueurs)_\n` +
-    `   • \`${p}tournoi\` ou \`${p}tournoi calcul\` (ou \`${p}20\`) — Arbre jusqu'à la Finale !\n` +
-    `   • \`${p}hebdo\` — Tournoi Hebdomadaire Auto (\`${p}hebdo moi\` + duels 1v1)\n` +
-    `   • \`${p}tournoi groupes\` (ou \`${p}top groupes\`) — Compétition entre groupes !\n\n` +
-    `2️⃣1️⃣ 🎵 *Blind Test Afro & Cameroun* _(Makossa, Bikutsi, Rap, Afrobeats…)_\n` +
-    `   • \`${p}blindtest\` ou \`${p}bt 8\` (ou \`${p}21\`) — Trouve l'artiste ou le titre !\n\n` +
-    `2️⃣2️⃣ 💰 *Le Juste Prix 237* _(articles du quotidien en FCFA)_\n` +
-    `   • \`${p}justeprix\` ou \`${p}jp 5\` (ou \`${p}22\`) — Indices *PLUS* / *MOINS* en direct !\n\n` +
-    `2️⃣3️⃣ 🏆 *Questions pour un Champion* _(4 manches croissantes & éliminations)_\n` +
-    `   • \`${p}qpc\` (ou \`${p}champion\` / \`${p}23\`) — Survit jusqu'au Face-à-Face final !\n\n` +
-    `2️⃣4️⃣ 🟩 *Motus Express* _(mot de 5 à 7 lettres en 6 essais, 🟩🟨⬛)_\n` +
-    `   • \`${p}motus\` (ou \`${p}wordle\` / \`${p}24\`) — Trouve le mot avec les couleurs !\n\n` +
-    `2️⃣5️⃣ 🎭 *Duel de Bluff — Vrai ou Faux* _(affirmation secrète en MP, min 3 j.)_\n` +
-    `   • \`${p}bluff\` (ou \`${p}vraifaux\` / \`${p}25\`) — Piège le groupe pour rafler +2 pts !\n\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `🧠 *INTELLIGENCE ARTIFICIELLE (${config.botName.toUpperCase()})*\n` +
-    `• \`Yuri, <ta question>\` ou \`${p}ia <question>\` — Discute & raisonne avec Yuri\n` +
-    `• \`${p}quiz <thème libre> [nb]\` — Quiz IA infini (ex: \`${p}quiz mangas 5\`, \`${p}quiz biologie 5\`)\n` +
-    `• \`${p}devinette <thème> [nb]\` — Devinettes IA sur mesure + arbitre intelligent\n` +
-    `• \`${p}avis [@joueur]\` — Voir la relation et l'avis tranché de Yuri sur quelqu'un\n\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `⚙️ *COMMANDES UTILES & CLASSEMENTS*\n` +
-    `• \`${p}defi\` — Jouer au défi quotidien • \`${p}defi top\` — Classement du jour\n` +
-    `• \`${p}regles <jeu>\` — Lire les règles détaillées (ex: \`${p}regles voa\`)\n` +
-    `• \`moi\` — S'inscrire à un jeu de soirée • \`prêt\` / \`go\` — Démarrer\n` +
-    `• \`${p}indice\` (joker 50/50) • \`${p}skip\` (passer) • \`${p}stop\` (arrêter) • \`${p}partie\` (statut en cours)\n` +
-    `• \`${p}top\` (groupe) • \`${p}top global\` • \`${p}top groupes\` • \`${p}profil [@ami]\`\n` +
-    `• \`${p}saison\` • \`${p}trophees [@ami]\` • \`${p}succes [@ami]\` • \`${p}ligues\` • \`${p}config\` • \`${p}vip\` • \`${p}montitre <surnom>\`\n` +
-    `• \`${p}st [cat]\` • \`${p}stickers\` — Stickers de Yuri\n\n` +
-    `👑 _Créée par *${config.ownerName}*_`
-  );
+  const key = normalizeText(filterRaw || '');
+
+  const msgHot =
+    `╭────────────────────────╮\n` +
+    `  🔥 *${config.botName.toUpperCase()} — 25 JEUX (1/4)*\n` +
+    `  *JEUX HOT & SOIRÉE 18+* _(10 jeux)_\n` +
+    `╰────────────────────────╯\n\n` +
+    `1️⃣ 🔥 *Action ou Vérité 18+* — \`${p}voa\` (ou \`${p}1\`)\n` +
+    `   _Vote du groupe, Jokers & gages de pénalité_\n` +
+    `2️⃣ 🍻 *Je n'ai jamais (Hot)* — \`${p}jnj [nb]\` (ou \`${p}2\`)\n` +
+    `   _Vote \`oui\` 😈 ou \`non\` 😇_\n` +
+    `3️⃣ 👀 *Qui est le plus susceptible…* — \`${p}qui [nb]\` (ou \`${p}3\`)\n` +
+    `   _Vote par numéro ou \`@mention\`_\n` +
+    `4️⃣ 💋 *Kiss / Marry / Kill* — \`${p}kmk\` (ou \`${p}4\`)\n` +
+    `   _💋 Embrasser • 💍 Marier • 💀 Éliminer_\n` +
+    `5️⃣ ⚖️ *Tu préfères ? (Hot)* — \`${p}tp [nb]\` (ou \`${p}5\`)\n` +
+    `   _Dilemmes pimentés, vote \`A\` ou \`B\`_\n` +
+    `1️⃣5️⃣ 💌 *Confessions Anonymes 18+* — \`${p}confession\` (ou \`${p}15\`)\n` +
+    `   _Envoie ton secret en MP, le groupe devine l'auteur_\n` +
+    `1️⃣6️⃣ 🍾 *La Bouteille Hot* — \`${p}bouteille\` (ou \`${p}16\`)\n` +
+    `   _Tire un duo H×F pour un défi chaud à deux_\n` +
+    `1️⃣7️⃣ 🔥 *Compatibilité au Lit* — \`${p}compat [@ami]\` (ou \`${p}17\`)\n` +
+    `   _Test secret en MP & podium des duos en %_\n` +
+    `1️⃣8️⃣ 🚦 *Green Flag / Red Flag 18+* — \`${p}flag [nb]\` (ou \`${p}18\`)\n` +
+    `   _Vote \`green\` 🟢 ou \`red\` 🔴_\n` +
+    `1️⃣9️⃣ ⚡ *Chrono Express Hot* — \`${p}chrono\` (ou \`${p}19\`)\n` +
+    `   _Cite 3 réponses chaudes en 25 secondes_`;
+
+  const msgCulture =
+    `╭────────────────────────╮\n` +
+    `  🧠 *CULTURE, MUSIQUE & MOTS (2/4)*\n` +
+    `  _(9 jeux de rapidité & réflexion)_\n` +
+    `╰────────────────────────╯\n\n` +
+    `6️⃣ 🎯 *Quiz Afrique, Cameroun & IA* — \`${p}quiz\` (ou \`${p}6\`)\n` +
+    `   • \`${p}quiz cameroun 10\` • \`${p}quiz <thème libre> 5\`\n` +
+    `   • \`${p}quiz mortsubite 8\` (\`${p}quiz ms\`) — 💀 1 erreur = éliminé !\n` +
+    `7️⃣ 🧩 *Devinettes* — \`${p}devinette [thème] [nb]\` (ou \`${p}7\`)\n` +
+    `8️⃣ 🪢 *Le Pendu* — \`${p}pendu\` (ou \`${p}8\`) _(6 vies)_\n` +
+    `9️⃣ 🔤 *Anagrammes Express* — \`${p}anagramme [nb]\` (ou \`${p}9\`)\n` +
+    `🔟 🧮 *Calcul Mental Express* — \`${p}calcul [facile|difficile]\` (ou \`${p}10\`)\n` +
+    `2️⃣1️⃣ 🎵 *Blind Test Afro & 237* — \`${p}blindtest [nb]\` (\`${p}bt\` / \`${p}21\`)\n` +
+    `   _Makossa, Bikutsi, Rap, Afrobeats : trouve l'artiste ou le titre_\n` +
+    `2️⃣2️⃣ 💰 *Le Juste Prix 237* — \`${p}justeprix [nb]\` (\`${p}jp\` / \`${p}22\`)\n` +
+    `   _Prix en FCFA avec indices 📈 PLUS / 📉 MOINS en direct_\n` +
+    `2️⃣3️⃣ 🏆 *Questions pour un Champion* — \`${p}qpc\` (ou \`${p}23\`)\n` +
+    `   _4 manches croissantes avec élimination progressive_\n` +
+    `2️⃣4️⃣ 🟩 *Motus Express* — \`${p}motus\` (\`${p}wordle\` / \`${p}24\`)\n` +
+    `   _Mot de 5 à 7 lettres en 6 essais (🟩🟨⬛)_`;
+
+  const msgBluffDuels =
+    `╭────────────────────────╮\n` +
+    `  🕵️ *BLUFF, DUELS & TOURNOIS (3/4)*\n` +
+    `  _(6 jeux de stratégie & compétition)_\n` +
+    `╰────────────────────────╯\n\n` +
+    `1️⃣3️⃣ 🐺 *Loup-Garou* — \`${p}lg\` (ou \`${p}13\`) _(min 4 j.)_\n` +
+    `   _Rôles secrets en MP (Salvateur, Cupidon, Petite Fille…)_\n` +
+    `1️⃣4️⃣ 🕵️‍♂️ *L'Infiltré* — \`${p}infiltre\` (ou \`${p}14\`) _(min 3 j.)_\n` +
+    `   _Mots secrets en MP, 1 indice chacun & vote_\n` +
+    `2️⃣5️⃣ 🎭 *Duel de Bluff (Vrai/Faux)* — \`${p}bluff\` (ou \`${p}25\`) _(min 3 j.)_\n` +
+    `   _Affirmation en MP, piège le groupe pour gagner +2 pts_\n` +
+    `1️⃣1️⃣ ❌⭕ *Morpion 1v1 ou Solo* — \`${p}morpion [@ami]\` (ou \`${p}11\`)\n` +
+    `1️⃣2️⃣ 🔴🟡 *Puissance 4 1v1 ou Solo* — \`${p}p4 [@ami]\` (ou \`${p}12\`)\n` +
+    `2️⃣0️⃣ 🏟️ *Tournois & Arène 1v1* — \`${p}tournoi [calcul]\` (ou \`${p}20\`)\n` +
+    `   • \`${p}hebdo\` — Tournoi Hebdo Auto (\`${p}hebdo moi\` • \`${p}hebdo 1v1\`)\n` +
+    `   • \`${p}tournoi groupes\` — Classement inter-groupes`;
+
+  const msgUtils =
+    `╭────────────────────────╮\n` +
+    `  ⚙️ *PROFIL, LIGUES & COMMANDES (4/4)*\n` +
+    `╰────────────────────────╯\n\n` +
+    `🌞 *Défi Quotidien (09h00)* : \`${p}defi\` • \`${p}defi top\`\n` +
+    `📊 *Progression & Rangs* :\n` +
+    `   • \`${p}profil [@ami]\` — Carte joueur, XP permanent & série\n` +
+    `   • \`${p}ligue\` (\`${p}ligue global\`) — Les 11 ligues & répartition\n` +
+    `   • \`${p}succes [@ami]\` — Les 12 badges débloquables\n` +
+    `   • \`${p}saison\` • \`${p}trophees [@ami]\` • \`${p}vip\` • \`${p}montitre <nom>\`\n` +
+    `   • \`${p}top\` (groupe) • \`${p}top global\` • \`${p}top groupes\`\n\n` +
+    `🎮 *En partie* : \`moi\` (rejoindre) • \`prêt\` (lancer) • \`${p}regles <jeu>\` • \`${p}indice\` • \`${p}skip\` • \`${p}stop\` • \`${p}partie\`\n` +
+    `💬 *Avec ${config.botName}* : \`Yuri, <message>\` • \`${p}avis [@ami]\` • \`${p}stickers\`\n\n` +
+    `💡 _Filtres rapides : \`aide hot\` • \`aide culture\` • \`aide bluff\` • \`aide profil\`_\n` +
+    `👑 _${config.botName} — 25 JEUX • Créée par *${config.ownerName}*_`;
+
+  if (['1', 'hot', 'soiree', '18', '18+'].includes(key)) return [msgHot];
+  if (['2', 'culture', 'quiz', 'mots', 'musique', 'maths'].includes(key)) return [msgCulture];
+  if (['3', 'bluff', 'duel', 'duels', 'strategie', 'tournoi', 'tournois'].includes(key)) return [msgBluffDuels];
+  if (['4', 'profil', 'commandes', 'commande', 'ligue', 'ligues', 'infos'].includes(key)) return [msgUtils];
+
+  return [msgHot, msgCulture, msgBluffDuels, msgUtils];
+}
+
+async function sendCategorizedHelp(sendMessage, chatJid, filterRaw = '') {
+  const messages = buildHelpMessages(filterRaw);
+  for (const m of messages) {
+    await sendMessage(chatJid, m);
+  }
 }
 
 /**
@@ -333,12 +340,15 @@ export async function handleIncomingMessage({
   // - "Yuri <question>" -> déclenche le cerveau IA de Yuri !
   // Pour la liste des jeux, les joueurs écrivent "aide" ou "!aide".
   const normFull = normalizeText(trimmed);
-  if (normFull === 'aide' || normFull === 'menu' || normFull === 'jeux') {
+  const unprefixedHelpMatch = normFull.match(
+    /^(?:aide|menu|jeux)(?:\s+(1|2|3|4|hot|soiree|18|culture|quiz|mots|musique|maths|bluff|duel|duels|strategie|tournoi|tournois|profil|commandes|commande|ligue|ligues|infos))?$/
+  );
+  if (unprefixedHelpMatch) {
     if (isBanned) {
       await sendMessage(chatJid, buildBannedRebuke(senderJid), [senderJid]);
       return;
     }
-    await sendMessage(chatJid, buildHelpMessage());
+    await sendCategorizedHelp(sendMessage, chatJid, unprefixedHelpMatch[1] || '');
     return;
   }
 
@@ -1232,7 +1242,7 @@ export async function handleIncomingMessage({
       case 'help':
       case 'menu':
       case 'jeux':
-        await sendMessage(chatJid, buildHelpMessage());
+        await sendCategorizedHelp(sendMessage, chatJid, args[0] || '');
         return;
 
       case 'partie':

@@ -14,6 +14,9 @@ startStatusServer(sessionManager);
 // 3. Le rappel quotidien (20h15) et le lancement automatique de l'épreuve du jour (20h30 heure du Cameroun) avec @tous
 async function checkScheduledCompetitions() {
   try {
+    // Attend qu'au moins un appareil WhatsApp soit réellement connecté avant d'envoyer les annonces
+    if (!sessionManager.hasConnectedDevice()) return;
+
     const rollover = await scoreRepository.checkAndRolloverMonthlySeason();
     if (rollover) {
       console.log(

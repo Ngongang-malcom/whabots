@@ -570,6 +570,10 @@ export class SessionManager {
     }
   }
 
+  hasConnectedDevice() {
+    return [...this.sessions.values()].some((s) => s.connected && s.sock && !s.stopped);
+  }
+
   /**
    * Envoie une annonce globale dans un groupe en taguant TOUS les membres (@tous).
    */

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { getDailyChallenge } from '../src/data/dailyChallenge.js';
 import { QUIZ_QUESTIONS } from '../src/data/quiz.js';
 import { GameManager } from '../src/games/gameManager.js';
-import { handleIncomingMessage } from '../src/commands/router.js';
+import { enableGroupInCache, handleIncomingMessage } from '../src/commands/router.js';
 import { scoreRepository } from '../src/db/repository.js';
 
 scoreRepository.useSupabase = false;
@@ -23,6 +23,7 @@ test('Le défi quotidien accepte les réponses, récompense une seule fois et cl
   const sendMessage = async (jid, text, mentions = []) => sent.push({ jid, text, mentions });
   const gameManager = new GameManager(sendMessage);
   const groupJid = 'daily-challenge-test@g.us';
+  enableGroupInCache(groupJid);
   const playerJid = '33600000077@s.whatsapp.net';
 
   await handleIncomingMessage({

@@ -2,12 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isAnswerMatch, normalizeText } from '../src/utils/normalize.js';
 import { GameManager } from '../src/games/gameManager.js';
-import { clearBlacklistCache, handleIncomingMessage } from '../src/commands/router.js';
+import {
+  clearBlacklistCache,
+  disableGroupInCache,
+  handleIncomingMessage,
+  isGroupPaused,
+  setRequireGroupOptIn,
+} from '../src/commands/router.js';
 import { yuriBrain } from '../src/ai/yuriBrain.js';
 import { scoreRepository } from '../src/db/repository.js';
 
 // Isole les tests unitaires en mémoire (sans écrire dans la vraie base Supabase)
 scoreRepository.useSupabase = false;
+setRequireGroupOptIn(false);
 process.env.DISABLE_REMOTE_TRIVIA = 'true';
 
 test('normalizeText supprime les accents, la ponctuation et les majuscules', () => {
@@ -1245,4 +1252,47 @@ test('Tournoi Hebdomadaire 100 % autonome (Qualifications -> Quarts -> Demis -> 
   assert.equal(launchEv?.autoGame, 'quiz');
   const launchDup = await scoreRepository.checkDailyTournamentSchedule(new Date('2026-12-28T20:40:00+01:00'));
   assert.equal(launchDup, null);
+});
+
+test('Activation obligatoire par groupe : Yuri reste silencieuse jusqu’à !Yuri on (créateur uniquement)', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text, mentions = []) => sent.push({ jid, text, mentions });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'optin-group-test@g.us';
+  const playerJid = '33600000099@s.whatsapp.net';
+  const ownerJid = '237693048678@s.whatsapp.net';
+
+  setRequireGroupOptIn(true);
+  disableGroupInCache(groupJid);
+
+  try {
+    assert.equal(isGroupPaused(groupJid), true);
+
+    // 1. Avant !Yuri on : Yuri ignore totalement les joueurs (aide, !quiz, !Yuri on par non-créateur)
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Nouveau Groupe', senderJid: playerJid, senderName: 'Paul', text: 'aide', gameManager, sendMessage });
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Nouveau Groupe', senderJid: playerJid, senderName: 'Paul', text: '!quiz 1', gameManager, sendMessage });
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Nouveau Groupe', senderJid: playerJid, senderName: 'Paul', text: '!Yuri on', gameManager, sendMessage });
+    assert.equal(sent.length, 0);
+    assert.equal(gameManager.hasActiveGame(groupJid), false);
+
+    // 2. Le créateur active le groupe avec !Yuri on
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Nouveau Groupe', senderJid: ownerJid, senderName: 'Malcolm', text: '!Yuri on', gameManager, sendMessage });
+    assert.equal(isGroupPaused(groupJid), false);
+    assert.ok(sent.at(-1).text.includes('ACTIVE'));
+
+    // 3. Maintenant les joueurs peuvent jouer normalement
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Nouveau Groupe', senderJid: playerJid, senderName: 'Paul', text: '!quiz 1', gameManager, sendMessage });
+    assert.equal(gameManager.hasActiveGame(groupJid), true);
+
+    // 4. Le créateur désactive avec !Yuri off -> coupe la partie et redevient silencieuse
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Nouveau Groupe', senderJid: ownerJid, senderName: 'Malcolm', text: '!Yuri off', gameManager, sendMessage });
+    assert.equal(isGroupPaused(groupJid), true);
+    assert.equal(gameManager.hasActiveGame(groupJid), false);
+
+    const countAfterOff = sent.length;
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Nouveau Groupe', senderJid: playerJid, senderName: 'Paul', text: 'aide', gameManager, sendMessage });
+    assert.equal(sent.length, countAfterOff);
+  } finally {
+    setRequireGroupOptIn(false);
+  }
 });

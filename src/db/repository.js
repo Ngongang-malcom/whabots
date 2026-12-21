@@ -50,6 +50,7 @@ class ScoreRepository {
     this.memoryBlacklist = []; // [{ jid, altJid, reason, addedAt }]
     this.memoryRelationships = {}; // cleanJid -> { jid, name, affinity, vibe, opinion, interactions, updatedAt }
     this.memoryDisabledGroups = []; // groupJid[]
+    this.memoryEnabledGroups = []; // groupJid[] (opt-in via !yuri on)
     this.memoryGlobalDisabled = false;
     this.memorySeasons = {
       currentSeason: {
@@ -647,6 +648,34 @@ class ScoreRepository {
     await this.supabase
       .from('whatsapp_auth')
       .upsert({ key: 'bot::relationships', value: cleanObj }, { onConflict: 'key' });
+  }
+
+  /**
+   * Charge les groupes explicitement activés (!yuri on) depuis Supabase.
+   */
+  async loadEnabledGroups() {
+    if (!this.useSupabase) return [...this.memoryEnabledGroups];
+    const { data, error } = await this.supabase
+      .from('whatsapp_auth')
+      .select('value')
+      .eq('key', 'bot::enabled_groups')
+      .maybeSingle();
+
+    if (error || !data || !Array.isArray(data.value)) return [];
+    return data.value;
+  }
+
+  /**
+   * Sauvegarde les groupes activés (!yuri on) dans Supabase de façon permanente.
+   */
+  async saveEnabledGroups(groupJids) {
+    const list = Array.isArray(groupJids) ? groupJids : [];
+    this.memoryEnabledGroups = list;
+    if (!this.useSupabase) return;
+
+    await this.supabase
+      .from('whatsapp_auth')
+      .upsert({ key: 'bot::enabled_groups', value: list }, { onConflict: 'key' });
   }
 
   /**

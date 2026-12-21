@@ -8,6 +8,8 @@ import { formatWeeklyStatusMessage } from '../games/weeklyTournament.js';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
 const disabledGroups = new Set();
+const enabledGroups = new Set(); // Groupes explicitement activés via !yuri on
+let requireGroupOptIn = true;
 let globalDisabled = false;
 const dynamicOwnerJids = new Set();
 const blacklistedPlayers = new Map(); // cleanJid -> { jid, altJid, reason, addedAt }
@@ -31,6 +33,13 @@ scoreRepository.loadBlacklist?.().then((entries) => {
 scoreRepository.loadDisabledGroups?.().then((groups) => {
   for (const g of groups || []) {
     if (g) disabledGroups.add(g);
+  }
+}).catch(() => {});
+
+// Charge les groupes explicitement activés (!yuri on) depuis Supabase au démarrage
+scoreRepository.loadEnabledGroups?.().then((groups) => {
+  for (const g of groups || []) {
+    if (g) enabledGroups.add(g);
   }
 }).catch(() => {});
 
@@ -74,8 +83,28 @@ export function clearBlacklistCache() {
   blacklistNoticeCooldown.clear();
 }
 
+export function setRequireGroupOptIn(flag) {
+  requireGroupOptIn = Boolean(flag);
+}
+
+export function enableGroupInCache(chatJid) {
+  if (!chatJid) return;
+  enabledGroups.add(chatJid);
+  disabledGroups.delete(chatJid);
+}
+
+export function disableGroupInCache(chatJid) {
+  if (!chatJid) return;
+  enabledGroups.delete(chatJid);
+}
+
 export function isGroupPaused(chatJid) {
-  return Boolean(globalDisabled || disabledGroups.has(chatJid));
+  if (globalDisabled) return true;
+  if (chatJid && chatJid.endsWith('@g.us')) {
+    if (disabledGroups.has(chatJid)) return true;
+    if (requireGroupOptIn && !enabledGroups.has(chatJid)) return true;
+  }
+  return false;
 }
 
 function mentionTag(jid) {
@@ -115,10 +144,11 @@ function buildAdminHelpMessage() {
   return (
     `👑 *Bonjour ${config.ownerName} ! — PANNEAU CRÉATEUR DE ${config.botName.toUpperCase()}*\n` +
     `_(Commandes exclusivement réservées à ${config.ownerName})_\n\n` +
-    `• \`${p}desactiver\` — Mettre ${config.botName} en pause dans ce groupe\n` +
-    `• \`${p}activer\` — Réactiver ${config.botName} dans ce groupe\n` +
+    `• \`${p}yuri on\` — Activer ${config.botName} dans CE groupe (obligatoire par défaut)\n` +
+    `• \`${p}yuri off\` — Désactiver ${config.botName} dans CE groupe\n` +
+    `• \`${p}desactiver\` / \`${p}activer\` — Mettre en pause / réactiver dans ce groupe\n` +
     `• \`${p}off\` (ou \`${p}desactiver global\`) — Désactiver ${config.botName} dans TOUS les groupes\n` +
-    `• \`${p}on\` (ou \`${p}activer global\`) — Réactiver ${config.botName} dans tous les groupes\n` +
+    `• \`${p}on\` (ou \`${p}activer global\`) — Lever la pause globale (les groupes \`${p}yuri on\` reprennent)\n` +
     `• \`${p}ajout action <texte>\` — Ajouter une Action hot dans Supabase\n` +
     `• \`${p}ajout verite <texte>\` — Ajouter une Vérité hot dans Supabase\n` +
     `• \`${p}donner @joueur <pts>\` — Ajouter des points à un joueur\n` +
@@ -259,10 +289,16 @@ export async function handleIncomingMessage({
   const p = config.prefix;
   const isOwner = isOwnerSender(senderJid, senderAltJid);
   const isBanned = !isOwner && isBlacklistedSender(senderJid, senderAltJid);
+  const isGroup = chatJid.endsWith('@g.us');
+  const groupActive = !isGroup || !isGroupPaused(chatJid);
 
-  // Si le bot est désactivé globalement ou dans ce groupe, il n'écoute QUE son créateur
-  if ((globalDisabled || disabledGroups.has(chatJid)) && !isOwner) {
-    return;
+  // Si Yuri n'est pas activée dans ce groupe (!yuri on) ou est en pause :
+  // - silence total pour tous les membres
+  // - seul le créateur peut lui envoyer une commande préfixée (ex: !yuri on, !admin, !statut)
+  if (!groupActive) {
+    if (!isOwner || !trimmed.startsWith(p)) {
+      return;
+    }
   }
 
   // En discussion privée (MP), priorise les actions secrètes de Loup-Garou (Nuit / Sorcière / Chasseur)
@@ -426,6 +462,61 @@ export async function handleIncomingMessage({
     };
     const cmd = numShortcuts[rawCmd] || rawCmd.toLowerCase();
 
+    // Commande d'activation / désactivation par groupe : !yuri on / !yuri off (créateur uniquement)
+    if (cmd === 'yuri' && args.length > 0) {
+      const sub = normalizeText(args[0] || '');
+      if (['on', 'activer', 'start', 'off', 'desactiver', 'stop'].includes(sub)) {
+        if (!isOwner) {
+          if (groupActive) {
+            await sendMessage(
+              chatJid,
+              `🔒 Commande réservée exclusivement à mon créateur *${config.ownerName}*.`
+            );
+          }
+          return;
+        }
+        const enable = ['on', 'activer', 'start'].includes(sub);
+        if (enable) {
+          enabledGroups.add(chatJid);
+          disabledGroups.delete(chatJid);
+          await Promise.all([
+            scoreRepository.saveEnabledGroups?.([...enabledGroups]),
+            scoreRepository.saveDisabledGroups?.([...disabledGroups]),
+          ]);
+          await sendMessage(
+            chatJid,
+            `✅ Bien reçu *${config.ownerName}* ! *${config.botName}* est maintenant *ACTIVE* dans ce groupe ! 🎮✨\n` +
+              `_Tape *aide* pour voir les jeux • \`${p}yuri off\` pour me désactiver ici._`
+          );
+        } else {
+          enabledGroups.delete(chatJid);
+          disabledGroups.add(chatJid);
+          await Promise.all([
+            scoreRepository.saveEnabledGroups?.([...enabledGroups]),
+            scoreRepository.saveDisabledGroups?.([...disabledGroups]),
+          ]);
+          if (gameManager.hasActiveGame(chatJid)) {
+            await gameManager.stopGame(chatJid);
+          }
+          await sendMessage(
+            chatJid,
+            `😴 Bien reçu *${config.ownerName}* ! *${config.botName}* est maintenant *DÉSACTIVÉE* dans ce groupe.\n` +
+              `_Je resterai silencieuse ici jusqu'à \`${p}yuri on\`._`
+          );
+        }
+        return;
+      }
+    }
+
+    // Dans un groupe non activé (!yuri on pas encore fait), seul le créateur peut utiliser les commandes d'activation/admin
+    const INACTIVE_GROUP_ALLOWED_CMDS = new Set([
+      'claim', 'admin', 'owner', 'statut', 'botinfo',
+      'activer', 'desactiver', 'désactiver', 'on', 'off', 'stopall', 'pauseglobale',
+    ]);
+    if (!groupActive && !INACTIVE_GROUP_ALLOWED_CMDS.has(cmd)) {
+      return;
+    }
+
     // Commande d'enregistrement du LID créateur (!claim YURI237)
     if (cmd === 'claim') {
       const code = (args[0] || '').trim().toUpperCase();
@@ -573,8 +664,12 @@ export async function handleIncomingMessage({
             return;
           }
 
+          enabledGroups.delete(chatJid);
           disabledGroups.add(chatJid);
-          await scoreRepository.saveDisabledGroups?.([...disabledGroups]);
+          await Promise.all([
+            scoreRepository.saveEnabledGroups?.([...enabledGroups]),
+            scoreRepository.saveDisabledGroups?.([...disabledGroups]),
+          ]);
           if (gameManager.hasActiveGame(chatJid)) {
             await gameManager.stopGame(chatJid);
           }
@@ -600,13 +695,17 @@ export async function handleIncomingMessage({
             ]);
             await sendMessage(
               chatJid,
-              `✅ Merci *${config.ownerName}* ! *${config.botName}* est de nouveau *active dans TOUS les groupes* ! 🎮✨`
+              `✅ Merci *${config.ownerName}* ! La pause globale est levée — *${config.botName}* reprend dans les groupes activés (\`${p}yuri on\`, actuellement *${enabledGroups.size}*). 🎮✨`
             );
             return;
           }
 
+          enabledGroups.add(chatJid);
           disabledGroups.delete(chatJid);
-          await scoreRepository.saveDisabledGroups?.([...disabledGroups]);
+          await Promise.all([
+            scoreRepository.saveEnabledGroups?.([...enabledGroups]),
+            scoreRepository.saveDisabledGroups?.([...disabledGroups]),
+          ]);
           await sendMessage(
             chatJid,
             `✅ Merci *${config.ownerName}* ! *${config.botName}* est de nouveau active dans ce groupe ! 🎮`
@@ -863,7 +962,13 @@ export async function handleIncomingMessage({
                   .join('\n')
               : '  • _Aucune partie active_';
 
+          const groupEnabled = !chatJid.endsWith('@g.us') || enabledGroups.has(chatJid);
           const groupPaused = disabledGroups.has(chatJid);
+          const groupStateLabel = groupPaused
+            ? '😴 En pause'
+            : groupEnabled
+              ? '🟢 Activé (!yuri on)'
+              : '🔇 Non activé (tape !yuri on)';
           const animOn = gameManager.isAnimatorEnabled(chatJid);
 
           const statutTarget = chatJid.endsWith('@g.us')
@@ -883,7 +988,7 @@ export async function handleIncomingMessage({
               `• Mémoires groupes : *${yuriBrain.historyByGroup.size}* | Relations : *${yuriBrain.relationships.size}*\n\n` +
               `🚦 *CONTRÔLE & SÉCURITÉ*\n` +
               `• Pause globale : *${globalDisabled ? '🌙 OUI (coupée partout)' : '🟢 Non'}*\n` +
-              `• Ce groupe : *${groupPaused ? '😴 En pause' : '🟢 Actif'}* _(Total en pause : ${disabledGroups.size})_\n` +
+              `• Ce groupe : *${groupStateLabel}* _(Activés : ${enabledGroups.size} | En pause : ${disabledGroups.size})_\n` +
               `• Liste noire : *${blacklistedPlayers.size} joueur(s)*\n\n` +
               `🎮 *PARTIES EN COURS (${gameManager.sessions.size})*\n` +
               `${activeGamesLines}\n\n` +

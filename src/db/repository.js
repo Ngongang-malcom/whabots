@@ -1,6 +1,12 @@
 import { createClient } from '@supabase/supabase-js';
 import { config } from '../config.js';
 import { DARES, TRUTHS } from '../data/truthOrDare.js';
+import {
+  DAILY_BONUS_GAMES,
+  createEmptyWeeklyState,
+  getCameroonWeekInfo,
+  getPhaseForDay,
+} from '../games/weeklyTournament.js';
 
 const FRENCH_MONTHS = [
   'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
@@ -55,9 +61,11 @@ class ScoreRepository {
     };
     this.memoryGroupSettings = {}; // groupJid -> { disabledGames, defaultDifficulty, quizSeconds, riddleSeconds }
     this.memoryPlayerGameStats = {}; // cleanJid -> { [gameType]: count }
+    this.memoryWeeklyTournament = createEmptyWeeklyState();
     this.seasonsLoaded = false;
     this.groupSettingsLoaded = false;
     this.playerGameStatsLoaded = false;
+    this.weeklyTournamentLoaded = false;
 
     if (this.useSupabase) {
       this.supabase = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
@@ -134,6 +142,7 @@ class ScoreRepository {
       };
       this.memoryScores.set(key, updated);
       this.trackPlayerGameActivity(playerJid, gameType).catch(() => {});
+      this.recordWeeklyTournamentPoints({ groupJid, playerJid, playerName, gameType, points }).catch(() => {});
       return updated;
     }
 
@@ -173,6 +182,7 @@ class ScoreRepository {
     }
 
     this.trackPlayerGameActivity(playerJid, gameType).catch(() => {});
+    this.recordWeeklyTournamentPoints({ groupJid, playerJid, playerName, gameType, points }).catch(() => {});
     return data;
   }
 
@@ -1040,6 +1050,189 @@ class ScoreRepository {
       totalPlays,
       breakdown: entries.slice(0, 3),
     };
+  }
+
+  // =========================================================================
+  // TOURNOI HEBDOMADAIRE 100 % AUTONOME (LUNDI -> DIMANCHE, MULTI-JEUX)
+  // =========================================================================
+  async getWeeklyTournamentState(now = new Date()) {
+    if (this.useSupabase && !this.weeklyTournamentLoaded) {
+      const { data, error } = await this.supabase
+        .from('whatsapp_auth')
+        .select('value')
+        .eq('key', 'bot::weekly_tournament')
+        .maybeSingle();
+      if (!error && data?.value && typeof data.value === 'object') {
+        this.memoryWeeklyTournament = data.value;
+      }
+      this.weeklyTournamentLoaded = true;
+    }
+    if (!this.memoryWeeklyTournament?.weekKey) {
+      this.memoryWeeklyTournament = createEmptyWeeklyState(now);
+    }
+    return this.memoryWeeklyTournament;
+  }
+
+  async saveWeeklyTournamentState(state) {
+    this.memoryWeeklyTournament = state;
+    if (!this.useSupabase) return;
+    await this.supabase
+      .from('whatsapp_auth')
+      .upsert({ key: 'bot::weekly_tournament', value: state }, { onConflict: 'key' });
+  }
+
+  async recordWeeklyTournamentPoints({
+    groupJid,
+    playerJid,
+    playerName,
+    gameType,
+    points = 1,
+    now = new Date(),
+  }) {
+    const clean = String(playerJid || '').replace(/:\d+@/, '@');
+    if (!clean || !points || points <= 0) return null;
+
+    const state = await this.getWeeklyTournamentState(now);
+    const { dayOfWeek } = getCameroonWeekInfo(now);
+    const bonusInfo = DAILY_BONUS_GAMES[dayOfWeek] || DAILY_BONUS_GAMES[1];
+    const multiplier = bonusInfo.games.includes(gameType) ? 2 : 1;
+    const earned = points * multiplier;
+
+    if (groupJid && groupJid.endsWith('@g.us') && !state.activeGroups.includes(groupJid)) {
+      state.activeGroups = [...state.activeGroups, groupJid].slice(-25);
+    }
+
+    const entry = state.standings[clean] || {
+      jid: clean,
+      name: playerName || clean.split('@')[0],
+      qualifPts: 0,
+      phasePts: 0,
+      totalPts: 0,
+      gamesPlayed: 0,
+    };
+    entry.name = playerName || entry.name;
+    entry.gamesPlayed += 1;
+
+    if (state.phase === 'qualifications') {
+      entry.qualifPts += earned;
+      entry.totalPts += earned;
+    } else if (state.qualifiedJids.includes(clean)) {
+      entry.phasePts += earned;
+      entry.totalPts += earned;
+    }
+
+    state.standings[clean] = entry;
+    await this.saveWeeklyTournamentState(state);
+    return entry;
+  }
+
+  /**
+   * Fait avancer automatiquement le tournoi hebdomadaire selon le jour/semaine (heure du Cameroun) :
+   * - Passage de phase (Qualifications -> Quarts -> Demi-finales -> Finale)
+   * - Clôture de la semaine (Lundi 00h00) : couronnement + trophée permanent + nouvelle semaine !
+   * Retourne { announcement, targetGroups } si un événement vient de se produire, sinon null.
+   */
+  async advanceWeeklyTournamentIfNeeded(now = new Date()) {
+    const state = await this.getWeeklyTournamentState(now);
+    const { weekKey, dayOfWeek } = getCameroonWeekInfo(now);
+    const expectedPhase = getPhaseForDay(dayOfWeek);
+    const targetGroups = [...(state.activeGroups || [])];
+
+    // 1. Nouvelle semaine -> clôture & couronnement du Champion de la semaine terminée !
+    if (state.weekKey !== weekKey) {
+      const entries = Object.values(state.standings || {});
+      const qSet = new Set(state.qualifiedJids || []);
+      const finalists =
+        qSet.size > 0
+          ? entries.filter((e) => qSet.has(e.jid))
+          : entries;
+      const ranked = finalists.sort(
+        (a, b) => (b.phasePts || 0) - (a.phasePts || 0) || (b.totalPts || 0) - (a.totalPts || 0)
+      );
+      const champion = ranked[0] || null;
+      const endedWeekKey = state.weekKey;
+
+      if (champion && champion.totalPts > 0) {
+        await this.awardTrophy(champion.jid, {
+          badge: '🏆',
+          label: `Champion Hebdo (${endedWeekKey})`,
+          scope: 'weekly',
+          rank: 1,
+          points: champion.totalPts,
+        });
+      }
+
+      const nextState = createEmptyWeeklyState(now);
+      nextState.history = [
+        {
+          weekKey: endedWeekKey,
+          champion: champion
+            ? { jid: champion.jid, name: champion.name, totalPts: champion.totalPts }
+            : null,
+          endedAt: now.toISOString(),
+        },
+        ...(state.history || []),
+      ].slice(0, 15);
+
+      await this.saveWeeklyTournamentState(nextState);
+
+      const announcement = champion
+        ? `🏆🎉 *FIN DU TOURNOI HEBDOMADAIRE (${endedWeekKey}) !*\n\n` +
+          `👑 *GRAND CHAMPION DE LA SEMAINE :* *${champion.name}* (*${champion.totalPts} pts*) !\n` +
+          `🎖️ Il/elle remporte le trophée permanent *🏆 Champion Hebdo (${endedWeekKey})* !\n\n` +
+          `🚀 *Nouvelle semaine (${weekKey}) lancée automatiquement !* Les *Qualifications* (Lundi → Jeudi) sont ouvertes — tape \`!hebdo\` pour suivre !`
+        : `🚀 *NOUVEAU TOURNOI HEBDOMADAIRE (${weekKey}) LANCÉ !*\nLes *Qualifications* (Lundi → Jeudi) sont ouvertes — joue aux jeux du groupe et tape \`!hebdo\` !`;
+
+      return { type: 'new_week', champion, announcement, targetGroups };
+    }
+
+    // 2. Changement de phase dans la même semaine (Qualifications -> Quarts -> Demis -> Finale)
+    const PHASE_ORDER = ['qualifications', 'quarts', 'demis', 'finale'];
+    const curIdx = PHASE_ORDER.indexOf(state.phase);
+    const expIdx = PHASE_ORDER.indexOf(expectedPhase);
+
+    if (expIdx > curIdx) {
+      const entries = Object.values(state.standings || {});
+      const prevPool =
+        state.phase === 'qualifications'
+          ? entries
+          : entries.filter((e) => state.qualifiedJids.includes(e.jid));
+
+      const sorted = prevPool.sort((a, b) =>
+        state.phase === 'qualifications'
+          ? (b.qualifPts || 0) - (a.qualifPts || 0) || (b.totalPts || 0) - (a.totalPts || 0)
+          : (b.phasePts || 0) - (a.phasePts || 0) || (b.totalPts || 0) - (a.totalPts || 0)
+      );
+
+      const cutSize = expectedPhase === 'quarts' ? 8 : expectedPhase === 'demis' ? 4 : 2;
+      const qualified = sorted.slice(0, Math.min(cutSize, sorted.length));
+      state.qualifiedJids = qualified.map((p) => p.jid);
+      state.phase = expectedPhase;
+      for (const p of Object.values(state.standings)) {
+        p.phasePts = 0; // Remet à 0 les points de la nouvelle phase
+      }
+
+      await this.saveWeeklyTournamentState(state);
+
+      const labels = {
+        quarts: '⚔️ QUARTS DE FINALE (Vendredi)',
+        demis: '🔥 DEMI-FINALES (Samedi)',
+        finale: '🏆 GRANDE FINALE (Dimanche)',
+      };
+      const namesList =
+        qualified.length > 0
+          ? qualified.map((p, i) => `${i + 1}. *${p.name}*`).join('\n')
+          : '_Aucun qualifié encore_';
+
+      const announcement =
+        `🏟️ *TOURNOI HEBDO (${state.weekKey}) — PASSAGE EN ${labels[expectedPhase]} !*\n\n` +
+        `✅ *Qualifiés (${qualified.length}) :*\n${namesList}\n\n` +
+        `👉 Jouez aux jeux du groupe aujourd'hui pour avancer ! Tape \`!hebdo\` pour voir le classement.`;
+
+      return { type: 'phase_change', phase: expectedPhase, qualified, announcement, targetGroups };
+    }
+
+    return null;
   }
 
   /**

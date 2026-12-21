@@ -7,8 +7,10 @@ const sessionManager = new SessionManager();
 
 startStatusServer(sessionManager);
 
-// Vérifie automatiquement le passage au 1er du mois (minuit heure du Cameroun) pour clôturer la saison
-async function checkMonthlySeason() {
+// Vérifie automatiquement :
+// 1. Le passage au 1er du mois (minuit heure du Cameroun) pour clôturer la saison
+// 2. Les transitions automatiques du Tournoi Hebdomadaire (Qualifications -> Quarts -> Demis -> Finale -> Champion)
+async function checkScheduledCompetitions() {
   try {
     const rollover = await scoreRepository.checkAndRolloverMonthlySeason();
     if (rollover) {
@@ -16,12 +18,23 @@ async function checkMonthlySeason() {
         `🏆 Nouvelle saison automatique lancée : ${rollover.newSeason.name} (${rollover.trophiesAwarded} trophée(s) attribués)`
       );
     }
+
+    const weeklyEvent = await scoreRepository.advanceWeeklyTournamentIfNeeded();
+    if (weeklyEvent?.announcement) {
+      console.log(`🏟️ Tournoi Hebdo auto : ${weeklyEvent.type}`);
+      const activeSock = [...sessionManager.sessions.values()].find((s) => s.connected && s.sock)?.sock;
+      if (activeSock && Array.isArray(weeklyEvent.targetGroups)) {
+        for (const gJid of weeklyEvent.targetGroups) {
+          await activeSock.sendMessage(gJid, { text: weeklyEvent.announcement }).catch(() => {});
+        }
+      }
+    }
   } catch (err) {
-    console.error('Erreur vérification saison mensuelle :', err?.message || err);
+    console.error('Erreur vérification compétitions automatiques :', err?.message || err);
   }
 }
-checkMonthlySeason();
-setInterval(checkMonthlySeason, 15 * 60 * 1000).unref();
+checkScheduledCompetitions();
+setInterval(checkScheduledCompetitions, 15 * 60 * 1000).unref();
 
 // Garde le service éveillé sur Render (plan Free) en pinguant /health toutes les 10 min
 const externalUrl = process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL || '';

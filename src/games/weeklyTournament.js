@@ -1,0 +1,126 @@
+/**
+ * Tournoi Hebdomadaire 100 % Autonome (Lundi 00h00 -> Dimanche 23h59, heure du Cameroun).
+ *
+ * Cycle automatique sans aucune intervention :
+ * - Lundi -> Jeudi : QUALIFICATIONS (tous les jeux comptent + jeu bonus du jour ×2) -> Top 8 (ou Top 4) qualifiés
+ * - Vendredi       : QUARTS / PHASE FINALE 1 (épreuve bonus Quiz & Devinettes ×2)   -> Top 4 qualifiés
+ * - Samedi         : DEMI-FINALES (épreuve bonus Calcul, Pendu & Anagrammes ×2)     -> Top 2 qualifiés
+ * - Dimanche       : GRANDE FINALE (tous les jeux comptent !)                       -> Couronnement Lundi 00h00 + Trophée permanent !
+ */
+
+export const DAILY_BONUS_GAMES = {
+  1: { day: 'Lundi', games: ['quiz'], label: '🎯 Quiz (×2 pts tournoi)' },
+  2: { day: 'Mardi', games: ['devinette', 'anagramme'], label: '🧩 Devinettes & 🔤 Anagrammes (×2)' },
+  3: { day: 'Mercredi', games: ['calcul', 'pendu'], label: '🧮 Calcul & 🪢 Pendu (×2)' },
+  4: { day: 'Jeudi', games: ['morpion', 'puissance4'], label: '❌⭕ Morpion & 🔴🟡 Puissance 4 (×2)' },
+  5: { day: 'Vendredi', games: ['quiz', 'devinette'], label: '🎯 Quiz & 🧩 Devinettes (×2)' },
+  6: { day: 'Samedi', games: ['calcul', 'pendu', 'anagramme'], label: '🧮 Calcul, 🪢 Pendu & 🔤 Anagrammes (×2)' },
+  7: { day: 'Dimanche', games: ['quiz', 'devinette', 'calcul', 'pendu', 'anagramme', 'morpion', 'puissance4'], label: '🏆 GRANDE FINALE — Tous les jeux (×2)' },
+};
+
+const MEDALS = ['🥇', '🥈', '🥉'];
+
+/**
+ * Retourne { weekKey: 'YYYY-Www', dayOfWeek: 1..7 (1=Lundi, 7=Dimanche) } en heure du Cameroun (Africa/Douala).
+ */
+export function getCameroonWeekInfo(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Douala',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+
+  const y = Number(parts.find((p) => p.type === 'year')?.value || date.getUTCFullYear());
+  const m = Number(parts.find((p) => p.type === 'month')?.value || date.getUTCMonth() + 1);
+  const d = Number(parts.find((p) => p.type === 'day')?.value || date.getUTCDate());
+
+  // Calcul ISO-8601 de la semaine sur la date locale du Cameroun
+  const utcDate = new Date(Date.UTC(y, m - 1, d));
+  const dayOfWeek = utcDate.getUTCDay() === 0 ? 7 : utcDate.getUTCDay(); // 1=Lundi .. 7=Dimanche
+  utcDate.setUTCDate(utcDate.getUTCDate() + 4 - dayOfWeek);
+  const yearStart = new Date(Date.UTC(utcDate.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((utcDate - yearStart) / 86400000 + 1) / 7);
+  const weekKey = `${utcDate.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+
+  return { weekKey, dayOfWeek };
+}
+
+export function getPhaseForDay(dayOfWeek) {
+  if (dayOfWeek <= 4) return 'qualifications';
+  if (dayOfWeek === 5) return 'quarts';
+  if (dayOfWeek === 6) return 'demis';
+  return 'finale';
+}
+
+export function createEmptyWeeklyState(now = new Date()) {
+  const { weekKey, dayOfWeek } = getCameroonWeekInfo(now);
+  return {
+    weekKey,
+    phase: getPhaseForDay(dayOfWeek),
+    startedAt: now.toISOString(),
+    // Map-like object: playerJid -> { jid, name, qualifPts, phasePts, totalPts, gamesPlayed }
+    standings: {},
+    // Liste des JIDs qualifiés pour la phase actuelle (vide en qualifications = tout le monde)
+    qualifiedJids: [],
+    // Groupes ayant participé cette semaine (pour les annonces automatiques)
+    activeGroups: [],
+    history: [],
+  };
+}
+
+export function formatWeeklyStatusMessage(state, now = new Date()) {
+  const { dayOfWeek } = getCameroonWeekInfo(now);
+  const bonus = DAILY_BONUS_GAMES[dayOfWeek] || DAILY_BONUS_GAMES[1];
+
+  const phaseTitles = {
+    qualifications: '🟢 PHASE 1 : QUALIFICATIONS (Lundi → Jeudi)',
+    quarts: '⚔️ PHASE 2 : QUARTS DE FINALE (Vendredi — Top 8)',
+    demis: '🔥 PHASE 3 : DEMI-FINALES (Samedi — Top 4)',
+    finale: '🏆 GRANDE FINALE (Dimanche — Top 2)',
+  };
+
+  const entries = Object.values(state.standings || {});
+  const isKnockout = state.phase !== 'qualifications' && state.qualifiedJids?.length > 0;
+
+  let ranked;
+  if (isKnockout) {
+    const qSet = new Set(state.qualifiedJids);
+    ranked = entries
+      .filter((e) => qSet.has(e.jid))
+      .sort((a, b) => (b.phasePts || 0) - (a.phasePts || 0) || (b.totalPts || 0) - (a.totalPts || 0));
+  } else {
+    ranked = entries.sort((a, b) => (b.qualifPts || 0) - (a.qualifPts || 0) || (b.totalPts || 0) - (a.totalPts || 0));
+  }
+
+  const lines =
+    ranked.length > 0
+      ? ranked.slice(0, 8).map((p, idx) => {
+          const medal = MEDALS[idx] || `${idx + 1}.`;
+          const pts = isKnockout ? p.phasePts || 0 : p.qualifPts || 0;
+          const tag = isKnockout
+            ? state.phase === 'finale'
+              ? '👑'
+              : '⚔️'
+            : idx < 8
+              ? '✅'
+              : '•';
+          return `${medal} *${p.name}* — *${pts} pts* ${tag}`;
+        })
+      : ['_Aucun joueur classé pour le moment — joue à n’importe quel jeu pour te qualifier !_'];
+
+  const lastChamp = state.history?.[0];
+  const histLine = lastChamp?.champion
+    ? `\n\n🏛️ *Dernier champion (${lastChamp.weekKey}) :* 👑 *${lastChamp.champion.name}* (${lastChamp.champion.totalPts} pts)`
+    : '';
+
+  return (
+    `🏟️ *TOURNOI HEBDOMADAIRE AUTO — ${state.weekKey}*\n` +
+    `${phaseTitles[state.phase] || state.phase}\n` +
+    `✨ *Bonus du jour (${bonus.day}) :* ${bonus.label}\n\n` +
+    `📊 *${isKnockout ? 'Qualifiés en lice' : 'Classement des Qualifications (Top 8 qualifiés)'} :*\n` +
+    `${lines.join('\n')}\n\n` +
+    `_100 % automatique : joue aux jeux du groupe pour marquer des points toute la semaine !_` +
+    histLine
+  );
+}

@@ -1152,3 +1152,72 @@ test('Saisons & Trophées, Réglages par groupe (!config), Tournoi élimination 
   const secondCheck = await scoreRepository.checkAndRolloverMonthlySeason(new Date('2026-12-15T12:00:00+01:00'));
   assert.equal(secondCheck, null);
 });
+
+test('Tournoi Hebdomadaire 100 % autonome (Qualifications -> Quarts -> Demis -> Finale -> Champion + Trophée)', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'hebdo-test@g.us';
+
+  // Initialise une semaine propre : Lundi 21 Déc 2026
+  const monday = new Date('2026-12-21T10:00:00+01:00');
+  const friday = new Date('2026-12-25T00:05:00+01:00');
+  const saturday = new Date('2026-12-26T00:05:00+01:00');
+  const sunday = new Date('2026-12-27T00:05:00+01:00');
+  const nextMonday = new Date('2026-12-28T00:05:00+01:00');
+
+  await scoreRepository.saveWeeklyTournamentState({
+    weekKey: '2026-W52',
+    phase: 'qualifications',
+    startedAt: monday.toISOString(),
+    standings: {},
+    qualifiedJids: [],
+    activeGroups: [],
+    history: [],
+  });
+
+  // Lundi (Quiz = ×2 !) : 3 joueurs marquent des points
+  const j1 = '237650000001@s.whatsapp.net';
+  const j2 = '237650000002@s.whatsapp.net';
+  const j3 = '237650000003@s.whatsapp.net';
+  await scoreRepository.recordWeeklyTournamentPoints({ groupJid, playerJid: j1, playerName: 'Boss', gameType: 'quiz', points: 2, now: monday });
+  await scoreRepository.recordWeeklyTournamentPoints({ groupJid, playerJid: j2, playerName: 'Rival', gameType: 'calcul', points: 2, now: monday });
+  await scoreRepository.recordWeeklyTournamentPoints({ groupJid, playerJid: j3, playerName: 'Outsider', gameType: 'pendu', points: 1, now: monday });
+
+  const st1 = await scoreRepository.getWeeklyTournamentState(monday);
+  assert.equal(st1.standings[j1].qualifPts, 4); // 2 × 2 (bonus Lundi Quiz)
+  assert.equal(st1.standings[j2].qualifPts, 2);
+
+  // Commande !hebdo affiche le statut
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hebdo', senderJid: j1, senderName: 'Boss', text: '!hebdo', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('TOURNOI HEBDOMADAIRE AUTO'));
+
+  // Passage automatique Vendredi -> Quarts
+  const evFri = await scoreRepository.advanceWeeklyTournamentIfNeeded(friday);
+  assert.equal(evFri?.phase, 'quarts');
+  assert.equal(evFri.qualified.length, 3);
+
+  // Vendredi : j1 & j2 marquent en Quarts
+  await scoreRepository.recordWeeklyTournamentPoints({ groupJid, playerJid: j1, playerName: 'Boss', gameType: 'quiz', points: 2, now: friday });
+  await scoreRepository.recordWeeklyTournamentPoints({ groupJid, playerJid: j2, playerName: 'Rival', gameType: 'devinette', points: 1, now: friday });
+
+  // Samedi -> Demi-finales, puis Dimanche -> Grande Finale (Top 2 : j1 & j2)
+  const evSat = await scoreRepository.advanceWeeklyTournamentIfNeeded(saturday);
+  assert.equal(evSat?.phase, 'demis');
+  await scoreRepository.recordWeeklyTournamentPoints({ groupJid, playerJid: j1, playerName: 'Boss', gameType: 'calcul', points: 2, now: saturday });
+  await scoreRepository.recordWeeklyTournamentPoints({ groupJid, playerJid: j2, playerName: 'Rival', gameType: 'calcul', points: 1, now: saturday });
+
+  const evSun = await scoreRepository.advanceWeeklyTournamentIfNeeded(sunday);
+  assert.equal(evSun?.phase, 'finale');
+  assert.equal(evSun.qualified.length, 2);
+  await scoreRepository.recordWeeklyTournamentPoints({ groupJid, playerJid: j1, playerName: 'Boss', gameType: 'quiz', points: 2, now: sunday });
+
+  // Lundi suivant -> Couronnement automatique de j1 + Trophée permanent + Nouvelle semaine !
+  const evNewWeek = await scoreRepository.advanceWeeklyTournamentIfNeeded(nextMonday);
+  assert.equal(evNewWeek?.type, 'new_week');
+  assert.equal(evNewWeek?.champion?.jid, j1);
+  assert.ok(evNewWeek.announcement.includes('GRAND CHAMPION DE LA SEMAINE'));
+
+  const trophies = await scoreRepository.getPlayerTrophies(j1);
+  assert.ok(trophies.some((t) => t.label.includes('Champion Hebdo')));
+});

@@ -4,6 +4,7 @@ import { DARES, TRUTHS } from '../data/truthOrDare.js';
 import { GAME_RULES, formatRulesMessage } from '../data/rules.js';
 import { normalizeText } from '../utils/normalize.js';
 import { yuriBrain } from '../ai/yuriBrain.js';
+import { formatWeeklyStatusMessage } from '../games/weeklyTournament.js';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
 const disabledGroups = new Set();
@@ -209,6 +210,7 @@ function buildHelpMessage() {
     `   • \`${p}chrono\` (ou \`${p}19\`) — Balance 3 réponses chaudes avant la fin du chrono !\n\n` +
     `2️⃣0️⃣ 🏟️ *Tournoi à élimination* _(bracket 1v1, min 4 joueurs)_\n` +
     `   • \`${p}tournoi\` ou \`${p}tournoi calcul\` (ou \`${p}20\`) — Arbre jusqu'à la Finale !\n` +
+    `   • \`${p}hebdo\` — Tournoi Hebdomadaire Auto (1 semaine, qualifs + finales multi-jeux)\n` +
     `   • \`${p}tournoi groupes\` (ou \`${p}top groupes\`) — Compétition entre groupes !\n\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `🧠 *INTELLIGENCE ARTIFICIELLE (${config.botName.toUpperCase()})*\n` +
@@ -1416,10 +1418,25 @@ export async function handleIncomingMessage({
         await gameManager.startChrono(chatJid, groupName, senderJid, senderName, senderAltJid);
         return;
 
+      case 'hebdo':
+      case 'semaine':
+      case 'championship': {
+        await scoreRepository.advanceWeeklyTournamentIfNeeded();
+        const state = await scoreRepository.getWeeklyTournamentState();
+        await sendMessage(chatJid, formatWeeklyStatusMessage(state));
+        return;
+      }
+
       case 'tournoi':
       case 'tournament':
       case 'bracket': {
         const sub = normalizeText(args[0] || '');
+        if (sub === 'hebdo' || sub === 'semaine' || sub === 'auto') {
+          await scoreRepository.advanceWeeklyTournamentIfNeeded();
+          const state = await scoreRepository.getWeeklyTournamentState();
+          await sendMessage(chatJid, formatWeeklyStatusMessage(state));
+          return;
+        }
         if (sub === 'groupes' || sub === 'groupe' || sub === 'inter') {
           const rows = await scoreRepository.getGroupCompetitionLeaderboard(10);
           if (rows.length === 0) {

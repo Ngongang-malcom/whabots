@@ -435,7 +435,7 @@ export class GameManager {
     scoreRepository.setLevelUpHandler((evt) => this.handlePlayerLevelUp(evt));
   }
 
-  async handlePlayerLevelUp({ groupJid, playerJid, from, to, totalPoints, isMajorTierUp }) {
+  async handlePlayerLevelUp({ groupJid, playerJid, from, to, totalXp, isMajorTierUp }) {
     if (!groupJid || !playerJid || !to) return;
     const tag = `@${String(playerJid).split('@')[0]}`;
     const perkLine = to.leaguePerk?.shortPerk
@@ -444,12 +444,12 @@ export class GameManager {
     const msg = isMajorTierUp
       ? `🏆🎉 *PROMOTION DE LIGUE !*\n\n` +
         `Incroyable ${tag} ! Tu quittes *${from.title}* et tu entres dans *${to.title}* (*Niveau ${to.level}*) ! 🔥👑\n` +
-        `⭐ Total : *${totalPoints} pts* • Prochain palier : *${to.xpNeeded} XP*` +
+        `✨ XP total : *${totalXp} XP* • Prochain palier : *${to.xpNeeded} XP*` +
         perkLine +
         `\n\n_Respect total, tout le groupe te regarde grimper ! Tape \`!ligues\` pour voir la suite 💅✨_`
       : `🎉⬆️ *PASSAGE DE NIVEAU !*\n\n` +
         `Bravo ${tag} ! Tu viens de passer *Niveau ${to.level} — ${to.title}* ! 🔥\n` +
-        `⭐ Total : *${totalPoints} pts* • Prochain palier : *${to.xpNeeded} XP*\n` +
+        `✨ XP total : *${totalXp} XP* • Prochain palier : *${to.xpNeeded} XP*\n` +
         `_Continue comme ça, tu gères ! 💪✨_`;
 
     await this.sendMessage(groupJid, msg, [playerJid]);
@@ -533,7 +533,7 @@ export class GameManager {
     const session = this.sessions.get(groupJid);
     if (!session) {
       return {
-        text: `ℹ️ *Aucune partie en cours* dans ce groupe.\n👉 Tape *aide* pour voir les 12 jeux et en lancer une !`,
+        text: `ℹ️ *Aucune partie en cours* dans ce groupe.\n👉 Tape *aide* pour voir les 20 jeux et en lancer une !`,
         mentions: [],
       };
     }

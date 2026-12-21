@@ -605,9 +605,9 @@ test('Commandes créateur : bloquées pour les autres, autorisées pour 23769304
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: ownerJid, senderName: 'Malcom', text: '!activer', gameManager, sendMessage });
   assert.ok(sent.at(-1).text.includes('de nouveau active'));
 
-  // Taper "aide" sans préfixe affiche le menu des 12 jeux
+  // Taper "aide" sans préfixe affiche le menu des 20 jeux
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: 'aide', gameManager, sendMessage });
-  assert.ok(sent.at(-1).text.includes('19 JEUX'));
+  assert.ok(sent.at(-1).text.includes('20 JEUX'));
 });
 
 test('Avantages VIP Top 3 Groupe & Global (Seconde Chance Quiz, !montitre, 3 Jokers, Immunité #1 Global)', async () => {
@@ -1370,4 +1370,15 @@ test('Activation obligatoire par groupe : Yuri reste silencieuse jusqu’à !Yur
   await handleIncomingMessage({ chatJid: lvlGroup, groupName: 'LevelTest', senderJid: lvlPlayer, senderName: 'Star', text: '!ligue', gameManager: lvlGm, sendMessage: async (jid, text) => lvlUpSent.push({ jid, text }) });
   assert.ok(lvlUpSent.some((m) => m.text.includes('LES 11 LIGUES & AVANTAGES INÉDITS')));
   assert.ok(lvlUpSent.some((m) => m.text.includes('RÉPARTITION DES LIGUES')));
+
+  // XP permanent : survit à la remise à zéro des scores (changement de saison) + multiplicateur par jeu
+  const xpPlayer = '237688888888@s.whatsapp.net';
+  await scoreRepository.recordCorrectAnswer({ groupJid: lvlGroup, groupName: 'LevelTest', playerJid: xpPlayer, playerName: 'Wolf', gameType: 'loupgarou', points: 5 });
+  assert.equal(await scoreRepository.getPlayerXp(xpPlayer), 15); // 5 pts × 3 (Loup-Garou)
+  await scoreRepository.recordCorrectAnswer({ groupJid: lvlGroup, groupName: 'LevelTest', playerJid: xpPlayer, playerName: 'Wolf', gameType: 'quiz', points: 2 });
+  assert.equal(await scoreRepository.getPlayerXp(xpPlayer), 17); // + 2 pts × 1 (Quiz)
+  await scoreRepository.resetScores(null);
+  assert.equal(await scoreRepository.getPlayerXp(xpPlayer), 17);
+  const profileAfterReset = await scoreRepository.getPlayerProfile(lvlGroup, xpPlayer);
+  assert.ok(!profileAfterReset || (profileAfterReset.points || 0) === 0);
 });

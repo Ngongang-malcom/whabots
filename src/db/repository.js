@@ -11,6 +11,17 @@ import {
   getPhaseForDay,
 } from '../games/weeklyTournament.js';
 
+// Multiplicateur d'XP par jeu : les jeux longs / stratégiques rapportent plus d'XP permanent
+export const GAME_XP_MULTIPLIERS = {
+  loupgarou: 3,
+  infiltre: 3,
+  tournoi: 3,
+  puissance4: 2,
+  morpion: 2,
+  confession: 2,
+  defi: 2,
+};
+
 const FRENCH_MONTHS = [
   'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
   'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre',
@@ -73,6 +84,12 @@ class ScoreRepository {
     this.weeklyTournamentLoaded = false;
     this.weeklyEnabledGroupsLoaded = false;
     this.levelUpHandler = null;
+    // XP permanent (jamais remis à zéro par les saisons) : cleanJid -> xp
+    this.memoryPlayerXp = {};
+    this.playerXpLoaded = false;
+    this.playerXpLoading = null;
+    this.pendingXpDeltas = {};
+    this.xpSaveChain = Promise.resolve();
 
     if (this.useSupabase) {
       this.supabase = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
@@ -97,9 +114,113 @@ class ScoreRepository {
     this.levelUpHandler = typeof handler === 'function' ? handler : null;
   }
 
-  notifyIfLevelUp({ groupJid, playerJid, playerName, prevPoints, nextPoints }) {
-    const prevRank = computePlayerLevel(prevPoints || 0);
-    const nextRank = computePlayerLevel(nextPoints || 0);
+  // =========================================================================
+  // XP PERMANENT (NIVEAUX & LIGUES — NE SE REMET JAMAIS À ZÉRO)
+  // =========================================================================
+  async loadPlayerXp() {
+    if (this.playerXpLoaded) return this.memoryPlayerXp;
+    if (!this.useSupabase) {
+      this.playerXpLoaded = true;
+      return this.memoryPlayerXp;
+    }
+    if (this.playerXpLoading) return this.playerXpLoading;
+
+    this.playerXpLoading = (async () => {
+      try {
+        const { data, error } = await this.supabase
+          .from('whatsapp_auth')
+          .select('value')
+          .eq('key', 'bot::player_xp')
+          .maybeSingle();
+        if (error) return this.memoryPlayerXp; // Réessaiera au prochain appel, sans jamais écraser la base
+
+        if (data?.value && typeof data.value === 'object' && !Array.isArray(data.value)) {
+          this.memoryPlayerXp = { ...data.value };
+        } else {
+          // Migration unique : l'XP permanent démarre avec les points actuels pour que personne ne perde son niveau
+          const rows = await this.getGlobalLeaderboard(1000).catch(() => []);
+          const seeded = {};
+          for (const r of rows || []) {
+            const key = String(r.player_jid || '').replace(/:\d+@/, '@');
+            if (key && (r.total_points || 0) > 0) seeded[key] = r.total_points;
+          }
+          this.memoryPlayerXp = seeded;
+        }
+
+        // Applique les gains gagnés pendant un éventuel échec de chargement
+        for (const [key, delta] of Object.entries(this.pendingXpDeltas)) {
+          this.memoryPlayerXp[key] = Math.max(0, (Number(this.memoryPlayerXp[key]) || 0) + delta);
+        }
+        this.pendingXpDeltas = {};
+        this.playerXpLoaded = true;
+        this.savePlayerXp();
+        return this.memoryPlayerXp;
+      } finally {
+        this.playerXpLoading = null;
+      }
+    })();
+    return this.playerXpLoading;
+  }
+
+  savePlayerXp() {
+    if (!this.useSupabase || !this.playerXpLoaded) return this.xpSaveChain;
+    this.xpSaveChain = this.xpSaveChain
+      .then(() =>
+        this.supabase
+          .from('whatsapp_auth')
+          .upsert({ key: 'bot::player_xp', value: this.memoryPlayerXp }, { onConflict: 'key' })
+      )
+      .then(({ error } = {}) => {
+        if (error) console.error('Erreur Supabase (savePlayerXp):', error.message);
+      })
+      .catch(() => {});
+    return this.xpSaveChain;
+  }
+
+  async getPlayerXp(playerJid) {
+    await this.loadPlayerXp();
+    const key = String(playerJid || '').replace(/:\d+@/, '@');
+    return Number(this.memoryPlayerXp[key]) || 0;
+  }
+
+  async getAllPlayerXp() {
+    await this.loadPlayerXp();
+    return Object.entries(this.memoryPlayerXp)
+      .map(([jid, xp]) => ({ jid, xp: Number(xp) || 0 }))
+      .filter((e) => e.xp > 0);
+  }
+
+  async addPlayerXp(playerJid, delta) {
+    const key = String(playerJid || '').replace(/:\d+@/, '@');
+    await this.loadPlayerXp();
+    const prevXp = Number(this.memoryPlayerXp[key]) || 0;
+    if (!key || !delta) return { prevXp, nextXp: prevXp };
+
+    const nextXp = Math.max(0, prevXp + Math.round(delta));
+    this.memoryPlayerXp[key] = nextXp;
+    if (this.playerXpLoaded) {
+      this.savePlayerXp();
+    } else {
+      this.pendingXpDeltas[key] = (this.pendingXpDeltas[key] || 0) + (nextXp - prevXp);
+    }
+    return { prevXp, nextXp };
+  }
+
+  computeXpGain(gameType, earnedPoints) {
+    const multiplier = GAME_XP_MULTIPLIERS[gameType] || 1;
+    return Math.max(1, Math.round((Number(earnedPoints) || 0) * multiplier));
+  }
+
+  async awardGameXp({ groupJid, playerJid, playerName, gameType, earnedPoints }) {
+    const gain = this.computeXpGain(gameType, earnedPoints);
+    const { prevXp, nextXp } = await this.addPlayerXp(playerJid, gain);
+    this.notifyIfLevelUp({ groupJid, playerJid, playerName, prevXp, nextXp });
+    return { gain, prevXp, nextXp };
+  }
+
+  notifyIfLevelUp({ groupJid, playerJid, playerName, prevXp, nextXp }) {
+    const prevRank = computePlayerLevel(prevXp || 0);
+    const nextRank = computePlayerLevel(nextXp || 0);
     if (nextRank.level <= prevRank.level) return null;
     const event = {
       groupJid,
@@ -107,7 +228,7 @@ class ScoreRepository {
       playerName: playerName || String(playerJid || '').split('@')[0],
       from: prevRank,
       to: nextRank,
-      totalPoints: nextPoints,
+      totalXp: nextXp,
       isMajorTierUp: nextRank.tierIdx > prevRank.tierIdx,
     };
     if (this.levelUpHandler && groupJid) {
@@ -265,6 +386,10 @@ class ScoreRepository {
     const isQuiz = gameType === 'quiz';
     const isRiddle = gameType === 'devinette';
 
+    // Les avantages de ligue dépendent de l'XP permanent (pas des points de saison)
+    const rankBefore = computePlayerLevel(await this.getPlayerXp(playerJid));
+    const winBonus = rankBefore.leagueBonuses.bonusPointsPerWin || 0;
+
     if (!this.useSupabase) {
       const key = `${groupJid}::${playerJid}`;
       const existing = this.memoryScores.get(key) || {
@@ -280,10 +405,9 @@ class ScoreRepository {
 
       const prevPoints = existing.points || 0;
       const nextStreak = existing.current_streak + 1;
-      const prevRank = computePlayerLevel(prevPoints);
-      const streakBonus = prevRank.leagueBonuses.hasStreakBonus && nextStreak % 3 === 0 ? 1 : 0;
-      const winBonus = prevRank.leagueBonuses.bonusPointsPerWin || 0;
-      const nextPoints = prevPoints + points + streakBonus + winBonus;
+      const streakBonus = rankBefore.leagueBonuses.hasStreakBonus && nextStreak % 3 === 0 ? 1 : 0;
+      const earnedPoints = points + streakBonus + winBonus;
+      const nextPoints = prevPoints + earnedPoints;
       const updated = {
         ...existing,
         points: nextPoints,
@@ -295,7 +419,7 @@ class ScoreRepository {
       this.memoryScores.set(key, updated);
       this.trackPlayerGameActivity(playerJid, gameType).catch(() => {});
       this.recordWeeklyTournamentPoints({ groupJid, playerJid, playerName, gameType, points }).catch(() => {});
-      this.notifyIfLevelUp({ groupJid, playerJid, playerName, prevPoints, nextPoints });
+      await this.awardGameXp({ groupJid, playerJid, playerName, gameType, earnedPoints });
       return updated;
     }
 
@@ -313,10 +437,9 @@ class ScoreRepository {
 
     const prevPoints = existing?.points || 0;
     const currentStreak = (existing?.current_streak || 0) + 1;
-    const prevRank = computePlayerLevel(prevPoints);
-    const streakBonus = prevRank.leagueBonuses.hasStreakBonus && currentStreak % 3 === 0 ? 1 : 0;
-    const winBonus = prevRank.leagueBonuses.bonusPointsPerWin || 0;
-    const nextPoints = prevPoints + points + streakBonus + winBonus;
+    const streakBonus = rankBefore.leagueBonuses.hasStreakBonus && currentStreak % 3 === 0 ? 1 : 0;
+    const earnedPoints = points + streakBonus + winBonus;
+    const nextPoints = prevPoints + earnedPoints;
     const payload = {
       group_jid: groupJid,
       player_jid: playerJid,
@@ -341,7 +464,7 @@ class ScoreRepository {
 
     this.trackPlayerGameActivity(playerJid, gameType).catch(() => {});
     this.recordWeeklyTournamentPoints({ groupJid, playerJid, playerName, gameType, points }).catch(() => {});
-    this.notifyIfLevelUp({ groupJid, playerJid, playerName, prevPoints, nextPoints });
+    await this.awardGameXp({ groupJid, playerJid, playerName, gameType, earnedPoints });
     return data;
   }
 
@@ -463,6 +586,8 @@ class ScoreRepository {
         correct_at: new Date().toISOString(),
         display_name: playerName || playerJid.split('@')[0],
       });
+      this.trackPlayerGameActivity(playerJid, 'defi').catch(() => {});
+      await this.awardGameXp({ groupJid, playerJid, playerName, gameType: 'defi', earnedPoints: 1 });
       return { status: 'recorded' };
     }
 
@@ -483,6 +608,10 @@ class ScoreRepository {
     if (error) {
       console.error('Erreur Supabase (recordDailyChallengeWin):', error.message);
       return { status: 'error' };
+    }
+    if (data) {
+      this.trackPlayerGameActivity(playerJid, 'defi').catch(() => {});
+      await this.awardGameXp({ groupJid, playerJid, playerName, gameType: 'defi', earnedPoints: 1 });
     }
     return { status: data ? 'recorded' : 'already_completed' };
   }
@@ -1691,7 +1820,7 @@ class ScoreRepository {
       this.getPlayerProfile(groupJid, playerJid).catch(() => null),
     ]);
 
-    const league = computePlayerLevel(playerProfile?.points || 0);
+    const league = computePlayerLevel(await this.getPlayerXp(playerJid));
     const lb = league.leagueBonuses;
 
     const groupIdx = groupTop.findIndex((r) => r.player_jid === playerJid && r.points > 0);

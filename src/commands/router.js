@@ -193,7 +193,7 @@ function buildHelpMessage() {
   const p = config.prefix;
   return (
     `╭────────────────────╮\n` +
-    `   🎮 *${config.botName.toUpperCase()} — 19 JEUX*\n` +
+    `   🎮 *${config.botName.toUpperCase()} — 20 JEUX*\n` +
     `╰────────────────────╯\n\n` +
     `🔥 *JEUX DE SOIRÉE & AMBIANCE (HOT)*\n\n` +
     `1️⃣ 🔥 *Action ou Vérité 18+* _(200 questions hot, min 2 joueurs)_\n` +
@@ -348,7 +348,7 @@ export async function handleIncomingMessage({
     if (yuriSticker) {
       await sendSticker(chatJid, yuriSticker);
     } else {
-      await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 12 jeux !`);
+      await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 20 jeux !`);
     }
     return;
   }
@@ -1222,7 +1222,7 @@ export async function handleIncomingMessage({
         if (yuriSticker) {
           await sendSticker(chatJid, yuriSticker);
         } else {
-          await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 12 jeux !`);
+          await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 20 jeux !`);
         }
         return;
       }
@@ -2124,24 +2124,27 @@ export async function handleIncomingMessage({
       case 'niveaux':
       case 'grades': {
         const isGlobalScope = normalizeText(args[0] || '') === 'global';
-        const [prof, rows] = await Promise.all([
-          scoreRepository.getPlayerProfile(chatJid, senderJid).catch(() => null),
-          isGlobalScope
-            ? scoreRepository.getGlobalLeaderboard(500).catch(() => [])
-            : scoreRepository.getGroupLeaderboard(chatJid, 500).catch(() => []),
-        ]);
-        const cur = computePlayerLevel(prof?.points || 0);
+        const myXp = await scoreRepository.getPlayerXp(senderJid);
+        const cur = computePlayerLevel(myXp);
+
+        // Répartition basée sur l'XP permanent (groupe = joueurs classés ici, global = tous les joueurs)
+        let xpValues = [];
+        if (isGlobalScope) {
+          xpValues = (await scoreRepository.getAllPlayerXp()).map((e) => e.xp);
+        } else {
+          const rows = await scoreRepository.getGroupLeaderboard(chatJid, 500).catch(() => []);
+          xpValues = await Promise.all((rows || []).map((r) => scoreRepository.getPlayerXp(r.player_jid)));
+        }
         const distribution = new Map();
-        for (const r of rows || []) {
-          const ptsVal = isGlobalScope ? r.total_points || 0 : r.points || 0;
-          const rank = computePlayerLevel(ptsVal);
+        for (const xpVal of xpValues) {
+          const rank = computePlayerLevel(xpVal);
           distribution.set(rank.tierIdx, (distribution.get(rank.tierIdx) || 0) + 1);
         }
         await sendMessage(
           chatJid,
           formatLeaguesGuideMessage(cur.tierIdx, cur.title, {
             distribution,
-            totalPlayers: (rows || []).length,
+            totalPlayers: xpValues.length,
             scopeLabel: isGlobalScope ? 'Global' : 'ce groupe',
           })
         );
@@ -2207,7 +2210,7 @@ export async function handleIncomingMessage({
       case 'score':
       case 'stats': {
         const targetJid = (mentionedJids[0] || senderJid).replace(/:\d+@/, '@');
-        const [profile, vip, trophies, favStats, seasonState, weeklyState, dailyStatus] = await Promise.all([
+        const [profile, vip, trophies, favStats, seasonState, weeklyState, dailyStatus, playerXp] = await Promise.all([
           scoreRepository.getPlayerProfile(chatJid, targetJid),
           scoreRepository.getPlayerVipStatus(chatJid, targetJid),
           scoreRepository.getPlayerTrophies(targetJid),
@@ -2215,8 +2218,9 @@ export async function handleIncomingMessage({
           scoreRepository.getSeasonState(),
           scoreRepository.getWeeklyTournamentState().catch(() => null),
           scoreRepository.getDailyChallengeBoard?.(chatJid).catch(() => []),
+          scoreRepository.getPlayerXp(targetJid).catch(() => 0),
         ]);
-        if (!profile && trophies.length === 0 && favStats.totalPlays === 0) {
+        if (!profile && trophies.length === 0 && favStats.totalPlays === 0 && !playerXp) {
           await sendMessage(
             chatJid,
             `📊 ${mentionTag(targetJid)} n'a pas encore de stats dans ce groupe. Lance *${p}aide* pour jouer !`,
@@ -2241,7 +2245,7 @@ export async function handleIncomingMessage({
           defi: '📅 Défi Quotidien',
         };
 
-        // Système de Niveau progressif (courbe quadratique exigeante : chaque palier demande nettement plus d'XP)
+        // Niveau progressif basé sur l'XP PERMANENT (jamais remis à zéro par les saisons)
         const pts = profile?.points ?? 0;
         const {
           level,
@@ -2250,7 +2254,7 @@ export async function handleIncomingMessage({
           xpBar,
           title: levelTitle,
           leaguePerk,
-        } = computePlayerLevel(pts);
+        } = computePlayerLevel(playerXp || 0);
 
         const gender = gameManager.playerGenders?.get(targetJid);
         const genderStr = gender === 'H' ? ' • ♂️ Homme' : gender === 'F' ? ' • ♀️ Femme' : '';
@@ -2306,6 +2310,7 @@ export async function handleIncomingMessage({
             `╰────────────────────╯\n` +
             `👤 *Joueur :* ${mentionTag(targetJid)}${genderStr}\n` +
             `🎖️ *Niveau ${level}* (${levelTitle}) \`[${xpBar}]\` ${xpInLevel}/${xpNeeded} XP\n` +
+            `✨ *XP total (permanent) :* ${playerXp || 0} XP\n` +
             badgeBlock +
             `\n🏆 *CLASSEMENTS & COMPÉTITIONS*\n` +
             `• 🗓️ Saison : *${seasonState.currentSeason.name}*\n` +

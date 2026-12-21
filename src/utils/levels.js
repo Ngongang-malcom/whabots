@@ -203,6 +203,10 @@ export function formatLeaguesGuideMessage(
     `_(Chaque ligue comprend 5 divisions : 1 → 5, et ses avantages sont CUMULATIFS !)_` +
     headerExtra +
     `\n${lines.join('\n\n')}` +
+    `\n\n✨ *COMMENT GAGNER DE L'XP ?* _(XP permanent : il ne se remet JAMAIS à zéro, même aux changements de saison)_\n` +
+    `• 🎯 Quiz, Devinettes, Pendu, Anagrammes, Calcul, Chrono : *1 pt = 1 XP*\n` +
+    `• ❌⭕ Morpion, 🔴🟡 Puissance 4, 💌 Confessions, 📅 Défi du jour : *1 pt = 2 XP*\n` +
+    `• 🐺 Loup-Garou, 🕵️ L'Infiltré, 🏟️ Tournoi : *1 pt = 3 XP*` +
     distBlock +
     `\n\n_Tape \`!profil\` pour ta barre d'XP • \`!ligue global\` pour la répartition mondiale ! 🔥_`
   );

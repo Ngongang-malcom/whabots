@@ -1280,11 +1280,14 @@ test('Activation obligatoire par groupe : Yuri reste silencieuse jusqu’à !Yur
     assert.equal(isGroupPaused(groupJid), false);
     assert.ok(sent.at(-1).text.includes('ACTIVE'));
 
-    // 2b. Le créateur liste les groupes actifs via !groupe et !groupes (réponse envoyée en MP)
-    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Nouveau Groupe', senderJid: ownerJid, senderName: 'Malcolm', text: '!groupe', gameManager, sendMessage });
+    // 2b. Le créateur liste les groupes actifs via !groupe / !group (réponse détaillée envoyée en MP)
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Nouveau Groupe', senderJid: ownerJid, senderName: 'Malcolm', text: '!group', gameManager, sendMessage });
     assert.equal(sent.at(-1).jid, ownerJid);
     assert.ok(sent.at(-1).text.includes('Nouveau Groupe'));
     assert.ok(sent.at(-1).text.includes(groupJid));
+    assert.ok(sent.at(-1).text.includes('Joueurs classés'));
+    assert.ok(sent.at(-1).text.includes('Tournoi Hebdo'));
+    assert.ok(sent.at(-1).text.includes('Niveau'));
 
     // 3. Maintenant les joueurs peuvent jouer normalement
     await handleIncomingMessage({ chatJid: groupJid, groupName: 'Nouveau Groupe', senderJid: playerJid, senderName: 'Paul', text: '!quiz 1', gameManager, sendMessage });

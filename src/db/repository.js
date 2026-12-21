@@ -128,6 +128,86 @@ class ScoreRepository {
     return map;
   }
 
+  /**
+   * Retourne un résumé détaillé pour une liste de groupes (nom, nb joueurs, total pts, #1, nb parties).
+   */
+  async getGroupsOverviewDetails(groupJids = []) {
+    const cleanJids = [...new Set((groupJids || []).filter(Boolean))];
+    const details = new Map();
+    for (const jid of cleanJids) {
+      details.set(jid, {
+        jid,
+        name: null,
+        playerCount: 0,
+        totalPoints: 0,
+        gamesPlayed: 0,
+        leader: null, // { name, points }
+      });
+    }
+    if (cleanJids.length === 0) return details;
+
+    if (!this.useSupabase) {
+      for (const jid of cleanJids) {
+        const d = details.get(jid);
+        const g = this.memoryGroups.get(jid);
+        if (g?.name) d.name = g.name;
+
+        const scores = [...this.memoryScores.values()]
+          .filter((s) => s.group_jid === jid)
+          .sort((a, b) => (b.points || 0) - (a.points || 0));
+        d.playerCount = scores.length;
+        d.totalPoints = scores.reduce((sum, s) => sum + (s.points || 0), 0);
+        if (scores[0] && scores[0].points > 0) {
+          d.leader = {
+            name: this.memoryPlayers.get(scores[0].player_jid)?.display_name || scores[0].player_jid.split('@')[0],
+            points: scores[0].points,
+          };
+        }
+      }
+      return details;
+    }
+
+    const [groupsRes, scoresRes, historyRes] = await Promise.all([
+      this.supabase.from('groups').select('jid, name').in('jid', cleanJids),
+      this.supabase
+        .from('group_scores')
+        .select('group_jid, player_jid, points, players(display_name)')
+        .in('group_jid', cleanJids),
+      this.supabase.from('game_history').select('group_jid').in('group_jid', cleanJids),
+    ]);
+
+    for (const row of groupsRes?.data || []) {
+      const d = details.get(row.jid);
+      if (d && row.name) d.name = row.name;
+    }
+
+    const byGroup = new Map();
+    for (const row of scoresRes?.data || []) {
+      if (!byGroup.has(row.group_jid)) byGroup.set(row.group_jid, []);
+      byGroup.get(row.group_jid).push(row);
+    }
+    for (const [gJid, rows] of byGroup.entries()) {
+      const d = details.get(gJid);
+      if (!d) continue;
+      rows.sort((a, b) => (b.points || 0) - (a.points || 0));
+      d.playerCount = rows.length;
+      d.totalPoints = rows.reduce((sum, r) => sum + (r.points || 0), 0);
+      if (rows[0] && rows[0].points > 0) {
+        d.leader = {
+          name: rows[0].players?.display_name || rows[0].player_jid.split('@')[0],
+          points: rows[0].points,
+        };
+      }
+    }
+
+    for (const row of historyRes?.data || []) {
+      const d = details.get(row.group_jid);
+      if (d) d.gamesPlayed += 1;
+    }
+
+    return details;
+  }
+
   async ensureGroupAndPlayer(groupJid, groupName, playerJid, playerName) {
     const safeGroupName = groupName || 'Groupe WhatsApp';
     const safePlayerName = playerName || playerJid.split('@')[0];

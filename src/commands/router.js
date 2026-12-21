@@ -950,9 +950,14 @@ export async function handleIncomingMessage({
             if (g) enabledGroups.add(g);
           }
           const activeList = [...enabledGroups].filter((g) => !disabledGroups.has(g));
-          const [nameMap, weeklyEnabled] = await Promise.all([
-            scoreRepository.getGroupNamesByJids?.(activeList).catch(() => new Map()),
+          const [detailsMap, weeklyEnabled, groupSettingsList] = await Promise.all([
+            scoreRepository.getGroupsOverviewDetails?.(activeList).catch(() => new Map()),
             scoreRepository.getWeeklyEnabledGroups?.().catch(() => []),
+            Promise.all(
+              activeList.map((gJid) =>
+                scoreRepository.getGroupSettings?.(gJid).catch(() => null)
+              )
+            ),
           ]);
           const weeklySet = new Set(weeklyEnabled || []);
 
@@ -975,22 +980,58 @@ export async function handleIncomingMessage({
             return;
           }
 
-          const lines = activeList.map((gJid, idx) => {
-            const name = nameMap?.get(gJid) || gJid;
-            const flags = [];
-            if (weeklySet.has(gJid)) flags.push('🏟️ Tournoi ON');
+          const blocks = activeList.map((gJid, idx) => {
+            const d = detailsMap?.get(gJid) || {};
+            const settings = groupSettingsList[idx] || {};
+            const name = d.name || gJid;
             const activeSession = gameManager.sessions.get(gJid);
-            if (activeSession) flags.push(`🎮 ${activeSession.type}`);
-            const suffix = flags.length > 0 ? ` — ${flags.join(' • ')}` : '';
-            return `${idx + 1}. *${name}*${suffix}\n   \`${gJid}\``;
+            const sessionPlayers =
+              activeSession?.players?.length ||
+              activeSession?.participants?.length ||
+              activeSession?.scores?.size ||
+              0;
+            const sessionPhase =
+              activeSession?.status === 'waiting_ready'
+                ? 'inscriptions'
+                : activeSession?.phase || 'en cours';
+            const gameLine = activeSession
+              ? `🎮 Partie : *${activeSession.type}* (${sessionPhase}, ${sessionPlayers} j.)`
+              : `🎮 Partie : _Aucune en cours_`;
+
+            const leaderLine = d.leader
+              ? `👑 #1 : *${d.leader.name}* (${d.leader.points} pts)`
+              : `👑 #1 : _Aucun score encore_`;
+
+            const disabledGamesList = Array.isArray(settings.disabledGames)
+              ? settings.disabledGames
+              : [];
+            const disabledGamesLine =
+              disabledGamesList.length > 0
+                ? `\n   🚫 Jeux coupés : _${disabledGamesList.join(', ')}_`
+                : '';
+
+            const animOn = gameManager.isAnimatorEnabled(gJid);
+            const tournoiOn = weeklySet.has(gJid);
+            const diffLabel = settings.defaultDifficulty || 'normal';
+
+            return (
+              `*${idx + 1}. ${name}*\n` +
+              `   🆔 \`${gJid}\`\n` +
+              `   👥 Joueurs classés : *${d.playerCount || 0}* | ⭐ Total : *${d.totalPoints || 0} pts* | 🕹️ Parties : *${d.gamesPlayed || 0}*\n` +
+              `   ${leaderLine}\n` +
+              `   ${gameLine}\n` +
+              `   🏟️ Tournoi Hebdo : *${tournoiOn ? '🟢 ON' : '⚪ OFF'}* | 🎙️ Animateur : *${animOn ? '🟢 ON' : '🔇 OFF'}*\n` +
+              `   ⚙️ Niveau : *${diffLabel}* | ⏱️ Quiz *${settings.quizSeconds || 30}s* / Devinette *${settings.riddleSeconds || 40}s*` +
+              disabledGamesLine
+            );
           });
 
           await sendMessage(
             targetChat,
             `👑 *GROUPES OÙ ${config.botName.toUpperCase()} EST ACTIVE (${activeList.length})*\n\n` +
               pauseBanner +
-              `${lines.join('\n')}\n\n` +
-              `_Commandes : \`${p}yuri on\` / \`${p}yuri off\` dans un groupe • \`${p}tournois on/off\` pour le tournoi hebdo._`
+              `${blocks.join('\n\n')}\n\n` +
+              `_Commandes : \`${p}yuri on/off\` • \`${p}tournois on/off\` • \`${p}config\`_`
           );
           return;
         }

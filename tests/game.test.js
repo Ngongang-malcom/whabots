@@ -1280,8 +1280,8 @@ test('Activation obligatoire par groupe : Yuri reste silencieuse jusqu’à !Yur
     assert.equal(isGroupPaused(groupJid), false);
     assert.ok(sent.at(-1).text.includes('ACTIVE'));
 
-    // 2b. Le créateur liste les groupes actifs via !groupes (réponse envoyée en MP)
-    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Nouveau Groupe', senderJid: ownerJid, senderName: 'Malcolm', text: '!groupes', gameManager, sendMessage });
+    // 2b. Le créateur liste les groupes actifs via !groupe et !groupes (réponse envoyée en MP)
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Nouveau Groupe', senderJid: ownerJid, senderName: 'Malcolm', text: '!groupe', gameManager, sendMessage });
     assert.equal(sent.at(-1).jid, ownerJid);
     assert.ok(sent.at(-1).text.includes('Nouveau Groupe'));
     assert.ok(sent.at(-1).text.includes(groupJid));

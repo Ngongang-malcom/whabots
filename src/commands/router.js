@@ -513,7 +513,7 @@ export async function handleIncomingMessage({
     // Dans un groupe non activé (!yuri on pas encore fait), seul le créateur peut utiliser les commandes d'activation/admin
     const INACTIVE_GROUP_ALLOWED_CMDS = new Set([
       'claim', 'admin', 'owner', 'statut', 'botinfo',
-      'groupes', 'listegroupes', 'groupesactifs', 'yurigroupes',
+      'groupe', 'groupes', 'group', 'groups', 'listegroupes', 'groupesactifs', 'yurigroupes',
       'activer', 'desactiver', 'désactiver', 'on', 'off', 'stopall', 'pauseglobale',
     ]);
     if (!groupActive && !INACTIVE_GROUP_ALLOWED_CMDS.has(cmd)) {
@@ -577,7 +577,10 @@ export async function handleIncomingMessage({
       'forcerstop',
       'statut',
       'botinfo',
+      'groupe',
       'groupes',
+      'group',
+      'groups',
       'listegroupes',
       'groupesactifs',
       'yurigroupes',
@@ -935,10 +938,17 @@ export async function handleIncomingMessage({
           return;
         }
 
+        case 'groupe':
         case 'groupes':
+        case 'group':
+        case 'groups':
         case 'listegroupes':
         case 'groupesactifs':
         case 'yurigroupes': {
+          const persisted = await scoreRepository.loadEnabledGroups?.().catch(() => []);
+          for (const g of persisted || []) {
+            if (g) enabledGroups.add(g);
+          }
           const activeList = [...enabledGroups].filter((g) => !disabledGroups.has(g));
           const [nameMap, weeklyEnabled] = await Promise.all([
             scoreRepository.getGroupNamesByJids?.(activeList).catch(() => new Map()),

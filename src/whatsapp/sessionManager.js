@@ -568,4 +568,64 @@ export class SessionManager {
       } catch {}
     }
   }
+
+  /**
+   * Envoie une annonce globale dans un groupe en taguant TOUS les membres (@tous).
+   */
+  async broadcastToGroupAll(groupJid, text) {
+    const runtime = [...this.sessions.values()].find((s) => s.connected && s.sock && !s.stopped);
+    if (!runtime || !groupJid?.endsWith('@g.us')) return false;
+
+    let mentions = [];
+    try {
+      const metadata = await runtime.sock.groupMetadata(groupJid);
+      if (Array.isArray(metadata?.participants)) {
+        mentions = metadata.participants
+          .map((p) => p.id)
+          .filter(Boolean);
+      }
+    } catch {
+      // Continue même si groupMetadata échoue
+    }
+
+    const fullText = `@tous\n\n${text}`;
+    const sent = await runtime.sock.sendMessage(groupJid, {
+      text: fullText,
+      ...(mentions.length > 0 ? { mentions } : {}),
+    });
+    if (sent?.key?.id) {
+      runtime.sentBotMessageIds.add(sent.key.id);
+    }
+    this.logEvent(`[${runtime.label}] BROADCAST @tous -> ${groupJid} (${mentions.length} membres)`);
+    return true;
+  }
+
+  /**
+   * Lance automatiquement un jeu officiel du Tournoi Hebdomadaire dans un groupe (si aucune partie en cours).
+   */
+  async autoStartTournamentGame(groupJid, autoGame, autoArgs = []) {
+    const runtime = [...this.sessions.values()].find((s) => s.connected && s.sock && !s.stopped);
+    if (!runtime?.gameManager || !groupJid?.endsWith('@g.us')) return false;
+    if (runtime.gameManager.hasActiveGame(groupJid)) return false;
+
+    let groupName = 'Groupe WhatsApp';
+    try {
+      const metadata = await runtime.sock.groupMetadata(groupJid);
+      if (metadata?.subject) groupName = metadata.subject;
+    } catch {}
+
+    const gm = runtime.gameManager;
+    if (autoGame === 'quiz') {
+      await gm.startQuiz(groupJid, groupName, autoArgs);
+    } else if (autoGame === 'devinette') {
+      await gm.startRiddle(groupJid, groupName, autoArgs);
+    } else if (autoGame === 'calcul') {
+      await gm.startMath(groupJid, groupName, autoArgs);
+    } else if (autoGame === 'anagramme') {
+      await gm.startAnagram(groupJid, groupName, autoArgs);
+    } else {
+      await gm.startQuiz(groupJid, groupName, ['8']);
+    }
+    return true;
+  }
 }

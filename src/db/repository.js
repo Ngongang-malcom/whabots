@@ -4,6 +4,7 @@ import { DARES, TRUTHS } from '../data/truthOrDare.js';
 import {
   DAILY_BONUS_GAMES,
   createEmptyWeeklyState,
+  getCameroonClock,
   getCameroonWeekInfo,
   getPhaseForDay,
 } from '../games/weeklyTournament.js';
@@ -1230,6 +1231,77 @@ class ScoreRepository {
         `👉 Jouez aux jeux du groupe aujourd'hui pour avancer ! Tape \`!hebdo\` pour voir le classement.`;
 
       return { type: 'phase_change', phase: expectedPhase, qualified, announcement, targetGroups };
+    }
+
+    return null;
+  }
+
+  /**
+   * Vérifie s'il est l'heure du rappel (20h15) ou du lancement automatique de l'épreuve du jour (20h30, heure du Cameroun).
+   * Retourne { type: 'reminder' | 'launch', announcement, autoGame, autoArgs, targetGroups } ou null.
+   */
+  async checkDailyTournamentSchedule(now = new Date()) {
+    const state = await this.getWeeklyTournamentState(now);
+    const { dateKey, totalMinutes } = getCameroonClock(now);
+    const { dayOfWeek } = getCameroonWeekInfo(now);
+    const bonus = DAILY_BONUS_GAMES[dayOfWeek] || DAILY_BONUS_GAMES[1];
+
+    // Rassemble tous les groupes connus (actifs cette semaine + groupes enregistrés en base)
+    const targetGroupsSet = new Set(state.activeGroups || []);
+    if (!this.useSupabase) {
+      for (const gJid of this.memoryGroups.keys()) {
+        if (gJid.endsWith('@g.us')) targetGroupsSet.add(gJid);
+      }
+    } else {
+      const { data } = await this.supabase.from('groups').select('jid');
+      for (const row of data || []) {
+        if (row.jid?.endsWith('@g.us')) targetGroupsSet.add(row.jid);
+      }
+    }
+    const targetGroups = [...targetGroupsSet];
+    if (targetGroups.length === 0) return null;
+
+    // 1. Rappel automatique à 20h15 (fenêtre 20h15 -> 20h28)
+    const REMINDER_START = 20 * 60 + 15;
+    const LAUNCH_START = 20 * 60 + 30;
+    const LAUNCH_END = 20 * 60 + 55;
+
+    if (
+      totalMinutes >= REMINDER_START &&
+      totalMinutes < LAUNCH_START &&
+      state.lastReminderDate !== dateKey
+    ) {
+      state.lastReminderDate = dateKey;
+      await this.saveWeeklyTournamentState(state);
+      return {
+        type: 'reminder',
+        targetGroups,
+        announcement:
+          `⏰ *RAPPEL TOURNOI HEBDOMADAIRE (${state.weekKey}) — DANS 15 MINUTES !*\n\n` +
+          `🏟️ Rendez-vous à *20h30* pile : je lance automatiquement l'épreuve officielle du soir !\n` +
+          `✨ *Épreuve de ce ${bonus.day} :* ${bonus.label}\n` +
+          `👉 Préparez-vous, les points comptent *×2* pour le tournoi ! 🔥`,
+      };
+    }
+
+    // 2. Lancement automatique de l'épreuve du jour à 20h30 (fenêtre 20h30 -> 20h55)
+    if (
+      totalMinutes >= LAUNCH_START &&
+      totalMinutes <= LAUNCH_END &&
+      state.lastLaunchedDate !== dateKey
+    ) {
+      state.lastLaunchedDate = dateKey;
+      await this.saveWeeklyTournamentState(state);
+      return {
+        type: 'launch',
+        targetGroups,
+        autoGame: bonus.autoGame,
+        autoArgs: bonus.autoArgs,
+        announcement:
+          `🚨🏟️ *C'EST L'HEURE DU TOURNOI HEBDOMADAIRE (${state.weekKey}) !*\n\n` +
+          `✨ *Épreuve officielle de ce ${bonus.day} :* ${bonus.label}\n` +
+          `🔥 Je lance la partie maintenant — tapez *\`prêt\`* dès que vous êtes là !`,
+      };
     }
 
     return null;

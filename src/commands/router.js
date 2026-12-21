@@ -74,6 +74,10 @@ export function clearBlacklistCache() {
   blacklistNoticeCooldown.clear();
 }
 
+export function isGroupPaused(chatJid) {
+  return Boolean(globalDisabled || disabledGroups.has(chatJid));
+}
+
 function mentionTag(jid) {
   return `@${jid.split('@')[0]}`;
 }

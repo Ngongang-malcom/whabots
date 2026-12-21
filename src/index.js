@@ -2,14 +2,16 @@ import { config } from './config.js';
 import { SessionManager } from './whatsapp/sessionManager.js';
 import { startStatusServer } from './web/server.js';
 import { scoreRepository } from './db/repository.js';
+import { isGroupPaused } from './commands/router.js';
 
 const sessionManager = new SessionManager();
 
 startStatusServer(sessionManager);
 
-// Vérifie automatiquement :
+// Vérifie automatiquement (chaque minute) :
 // 1. Le passage au 1er du mois (minuit heure du Cameroun) pour clôturer la saison
-// 2. Les transitions automatiques du Tournoi Hebdomadaire (Qualifications -> Quarts -> Demis -> Finale -> Champion)
+// 2. Les transitions automatiques du Tournoi Hebdomadaire (Qualifications -> Quarts -> Demis -> Finale -> Champion) avec @tous
+// 3. Le rappel quotidien (20h15) et le lancement automatique de l'épreuve du jour (20h30 heure du Cameroun) avec @tous
 async function checkScheduledCompetitions() {
   try {
     const rollover = await scoreRepository.checkAndRolloverMonthlySeason();
@@ -20,12 +22,24 @@ async function checkScheduledCompetitions() {
     }
 
     const weeklyEvent = await scoreRepository.advanceWeeklyTournamentIfNeeded();
-    if (weeklyEvent?.announcement) {
+    if (weeklyEvent?.announcement && Array.isArray(weeklyEvent.targetGroups)) {
       console.log(`🏟️ Tournoi Hebdo auto : ${weeklyEvent.type}`);
-      const activeSock = [...sessionManager.sessions.values()].find((s) => s.connected && s.sock)?.sock;
-      if (activeSock && Array.isArray(weeklyEvent.targetGroups)) {
-        for (const gJid of weeklyEvent.targetGroups) {
-          await activeSock.sendMessage(gJid, { text: weeklyEvent.announcement }).catch(() => {});
+      for (const gJid of weeklyEvent.targetGroups) {
+        if (isGroupPaused(gJid)) continue;
+        await sessionManager.broadcastToGroupAll(gJid, weeklyEvent.announcement).catch(() => {});
+      }
+    }
+
+    const dailyEvent = await scoreRepository.checkDailyTournamentSchedule();
+    if (dailyEvent?.announcement && Array.isArray(dailyEvent.targetGroups)) {
+      console.log(`⏰ Événement quotidien Tournoi Hebdo : ${dailyEvent.type}`);
+      for (const gJid of dailyEvent.targetGroups) {
+        if (isGroupPaused(gJid)) continue;
+        await sessionManager.broadcastToGroupAll(gJid, dailyEvent.announcement).catch(() => {});
+        if (dailyEvent.type === 'launch' && dailyEvent.autoGame) {
+          await sessionManager
+            .autoStartTournamentGame(gJid, dailyEvent.autoGame, dailyEvent.autoArgs)
+            .catch(() => {});
         }
       }
     }
@@ -33,8 +47,8 @@ async function checkScheduledCompetitions() {
     console.error('Erreur vérification compétitions automatiques :', err?.message || err);
   }
 }
-checkScheduledCompetitions();
-setInterval(checkScheduledCompetitions, 15 * 60 * 1000).unref();
+setTimeout(checkScheduledCompetitions, 15 * 1000).unref();
+setInterval(checkScheduledCompetitions, 60 * 1000).unref();
 
 // Garde le service éveillé sur Render (plan Free) en pinguant /health toutes les 10 min
 const externalUrl = process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL || '';

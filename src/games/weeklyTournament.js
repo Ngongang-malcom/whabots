@@ -9,16 +9,44 @@
  */
 
 export const DAILY_BONUS_GAMES = {
-  1: { day: 'Lundi', games: ['quiz'], label: '🎯 Quiz (×2 pts tournoi)' },
-  2: { day: 'Mardi', games: ['devinette', 'anagramme'], label: '🧩 Devinettes & 🔤 Anagrammes (×2)' },
-  3: { day: 'Mercredi', games: ['calcul', 'pendu'], label: '🧮 Calcul & 🪢 Pendu (×2)' },
-  4: { day: 'Jeudi', games: ['morpion', 'puissance4'], label: '❌⭕ Morpion & 🔴🟡 Puissance 4 (×2)' },
-  5: { day: 'Vendredi', games: ['quiz', 'devinette'], label: '🎯 Quiz & 🧩 Devinettes (×2)' },
-  6: { day: 'Samedi', games: ['calcul', 'pendu', 'anagramme'], label: '🧮 Calcul, 🪢 Pendu & 🔤 Anagrammes (×2)' },
-  7: { day: 'Dimanche', games: ['quiz', 'devinette', 'calcul', 'pendu', 'anagramme', 'morpion', 'puissance4'], label: '🏆 GRANDE FINALE — Tous les jeux (×2)' },
+  1: { day: 'Lundi', games: ['quiz'], autoGame: 'quiz', autoArgs: ['8'], label: '🎯 Quiz (×2 pts tournoi)' },
+  2: { day: 'Mardi', games: ['devinette', 'anagramme'], autoGame: 'devinette', autoArgs: ['6'], label: '🧩 Devinettes & 🔤 Anagrammes (×2)' },
+  3: { day: 'Mercredi', games: ['calcul', 'pendu'], autoGame: 'calcul', autoArgs: ['8'], label: '🧮 Calcul & 🪢 Pendu (×2)' },
+  4: { day: 'Jeudi', games: ['anagramme', 'morpion', 'puissance4'], autoGame: 'anagramme', autoArgs: ['8'], label: '🔤 Anagrammes, ❌⭕ Morpion & 🔴🟡 P4 (×2)' },
+  5: { day: 'Vendredi', games: ['quiz', 'devinette'], autoGame: 'quiz', autoArgs: ['8'], label: '🎯 Quiz & 🧩 Devinettes (×2)' },
+  6: { day: 'Samedi', games: ['calcul', 'pendu', 'anagramme'], autoGame: 'calcul', autoArgs: ['8'], label: '🧮 Calcul, 🪢 Pendu & 🔤 Anagrammes (×2)' },
+  7: { day: 'Dimanche', games: ['quiz', 'devinette', 'calcul', 'pendu', 'anagramme', 'morpion', 'puissance4'], autoGame: 'quiz', autoArgs: ['10'], label: '🏆 GRANDE FINALE — Multi-jeux (×2)' },
 };
 
 const MEDALS = ['🥇', '🥈', '🥉'];
+
+/**
+ * Retourne la date et l'heure locales exactes au Cameroun (Africa/Douala, UTC+1).
+ */
+export function getCameroonClock(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Douala',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+
+  const get = (t) => parts.find((p) => p.type === t)?.value || '00';
+  const y = get('year');
+  const m = get('month');
+  const d = get('day');
+  const hour = Number(get('hour')) % 24;
+  const minute = Number(get('minute'));
+  return {
+    dateKey: `${y}-${m}-${d}`,
+    hour,
+    minute,
+    totalMinutes: hour * 60 + minute,
+  };
+}
 
 /**
  * Retourne { weekKey: 'YYYY-Www', dayOfWeek: 1..7 (1=Lundi, 7=Dimanche) } en heure du Cameroun (Africa/Douala).
@@ -65,6 +93,8 @@ export function createEmptyWeeklyState(now = new Date()) {
     qualifiedJids: [],
     // Groupes ayant participé cette semaine (pour les annonces automatiques)
     activeGroups: [],
+    lastReminderDate: null,
+    lastLaunchedDate: null,
     history: [],
   };
 }
@@ -117,7 +147,8 @@ export function formatWeeklyStatusMessage(state, now = new Date()) {
   return (
     `🏟️ *TOURNOI HEBDOMADAIRE AUTO — ${state.weekKey}*\n` +
     `${phaseTitles[state.phase] || state.phase}\n` +
-    `✨ *Bonus du jour (${bonus.day}) :* ${bonus.label}\n\n` +
+    `✨ *Bonus du jour (${bonus.day}) :* ${bonus.label}\n` +
+    `⏰ *Épreuve auto du soir :* *20h30* (rappel *20h15*, heure du Cameroun)\n\n` +
     `📊 *${isKnockout ? 'Qualifiés en lice' : 'Classement des Qualifications (Top 8 qualifiés)'} :*\n` +
     `${lines.join('\n')}\n\n` +
     `_100 % automatique : joue aux jeux du groupe pour marquer des points toute la semaine !_` +

@@ -2,6 +2,7 @@ import { config } from '../config.js';
 import { scoreRepository } from '../db/repository.js';
 import { DARES, TRUTHS } from '../data/truthOrDare.js';
 import { GAME_RULES, formatRulesMessage } from '../data/rules.js';
+import { getDailyChallenge } from '../data/dailyChallenge.js';
 import { normalizeText } from '../utils/normalize.js';
 import { yuriBrain } from '../ai/yuriBrain.js';
 import { formatWeeklyStatusMessage } from '../games/weeklyTournament.js';
@@ -2295,7 +2296,9 @@ export async function handleIncomingMessage({
           scoreRepository.getPlayerFavoriteGame(targetJid),
           scoreRepository.getSeasonState(),
           scoreRepository.getWeeklyTournamentState().catch(() => null),
-          scoreRepository.getDailyChallengeBoard?.(chatJid).catch(() => []),
+          scoreRepository
+            .getDailyChallengeLeaderboard(chatJid, getDailyChallenge().date, 200)
+            .catch(() => []),
           scoreRepository.getPlayerXp(targetJid).catch(() => 0),
           scoreRepository.getPlayerDailyStreak(targetJid).catch(() => ({ streak: 0, bestStreak: 0 })),
           scoreRepository.getPlayerAchievements(targetJid).catch(() => []),

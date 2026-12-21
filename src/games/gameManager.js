@@ -1,6 +1,6 @@
 import { config } from '../config.js';
 import { QUIZ_CATEGORIES } from '../data/quiz.js';
-import { getDailyChallenge } from '../data/dailyChallenge.js';
+import { getDailyChallenge, resolveDailyChallenge } from '../data/dailyChallenge.js';
 import { fetchQuizQuestions } from '../data/triviaApi.js';
 import { yuriBrain } from '../ai/yuriBrain.js';
 import { RIDDLES } from '../data/riddles.js';
@@ -730,7 +730,10 @@ export class GameManager {
       return;
     }
 
-    const challenge = getDailyChallenge();
+    const challenge = await resolveDailyChallenge(
+      new Date(),
+      scoreRepository.useSupabase ? scoreRepository.supabase : null
+    );
     this.dailyChallengeSessions.set(groupJid, { ...challenge, groupName });
     const options = challenge.options
       .map((option, index) => `${OPTION_LETTERS[index]}. ${option}`)

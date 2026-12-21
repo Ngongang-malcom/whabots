@@ -1764,17 +1764,19 @@ export async function handleIncomingMessage({
       case 'score':
       case 'stats': {
         const targetJid = (mentionedJids[0] || senderJid).replace(/:\d+@/, '@');
-        const [profile, vip, trophies, favStats, seasonState] = await Promise.all([
+        const [profile, vip, trophies, favStats, seasonState, weeklyState, dailyStatus] = await Promise.all([
           scoreRepository.getPlayerProfile(chatJid, targetJid),
           scoreRepository.getPlayerVipStatus(chatJid, targetJid),
           scoreRepository.getPlayerTrophies(targetJid),
           scoreRepository.getPlayerFavoriteGame(targetJid),
           scoreRepository.getSeasonState(),
+          scoreRepository.getWeeklyTournamentState().catch(() => null),
+          scoreRepository.getDailyChallengeBoard?.(chatJid).catch(() => []),
         ]);
         if (!profile && trophies.length === 0 && favStats.totalPlays === 0) {
           await sendMessage(
             chatJid,
-            `📊 ${mentionTag(targetJid)} n'a pas encore de points dans ce groupe. Lance *${p}aide* pour jouer !`,
+            `📊 ${mentionTag(targetJid)} n'a pas encore de stats dans ce groupe. Lance *${p}aide* pour jouer !`,
             [targetJid]
           );
           return;
@@ -1796,35 +1798,94 @@ export async function handleIncomingMessage({
           defi: '📅 Défi Quotidien',
         };
 
-        const badgeBlock = vip.badgesText ? `🏅 *Statut VIP :* ${vip.badgesText}\n` : '';
-        const seasonLine = `🗓️ *Saison :* ${seasonState.currentSeason.name}\n`;
-        const rankLine = `🏆 Rang Groupe : *${vip.groupRank ? `#${vip.groupRank}` : 'Hors Top 3'}* | 🌍 Global : *${vip.globalRank ? `#${vip.globalRank}` : 'Hors Top 3'}*\n`;
-        const favLabel = favStats.favorite
-          ? `${GAME_NAMES[favStats.favorite] || favStats.favorite} (${favStats.count}×)`
-          : '_Pas encore défini_';
-        const trophyLine =
+        // Système de Niveau & barre de progression (1 niveau tous les 10 pts)
+        const pts = profile?.points ?? 0;
+        const level = Math.floor(pts / 10) + 1;
+        const xpInLevel = pts % 10;
+        const filled = Math.round((xpInLevel / 10) * 8);
+        const xpBar = `${'▓'.repeat(filled)}${'░'.repeat(8 - filled)}`;
+        const levelTitle =
+          level >= 15
+            ? '👑 Légende'
+            : level >= 10
+              ? '⚔️ Maître'
+              : level >= 6
+                ? '🔥 Expert'
+                : level >= 3
+                  ? '⚡ Challenger'
+                  : '🌱 Recrue';
+
+        const gender = gameManager.playerGenders?.get(targetJid);
+        const genderStr = gender === 'H' ? ' • ♂️ Homme' : gender === 'F' ? ' • ♀️ Femme' : '';
+
+        // Tournoi hebdomadaire en cours
+        const weeklyEntry = weeklyState?.standings?.[targetJid] || null;
+        const isQualified = weeklyState?.qualifiedJids?.includes(targetJid);
+        const weeklyLine = weeklyEntry
+          ? `*${weeklyEntry.totalPts} pts* (${weeklyState.phase === 'qualifications' ? 'Qualifications' : isQualified ? '✅ Qualifié' : 'Éliminé'})`
+          : '_Pas encore inscrit cette semaine_';
+
+        // Défi quotidien du jour
+        const didDaily = Array.isArray(dailyStatus) && dailyStatus.some((r) => r.player_jid === targetJid);
+        const dailyLine = didDaily ? '✅ Validé aujourd’hui' : '⏳ Pas encore fait (`!defi`)';
+
+        // Top 3 jeux favoris
+        const topGamesText =
+          favStats.breakdown?.length > 0
+            ? favStats.breakdown
+                .map(([g, n]) => `${GAME_NAMES[g] || g} (*${n}×*)`)
+                .join(' • ')
+            : '_Pas encore défini_';
+
+        const badgeBlock = vip.badgesText ? `🏅 *Badges VIP :* ${vip.badgesText}\n` : '';
+        const trophyBlock =
           trophies.length > 0
-            ? `🎖️ *Trophées (${trophies.length}) :* ${trophies.slice(0, 4).map((t) => `${t.badge} ${t.label}`).join(' • ')}\n`
-            : `🎖️ *Trophées :* _Aucun encore_\n`;
+            ? trophies
+                .slice(0, 5)
+                .map((t) => `  • ${t.badge || '🏆'} *${t.label}*`)
+                .join('\n') +
+              (trophies.length > 5 ? `\n  _… et ${trophies.length - 5} autre(s) (\`${p}trophees\`)_` : '')
+            : '  _Aucun trophée encore (gagne une saison ou un `!tournoi` !)_';
+
         const rel = yuriBrain.getRelationship(targetJid);
-        const yuriLine =
+        const yuriBlock =
           rel && rel.opinion && !isOwnerSender(targetJid)
-            ? `💬 *Relation Yuri :* ${rel.vibe} (${rel.affinity > 0 ? `+${rel.affinity}` : rel.affinity}/10)\n`
+            ? `\n💘 *AVIS DE ${config.botName.toUpperCase()}*\n` +
+              `• Relation : *${rel.vibe}* (*${rel.affinity > 0 ? `+${rel.affinity}` : rel.affinity}/10*)\n` +
+              `• _« ${rel.opinion} »_\n`
             : '';
+
+        const perksList = [
+          `🛡️ *${vip.maxQuizSecondChances}* Seconde(s) Chance Quiz`,
+          `🃏 *${vip.maxJokers}* Joker(s) Action/Vérité`,
+          ...(vip.hasHintProtection ? ['💡 Indices sans perte de pts'] : []),
+          ...(vip.isGlobalFirst ? ['👑 Immunité #1 Global'] : []),
+        ].join(' • ');
 
         await sendMessage(
           chatJid,
-          `📊 *PROFIL COMPLET DE ${mentionTag(targetJid)}*\n\n` +
-            seasonLine +
+          `╭────────────────────╮\n` +
+            `  📊 *PROFIL COMPLET*\n` +
+            `╰────────────────────╯\n` +
+            `👤 *Joueur :* ${mentionTag(targetJid)}${genderStr}\n` +
+            `🎖️ *Niveau ${level}* (${levelTitle}) \`[${xpBar}]\` ${xpInLevel}/10\n` +
             badgeBlock +
-            rankLine +
-            `⭐ Points : *${profile?.points ?? 0}* | 🏆 Victoires : *${profile?.games_won ?? 0}*\n` +
-            `🔥 Série actuelle : *${profile?.current_streak ?? 0}* (record : *${profile?.best_streak ?? 0}*)\n` +
-            `🎯 Quiz : *${profile?.quiz_correct ?? 0}* | 🧩 Devinettes : *${profile?.riddle_correct ?? 0}* | 🎮 Actions scorées : *${favStats.totalPlays}*\n` +
-            `❤️ *Jeu favori :* ${favLabel}\n` +
-            trophyLine +
-            yuriLine +
-            `🛡️ Secondes Chances Quiz : *${vip.maxQuizSecondChances}* | 🃏 Jokers : *${vip.maxJokers}* / partie`,
+            `\n🏆 *CLASSEMENTS & COMPÉTITIONS*\n` +
+            `• 🗓️ Saison : *${seasonState.currentSeason.name}*\n` +
+            `• 🏠 Groupe : *${vip.groupRank ? `#${vip.groupRank}` : 'Hors Top 3'}* | 🌍 Global : *${vip.globalRank ? `#${vip.globalRank}` : 'Hors Top 3'}*\n` +
+            `• 🏟️ Tournoi Hebdo : ${weeklyLine}\n` +
+            `• 📅 Défi du jour : ${dailyLine}\n\n` +
+            `📈 *STATISTIQUES DE PERFORMANCE*\n` +
+            `• ⭐ Points : *${pts}* | 🏆 Victoires : *${profile?.games_won ?? 0}*\n` +
+            `• 🔥 Série actuelle : *${profile?.current_streak ?? 0}* | 🏅 Record série : *${profile?.best_streak ?? 0}*\n` +
+            `• 🎯 Quiz réussis : *${profile?.quiz_correct ?? 0}* | 🧩 Devinettes : *${profile?.riddle_correct ?? 0}*\n` +
+            `• 🎮 Total actions scorées : *${favStats.totalPlays}*\n` +
+            `• ❤️ *Jeux favoris :* ${topGamesText}\n\n` +
+            `🏆 *VITRINE DES TROPHÉES (${trophies.length})*\n` +
+            `${trophyBlock}\n` +
+            yuriBlock +
+            `\n⚡ *AVANTAGES ACTIFS*\n` +
+            `${perksList}`,
           [targetJid]
         );
         return;

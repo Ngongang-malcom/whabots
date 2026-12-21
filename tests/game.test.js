@@ -1141,7 +1141,7 @@ test('Saisons & Trophées, Réglages par groupe (!config), Tournoi élimination 
   // 5. Profil complet (!profil) inclut Saison, Jeu favori et Trophées
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p1, senderName: 'P1', text: '!profil', gameManager, sendMessage });
   const profMsg = sent.at(-1).text;
-  assert.ok(profMsg.includes('PROFIL COMPLET') || profMsg.includes("n'a pas encore de points"));
+  assert.ok(profMsg.includes('PROFIL COMPLET') || profMsg.includes("n'a pas encore de stats"));
 
   // 6. Changement automatique de saison au 1er du mois (heure du Cameroun)
   const st = await scoreRepository.getSeasonState();

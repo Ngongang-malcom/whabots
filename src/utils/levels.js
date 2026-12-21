@@ -152,19 +152,58 @@ export function computePlayerLevel(points = 0) {
   };
 }
 
-export function formatLeaguesGuideMessage(currentTierIdx = -1, currentTitle = '') {
+export function getPointsForLevel(targetLevel = 1) {
+  let total = 0;
+  for (let lvl = 1; lvl < targetLevel; lvl++) {
+    const step = lvl - 1;
+    total += lvl === 1 ? 20 : 20 + step * 12 + step * step * 2;
+  }
+  return total;
+}
+
+export function formatLeaguesGuideMessage(
+  currentTierIdx = -1,
+  currentTitle = '',
+  { distribution = null, totalPlayers = 0, scopeLabel = 'ce groupe' } = {}
+) {
   const lines = LEAGUE_PERKS.map((p) => {
+    const startLvl = p.tierIdx * DIVISIONS_PER_TIER + 1;
+    const minXp = getPointsForLevel(startLvl);
+    const count = distribution ? distribution.get(p.tierIdx) || 0 : null;
+    const countBadge =
+      count !== null && count > 0
+        ? ` — *${count} joueur${count > 1 ? 's' : ''}*`
+        : '';
     const marker = p.tierIdx === currentTierIdx ? ' 👈 *(TOI)*' : p.tierIdx < currentTierIdx ? ' ✅' : '';
-    return `*${p.name}* _(${p.levels})_${marker}\n   🎁 ${p.shortPerk}`;
+    return `*${p.name}* _(${p.levels} • dès ${minXp} XP)_${countBadge}${marker}\n   🎁 ${p.shortPerk}`;
   });
 
   const headerExtra = currentTitle ? `\n📍 *Ton grade actuel :* *${currentTitle}*\n` : '\n';
+
+  let distBlock = '';
+  if (distribution && totalPlayers > 0) {
+    const distLines = LEAGUE_PERKS
+      .map((p) => {
+        const count = distribution.get(p.tierIdx) || 0;
+        if (count === 0) return null;
+        const pct = Math.round((count / totalPlayers) * 100);
+        const barLen = Math.max(1, Math.round((count / totalPlayers) * 8));
+        return `• ${p.name} : *${count}* (${pct} %) \`${'▓'.repeat(barLen)}\``;
+      })
+      .filter(Boolean);
+    distBlock =
+      `\n\n📊 *RÉPARTITION DES LIGUES (${scopeLabel} — ${totalPlayers} joueur${totalPlayers > 1 ? 's' : ''})*\n` +
+      distLines.join('\n');
+  } else if (distribution) {
+    distBlock = `\n\n📊 *RÉPARTITION DES LIGUES (${scopeLabel})*\n_Aucun joueur classé pour le moment._`;
+  }
 
   return (
     `🏆 *LES 11 LIGUES & AVANTAGES INÉDITS*\n` +
     `_(Chaque ligue comprend 5 divisions : 1 → 5, et ses avantages sont CUMULATIFS !)_` +
     headerExtra +
-    `\n${lines.join('\n\n')}\n\n` +
-    `_Tape \`!profil\` pour voir ta barre d'XP et tes avantages actifs ! 🔥_`
+    `\n${lines.join('\n\n')}` +
+    distBlock +
+    `\n\n_Tape \`!profil\` pour ta barre d'XP • \`!ligue global\` pour la répartition mondiale ! 🔥_`
   );
 }

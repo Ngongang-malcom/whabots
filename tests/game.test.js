@@ -1367,6 +1367,7 @@ test('Activation obligatoire par groupe : Yuri reste silencieuse jusqu’à !Yur
   assert.equal(immortelRank.leagueBonuses.hasReturnImmunity, true);
   assert.equal(immortelRank.leagueBonuses.bonusPointsPerWin, 2);
 
-  await handleIncomingMessage({ chatJid: lvlGroup, groupName: 'LevelTest', senderJid: lvlPlayer, senderName: 'Star', text: '!ligues', gameManager: lvlGm, sendMessage: async (jid, text) => lvlUpSent.push({ jid, text }) });
+  await handleIncomingMessage({ chatJid: lvlGroup, groupName: 'LevelTest', senderJid: lvlPlayer, senderName: 'Star', text: '!ligue', gameManager: lvlGm, sendMessage: async (jid, text) => lvlUpSent.push({ jid, text }) });
   assert.ok(lvlUpSent.some((m) => m.text.includes('LES 11 LIGUES & AVANTAGES INÉDITS')));
+  assert.ok(lvlUpSent.some((m) => m.text.includes('RÉPARTITION DES LIGUES')));
 });

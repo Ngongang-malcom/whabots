@@ -2123,9 +2123,28 @@ export async function handleIncomingMessage({
       case 'rangs':
       case 'niveaux':
       case 'grades': {
-        const prof = await scoreRepository.getPlayerProfile(chatJid, senderJid).catch(() => null);
+        const isGlobalScope = normalizeText(args[0] || '') === 'global';
+        const [prof, rows] = await Promise.all([
+          scoreRepository.getPlayerProfile(chatJid, senderJid).catch(() => null),
+          isGlobalScope
+            ? scoreRepository.getGlobalLeaderboard(500).catch(() => [])
+            : scoreRepository.getGroupLeaderboard(chatJid, 500).catch(() => []),
+        ]);
         const cur = computePlayerLevel(prof?.points || 0);
-        await sendMessage(chatJid, formatLeaguesGuideMessage(cur.tierIdx, cur.title));
+        const distribution = new Map();
+        for (const r of rows || []) {
+          const ptsVal = isGlobalScope ? r.total_points || 0 : r.points || 0;
+          const rank = computePlayerLevel(ptsVal);
+          distribution.set(rank.tierIdx, (distribution.get(rank.tierIdx) || 0) + 1);
+        }
+        await sendMessage(
+          chatJid,
+          formatLeaguesGuideMessage(cur.tierIdx, cur.title, {
+            distribution,
+            totalPlayers: (rows || []).length,
+            scopeLabel: isGlobalScope ? 'Global' : 'ce groupe',
+          })
+        );
         return;
       }
 

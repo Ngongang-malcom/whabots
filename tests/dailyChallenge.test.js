@@ -60,11 +60,17 @@ test('Le défi quotidien accepte les réponses, récompense une seule fois et cl
     gameManager,
     sendMessage,
   });
+
+  // Dès le point du jour attribué, la session est immédiatement désactivée jusqu'au lendemain !
+  assert.equal(gameManager.dailyChallengeSessions.has(groupJid), false);
+
+  // Un second joueur qui envoie la bonne réponse après coup ne marque aucun point
+  const secondPlayerJid = '33600000088@s.whatsapp.net';
   await handleIncomingMessage({
     chatJid: groupJid,
     groupName: 'Défi Test',
-    senderJid: playerJid,
-    senderName: 'Alice',
+    senderJid: secondPlayerJid,
+    senderName: 'Bob',
     text: ['A', 'B', 'C', 'D'][challenge.correctIndex],
     gameManager,
     sendMessage,
@@ -72,8 +78,21 @@ test('Le défi quotidien accepte les réponses, récompense une seule fois et cl
 
   const rows = await scoreRepository.getDailyChallengeLeaderboard(groupJid, challenge.date);
   assert.equal(rows.length, 1);
+  assert.equal(rows[0].player_jid, playerJid);
   assert.equal(rows[0].points, 1);
-  assert.ok(sent.some((message) => message.text.includes('déjà marqué ton point')));
+
+  // Retaper !defi le même jour indique qu'il est terminé et désactivé jusqu'à demain
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Défi Test',
+    senderJid: secondPlayerJid,
+    senderName: 'Bob',
+    text: '!defi',
+    gameManager,
+    sendMessage,
+  });
+  assert.ok(sent.at(-1).text.includes('déjà terminé') && sent.at(-1).text.includes('désactivé jusqu'));
+  assert.equal(gameManager.dailyChallengeSessions.has(groupJid), false);
 
   await handleIncomingMessage({
     chatJid: groupJid,

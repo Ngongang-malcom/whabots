@@ -723,6 +723,46 @@ class ScoreRepository {
     }));
   }
 
+  async getDailyChallengeGroupWinner(groupJid, challengeDate) {
+    const rows = await this.getDailyChallengeLeaderboard(groupJid, challengeDate, 1);
+    return rows[0] || null;
+  }
+
+  async getDailyChallengeCumulativeLeaderboard(groupJid, limit = 10) {
+    if (!this.useSupabase) {
+      const agg = new Map();
+      for (const row of this.memoryDailyChallengeScores.values()) {
+        if (row.group_jid !== groupJid) continue;
+        const cur = agg.get(row.player_jid) || {
+          player_jid: row.player_jid,
+          display_name: row.display_name || row.player_jid.split('@')[0],
+          points: 0,
+        };
+        cur.points += row.points || 1;
+        agg.set(row.player_jid, cur);
+      }
+      return [...agg.values()].sort((a, b) => b.points - a.points).slice(0, limit);
+    }
+
+    const { data, error } = await this.supabase
+      .from('daily_challenge_scores')
+      .select('player_jid, points, players(display_name)')
+      .eq('group_jid', groupJid);
+    if (error || !Array.isArray(data)) return [];
+
+    const agg = new Map();
+    for (const row of data) {
+      const cur = agg.get(row.player_jid) || {
+        player_jid: row.player_jid,
+        display_name: row.players?.display_name || row.player_jid.split('@')[0],
+        points: 0,
+      };
+      cur.points += row.points || 1;
+      agg.set(row.player_jid, cur);
+    }
+    return [...agg.values()].sort((a, b) => b.points - a.points).slice(0, limit);
+  }
+
   async recordDailyChallengeWin({
     groupJid,
     groupName,
@@ -731,6 +771,13 @@ class ScoreRepository {
     challengeDate,
   }) {
     await this.ensureGroupAndPlayer(groupJid, groupName, playerJid, playerName);
+
+    // 1 seul gagnant du point du jour par groupe et par date !
+    const existingWinner = await this.getDailyChallengeGroupWinner(groupJid, challengeDate);
+    if (existingWinner) {
+      return { status: 'already_closed', winner: existingWinner };
+    }
+
     const key = `${groupJid}::${challengeDate}::${playerJid}`;
 
     if (!this.useSupabase) {

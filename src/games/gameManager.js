@@ -723,6 +723,11 @@ export class GameManager {
 
   async warmDailyChallengeSession(groupJid, groupName = 'Groupe WhatsApp') {
     const today = getDailyChallenge().date;
+    const winner = await scoreRepository.getDailyChallengeGroupWinner(groupJid, today);
+    if (winner) {
+      this.dailyChallengeSessions.delete(groupJid);
+      return null;
+    }
     const existing = this.dailyChallengeSessions.get(groupJid);
     if (existing && existing.date === today) return existing;
     const challenge = await resolveDailyChallenge(
@@ -745,7 +750,23 @@ export class GameManager {
       return false;
     }
 
+    const today = getDailyChallenge().date;
+    const existingWinner = await scoreRepository.getDailyChallengeGroupWinner(groupJid, today);
+    if (existingWinner) {
+      this.dailyChallengeSessions.delete(groupJid);
+      if (!isAutoBroadcast) {
+        await this.sendMessage(
+          groupJid,
+          `🔒 *Le défi quotidien d'aujourd'hui (${today}) est déjà terminé !*\n` +
+            `🏆 Le point du jour a été remporté par *${existingWinner.display_name}*.\n` +
+            `⏳ _Il est désactivé jusqu'à demain matin (09h00) ! Tape \`${config.prefix}defi top\` pour voir le classement._`
+        );
+      }
+      return isAutoBroadcast; // en auto-broadcast, considère la journée déjà réglée
+    }
+
     const challenge = await this.warmDailyChallengeSession(groupJid, groupName);
+    if (!challenge) return false;
     const options = challenge.options
       .map((option, index) => `${OPTION_LETTERS[index]}. ${option}`)
       .join('\n');
@@ -758,8 +779,8 @@ export class GameManager {
       groupJid,
       `${titleLine}\n\n` +
         `🎯 *${challenge.question}*\n\n${options}\n\n` +
-        `👉 Réponds directement par *A, B, C ou D* (+1 pt du jour, *+2 XP permanents* & bonus de *série quotidienne* 🔥) !\n` +
-        `_Classement du jour : \`${config.prefix}defi top\`_`
+        `⚡ *1 seul point en jeu aujourd'hui !* Le *premier* à répondre juste (*A, B, C ou D*) remporte le point du jour (+2 XP & série 🔥), puis le défi se ferme jusqu'à demain !\n` +
+        `_Classement : \`${config.prefix}defi top\`_`
     );
     return true;
   }
@@ -802,6 +823,10 @@ export class GameManager {
       return true;
     }
 
+    // Verrou synchrone AVANT tout await : désactive immédiatement le défi jusqu'au lendemain !
+    if (!this.dailyChallengeSessions.has(groupJid)) return false;
+    this.dailyChallengeSessions.delete(groupJid);
+
     await this.reactMessage(groupJid, messageKey, '✅');
     const result = await scoreRepository.recordDailyChallengeWin({
       groupJid,
@@ -815,8 +840,11 @@ export class GameManager {
       await this.sendMessage(groupJid, `⚠️ Impossible d'enregistrer ton score pour le moment. Réessaie plus tard.`);
       return true;
     }
-    if (result.status === 'already_completed') {
-      await this.sendMessage(groupJid, `✅ Tu as déjà marqué ton point au défi d'aujourd'hui, ${mentionTag(playerJid)} !`);
+    if (result.status === 'already_closed' || result.status === 'already_completed') {
+      await this.sendMessage(
+        groupJid,
+        `🔒 Le point du jour a déjà été attribué aujourd'hui ! Rendez-vous demain pour le prochain défi.`
+      );
       return true;
     }
 
@@ -824,34 +852,41 @@ export class GameManager {
       result.dailyStreak && result.dailyStreak >= 2
         ? `\n🔥 *Série quotidienne :* *${result.dailyStreak} jours d’affilée*${result.streakBonusXp ? ` (*+${result.streakBonusXp} XP bonus !*)` : ''} !`
         : '';
+    const answerLabel = `${OPTION_LETTERS[session.correctIndex]}. ${session.options[session.correctIndex]}`;
 
     await this.sendMessage(
       groupJid,
-      `🏆 *Bonne réponse, ${mentionTag(playerJid)} !* +1 point au classement du défi quotidien (+2 XP).${streakMsg}\n` +
-        `Tape *${config.prefix}defi top* pour voir le classement.`,
+      `🏆 *Bonne réponse, ${mentionTag(playerJid)} !* Tu remportes l'unique *point du jour* au Défi Quotidien (+2 XP).${streakMsg}\n` +
+        `💡 Réponse : *${answerLabel}*\n` +
+        `🔒 _Le défi quotidien est maintenant désactivé jusqu'à demain ! Tape *${config.prefix}defi top* pour le classement._`,
       [playerJid]
     );
     return true;
   }
 
   async showDailyChallengeLeaderboard(groupJid) {
-    const rows = await scoreRepository.getDailyChallengeLeaderboard(
-      groupJid,
-      getDailyChallenge().date
-    );
-    if (rows.length === 0) {
-      await this.sendMessage(groupJid, `🏆 Personne n'a encore marqué de point au défi d'aujourd'hui. Tape *${config.prefix}defi* pour jouer !`);
+    const today = getDailyChallenge().date;
+    const [todayWinner, cumulativeRows] = await Promise.all([
+      scoreRepository.getDailyChallengeGroupWinner(groupJid, today),
+      scoreRepository.getDailyChallengeCumulativeLeaderboard(groupJid, 10),
+    ]);
+    if (cumulativeRows.length === 0) {
+      await this.sendMessage(groupJid, `🏆 Personne n'a encore remporté de défi quotidien dans ce groupe. Tape *${config.prefix}defi* pour jouer !`);
       return;
     }
 
     const medals = ['🥇', '🥈', '🥉'];
-    const lines = rows.map(
+    const lines = cumulativeRows.map(
       (row, index) =>
-        `${medals[index] || `${index + 1}.`} ${row.display_name} — *${row.points}* pt(s)`
+        `${medals[index] || `${index + 1}.`} *${row.display_name}* — *${row.points}* victoire${row.points > 1 ? 's' : ''}`
     );
+    const todayBanner = todayWinner
+      ? `✅ *Gagnant du jour (${today}) :* *${todayWinner.display_name}* 🔒\n\n`
+      : `⏳ *Défi du jour (${today}) :* encore ouvert ! (\`${config.prefix}defi\`)\n\n`;
+
     await this.sendMessage(
       groupJid,
-      `🏆 *CLASSEMENT DU DÉFI QUOTIDIEN — ${getDailyChallenge().date}*\n\n${lines.join('\n')}`
+      `🏆 *CLASSEMENT DU DÉFI QUOTIDIEN*\n\n${todayBanner}${lines.join('\n')}`
     );
   }
 

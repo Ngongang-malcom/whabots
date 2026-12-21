@@ -673,7 +673,7 @@ export async function handleIncomingMessage({
         'on', 'off', 'activer', 'desactiver',
         'moi', 'inscrire', 'inscription', 'join', 'rejoindre',
         'quitter', 'desinscrire', 'inscrits', 'liste',
-        '1v1', 'duel', 'duels', 'match', 'matchs',
+        '1v1', 'duel', 'duels', 'match', 'matchs', 'finale', 'mensuel', 'mensuelle',
       ].includes(tournoiSub);
     if (requestedGame && !isTournoiMeta) {
       const allowed = await gameManager.ensureGameAllowed(chatJid, requestedGame);
@@ -1230,7 +1230,7 @@ export async function handleIncomingMessage({
         'on', 'off', 'activer', 'desactiver',
         'moi', 'inscrire', 'inscription', 'join', 'rejoindre',
         'quitter', 'desinscrire', 'inscrits', 'liste',
-        '1v1', 'duel', 'duels', 'match', 'matchs',
+        '1v1', 'duel', 'duels', 'match', 'matchs', 'finale', 'mensuel', 'mensuelle',
       ].includes(tournoiSub);
     if (requestedGame && !isTournoiMeta) {
       const allowed = await gameManager.ensureGameAllowed(chatJid, requestedGame);
@@ -1820,6 +1820,18 @@ export async function handleIncomingMessage({
           return;
         }
 
+        if (['finale', 'mensuel', 'mensuelle', 'champions'].includes(sub)) {
+          const seasonState = await scoreRepository.getSeasonState();
+          const competitors = await scoreRepository.getMonthlyFinaleCompetitors(chatJid);
+          const modeArg = normalizeText(args[1] || '');
+          const duelMode = ['calcul', 'math', 'maths'].includes(modeArg) ? 'calcul' : 'quiz';
+          await gameManager.startMonthlyChampionsFinale(chatJid, groupName, competitors, {
+            mode: duelMode,
+            seasonName: seasonState.currentSeason.name,
+          });
+          return;
+        }
+
         if (['1v1', 'duel', 'duels', 'match', 'matchs'].includes(sub)) {
           const competitors = await scoreRepository.getWeeklyDuelCompetitors(chatJid);
           const modeArg = normalizeText(args[1] || '');
@@ -1895,6 +1907,18 @@ export async function handleIncomingMessage({
           );
           return;
         }
+        if (['finale', 'mensuel', 'mensuelle', 'champions'].includes(sub)) {
+          const seasonState = await scoreRepository.getSeasonState();
+          const competitors = await scoreRepository.getMonthlyFinaleCompetitors(chatJid);
+          const modeArg = normalizeText(args[1] || '');
+          const duelMode = ['calcul', 'math', 'maths'].includes(modeArg) ? 'calcul' : 'quiz';
+          await gameManager.startMonthlyChampionsFinale(chatJid, groupName, competitors, {
+            mode: duelMode,
+            seasonName: seasonState.currentSeason.name,
+          });
+          return;
+        }
+
         if (['1v1', 'duel', 'duels', 'match', 'matchs'].includes(sub)) {
           const competitors = await scoreRepository.getWeeklyDuelCompetitors(chatJid);
           const modeArg = normalizeText(args[1] || '');
@@ -1980,13 +2004,29 @@ export async function handleIncomingMessage({
                   .map((r, i) => `${MEDALS[i] || '•'} *${r.displayName}* — *${r.points} pts*`)
                   .join('\n')
               : '_Aucun score enregistré._';
+          const monthlyChampLine = res.endedSeason.monthlyChampion
+            ? `\n👑 *Vainqueur Mensuel de la Saison :* *${res.endedSeason.monthlyChampion.name}* !\n`
+            : '';
           await sendMessage(
             chatJid,
-            `🏆 *CLÔTURE DE ${res.endedSeason.name.toUpperCase()} !*\n\n` +
-              `👑 *Podium Global archivé :*\n${podium}\n\n` +
+            `🏆 *CLÔTURE DE ${res.endedSeason.name.toUpperCase()} !*\n` +
+              monthlyChampLine +
+              `\n👑 *Podium Global archivé :*\n${podium}\n\n` +
               `🎖️ *${res.trophiesAwarded} trophée(s)* attribués automatiquement !\n` +
-              `🚀 *${res.newSeason.name}* démarre maintenant — tous les scores repartent à zéro !`
+              `🚀 *${res.newSeason.name}* démarre maintenant — tous les scores repartent à zéro (l'XP permanent est conservé) !`
           );
+          return;
+        }
+
+        if (['finale', 'duel', 'champions', 'mensuel', 'mensuelle'].includes(sub)) {
+          const seasonState = await scoreRepository.getSeasonState();
+          const competitors = await scoreRepository.getMonthlyFinaleCompetitors(chatJid);
+          const modeArg = normalizeText(args[1] || '');
+          const duelMode = ['calcul', 'math', 'maths'].includes(modeArg) ? 'calcul' : 'quiz';
+          await gameManager.startMonthlyChampionsFinale(chatJid, groupName, competitors, {
+            mode: duelMode,
+            seasonName: seasonState.currentSeason.name,
+          });
           return;
         }
 
@@ -1996,10 +2036,28 @@ export async function handleIncomingMessage({
           1,
           Math.floor((Date.now() - new Date(cur.startedAt).getTime()) / (86400 * 1000)) + 1
         );
+
+        const tickets = Array.isArray(cur.weeklyChampions) ? cur.weeklyChampions : [];
+        const slotLines = [1, 2, 3, 4].map((slot) => {
+          const found = tickets.find((t) => t.slot === slot);
+          if (!found) return `• Semaine ${slot} : _⏳ En attente du Champion Hebdo_`;
+          const note =
+            found.qualifiedAs === 'dauphin'
+              ? ` _(dauphin de ${found.winnerName}, double champion)_`
+              : '';
+          return `• Semaine ${slot} : 🎟️ *${found.name}* (*${found.totalPts} pts*)${note}`;
+        });
+        const monthlyStatus = cur.monthlyChampion
+          ? `\n👑 *Vainqueur Mensuel de la Saison :* *${cur.monthlyChampion.name}* 🏆`
+          : `\n⚔️ *Grande Finale Mensuelle :* les 4 Champions Hebdo s'affrontent en 1v1 (\`${p}saison finale\`) pour sacrer le *Vainqueur Mensuel de la Saison* !`;
+
         const lastHist = state.history?.[0];
-        const hallBlock = lastHist?.globalTop3?.length
-          ? `\n\n🏛️ *Hall of Fame (${lastHist.name}) :*\n` +
-            lastHist.globalTop3
+        const lastMonthlyLine = lastHist?.monthlyChampion
+          ? `\n👑 Vainqueur Mensuel : *${lastHist.monthlyChampion.name}*`
+          : '';
+        const hallBlock = lastHist?.globalTop3?.length || lastHist?.monthlyChampion
+          ? `\n\n🏛️ *Hall of Fame (${lastHist.name}) :*${lastMonthlyLine}\n` +
+            (lastHist.globalTop3 || [])
               .map((r, i) => `${MEDALS[i] || '•'} *${r.displayName}* (${r.points} pts)`)
               .join('\n')
           : '';
@@ -2007,10 +2065,11 @@ export async function handleIncomingMessage({
         await sendMessage(
           chatJid,
           `🗓️ *SAISON EN COURS — ${cur.name.toUpperCase()}*\n\n` +
-            `• Saison n° : *#${cur.number}*\n` +
-            `• En cours depuis : *${daysActive} jour${daysActive > 1 ? 's' : ''}*\n` +
-            `• Renouvellement auto : *chaque 1er du mois à 00h00 (heure du Cameroun)*\n` +
-            `• Trophées : tape \`${p}trophees\` pour voir tes badges !` +
+            `• Saison n° : *#${cur.number}* (${daysActive} jour${daysActive > 1 ? 's' : ''})\n` +
+            `• Renouvellement auto : *chaque 1er du mois à 00h00*\n\n` +
+            `🏟️ *QUALIFIÉS GRANDE FINALE MENSUELLE (${tickets.length}/4) :*\n` +
+            `${slotLines.join('\n')}\n` +
+            monthlyStatus +
             hallBlock
         );
         return;
@@ -2018,8 +2077,7 @@ export async function handleIncomingMessage({
 
       case 'trophees':
       case 'trophées':
-      case 'trophee':
-      case 'badges': {
+      case 'trophee': {
         const targetJid = (mentionedJids[0] || senderJid).replace(/:\d+@/, '@');
         const trophies = await scoreRepository.getPlayerTrophies(targetJid);
         if (trophies.length === 0) {

@@ -1503,4 +1503,56 @@ test('5 nouveaux jeux (#21-#25) + Quiz Mort Subite + Vote Groupe VoA + Nouveaux 
 
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: '!succes', gameManager, sendMessage });
   assert.ok(sent.at(-1).text.includes('SUCCÈS & BADGES'));
+
+  // 8. Choc des 4 Champions Hebdo -> Grande Finale Mensuelle 1v1 -> Vainqueur Mensuel de la Saison !
+  const c1 = '237670000001@s.whatsapp.net';
+  const c2 = '237670000002@s.whatsapp.net';
+  const c3 = '237670000003@s.whatsapp.net';
+  const c4 = '237670000004@s.whatsapp.net';
+  const seasonSt = await scoreRepository.getSeasonState();
+  seasonSt.currentSeason.weeklyChampions = [];
+  seasonSt.currentSeason.monthlyChampion = null;
+  seasonSt.currentSeason.monthlyFinaleLaunched = false;
+  await scoreRepository.saveSeasonState(seasonSt);
+
+  await scoreRepository.recordSeasonWeeklyChampion({ weekKey: '2026-W49', champion: { jid: c1, name: 'Champ1', totalPts: 20 } });
+  await scoreRepository.recordSeasonWeeklyChampion({ weekKey: '2026-W50', champion: { jid: c2, name: 'Champ2', totalPts: 18 } });
+  // Si Champ1 gagne une 2e semaine, son dauphin Champ3 récupère le 3e ticket !
+  await scoreRepository.recordSeasonWeeklyChampion({ weekKey: '2026-W51', champion: { jid: c1, name: 'Champ1', totalPts: 25 }, runnerUp: { jid: c3, name: 'Champ3', totalPts: 15 } });
+  await scoreRepository.recordSeasonWeeklyChampion({ weekKey: '2026-W52', champion: { jid: c4, name: 'Champ4', totalPts: 22 } });
+
+  const finalists = await scoreRepository.getMonthlyFinaleCompetitors(groupJid);
+  assert.equal(finalists.length, 4);
+  assert.deepEqual(finalists.map((f) => f.jid), [c1, c2, c3, c4]);
+
+  // !saison affiche les 4 qualifiés de la Grande Finale Mensuelle
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c1, senderName: 'Champ1', text: '!saison', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('QUALIFIÉS GRANDE FINALE MENSUELLE (4/4)'));
+
+  // Lancement de la Grande Finale Mensuelle en Calcul 1v1 (!saison finale calcul) : Demi 1 (#1 vs #4), Demi 2 (#2 vs #3), puis Finale !
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c1, senderName: 'Champ1', text: '!saison finale calcul', gameManager, sendMessage });
+  const mfSession = gameManager.sessions.get(groupJid);
+  assert.equal(mfSession.isMonthlyFinale, true);
+  // Demi-finale 1 : Champ1 bat Champ4
+  assert.equal(mfSession.activeMatch.p1.jid, c1);
+  assert.equal(mfSession.activeMatch.p2.jid, c4);
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c1, senderName: 'Champ1', text: mfSession.activeQuestion.answer, gameManager, sendMessage });
+  clearTimeout(mfSession.nextRoundTimer);
+  await gameManager.tournament.startNextMatch(mfSession);
+  // Demi-finale 2 : Champ2 bat Champ3
+  assert.equal(mfSession.activeMatch.p1.jid, c2);
+  assert.equal(mfSession.activeMatch.p2.jid, c3);
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c2, senderName: 'Champ2', text: mfSession.activeQuestion.answer, gameManager, sendMessage });
+  clearTimeout(mfSession.nextRoundTimer);
+  await gameManager.tournament.startNextMatch(mfSession);
+  // Grande Finale Mensuelle : Champ1 bat Champ2 -> Sacré Vainqueur Mensuel de la Saison !
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c1, senderName: 'Champ1', text: mfSession.activeQuestion.answer, gameManager, sendMessage });
+  clearTimeout(mfSession.nextRoundTimer);
+  await gameManager.tournament.startNextMatch(mfSession);
+
+  const afterCrown = await scoreRepository.getSeasonState();
+  assert.equal(afterCrown.currentSeason.monthlyChampion?.jid, c1);
+  assert.ok(sent.some((m) => m.text.includes('GRAND VAINQUEUR MENSUEL DE LA SAISON')));
+  const c1Trophies = await scoreRepository.getPlayerTrophies(c1);
+  assert.ok(c1Trophies.some((t) => t.label.includes('Vainqueur Mensuel')));
 });

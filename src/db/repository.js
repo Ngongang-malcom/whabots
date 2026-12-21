@@ -76,6 +76,9 @@ class ScoreRepository {
         name: formatMonthlySeasonName(getCameroonMonthKey()),
         monthKey: getCameroonMonthKey(),
         startedAt: new Date().toISOString(),
+        weeklyChampions: [], // Jusqu'à 4 vainqueurs hebdo qualifiés pour la Grande Finale Mensuelle
+        monthlyChampion: null, // Vainqueur Mensuel de la Saison (issu du duel des 4 champions hebdo)
+        monthlyFinaleLaunched: false,
       },
       history: [],
       trophiesByPlayer: {},
@@ -1345,13 +1348,22 @@ class ScoreRepository {
         .eq('key', 'bot::seasons')
         .maybeSingle();
       if (!error && data?.value && typeof data.value === 'object') {
+        const loadedCur = data.value.currentSeason || this.memorySeasons.currentSeason;
         this.memorySeasons = {
-          currentSeason: data.value.currentSeason || this.memorySeasons.currentSeason,
+          currentSeason: {
+            ...loadedCur,
+            weeklyChampions: Array.isArray(loadedCur.weeklyChampions) ? loadedCur.weeklyChampions : [],
+            monthlyChampion: loadedCur.monthlyChampion || null,
+            monthlyFinaleLaunched: Boolean(loadedCur.monthlyFinaleLaunched),
+          },
           history: Array.isArray(data.value.history) ? data.value.history : [],
           trophiesByPlayer: data.value.trophiesByPlayer || {},
         };
       }
       this.seasonsLoaded = true;
+    }
+    if (!Array.isArray(this.memorySeasons.currentSeason.weeklyChampions)) {
+      this.memorySeasons.currentSeason.weeklyChampions = [];
     }
     return this.memorySeasons;
   }
@@ -1383,12 +1395,204 @@ class ScoreRepository {
   }
 
   /**
+   * Enregistre le champion d'un tournoi hebdomadaire parmi les 4 qualifiés de la Grande Finale Mensuelle.
+   * Si ce joueur a déjà un ticket ce mois-ci, qualifie son dauphin (#2 de la semaine) pour garantir 4 finalistes distincts.
+   */
+  async recordSeasonWeeklyChampion({ weekKey, champion, runnerUp = null }) {
+    if (!champion?.jid) return null;
+    const state = await this.getSeasonState();
+    const list = Array.isArray(state.currentSeason.weeklyChampions)
+      ? state.currentSeason.weeklyChampions
+      : [];
+    if (list.some((w) => w.weekKey === weekKey)) return list;
+
+    const existingJids = new Set(list.map((w) => w.jid));
+    const cleanChampJid = String(champion.jid).replace(/:\d+@/, '@');
+    const cleanRunnerJid = runnerUp?.jid ? String(runnerUp.jid).replace(/:\d+@/, '@') : null;
+
+    let ticketHolder = {
+      jid: cleanChampJid,
+      name: champion.name || cleanChampJid.split('@')[0],
+      totalPts: champion.totalPts || 0,
+      qualifiedAs: 'champion',
+    };
+
+    if (existingJids.has(cleanChampJid) && cleanRunnerJid && !existingJids.has(cleanRunnerJid)) {
+      ticketHolder = {
+        jid: cleanRunnerJid,
+        name: runnerUp.name || cleanRunnerJid.split('@')[0],
+        totalPts: runnerUp.totalPts || 0,
+        qualifiedAs: 'dauphin',
+      };
+    }
+
+    const nextSlot = list.length + 1;
+    if (nextSlot <= 4) {
+      list.push({
+        slot: nextSlot,
+        weekKey,
+        winnerJid: cleanChampJid,
+        winnerName: champion.name || cleanChampJid.split('@')[0],
+        jid: ticketHolder.jid,
+        name: ticketHolder.name,
+        totalPts: ticketHolder.totalPts,
+        qualifiedAs: ticketHolder.qualifiedAs,
+      });
+      state.currentSeason.weeklyChampions = list;
+      await this.saveSeasonState(state);
+    }
+    return list;
+  }
+
+  /**
+   * Retourne les 4 finalistes (ou 2 minimum) pour la Grande Finale Mensuelle de la Saison.
+   * Priorise les vainqueurs des 4 tournois hebdo, complétés au besoin par le classement de la saison.
+   */
+  async getMonthlyFinaleCompetitors(groupJid = null) {
+    const state = await this.getSeasonState();
+    const weeklyTickets = state.currentSeason.weeklyChampions || [];
+    const seen = new Set();
+    const competitors = [];
+
+    for (const w of weeklyTickets) {
+      if (w?.jid && !seen.has(w.jid) && competitors.length < 4) {
+        seen.add(w.jid);
+        competitors.push({
+          jid: w.jid,
+          name: w.name,
+          label: `Champion Semaine ${w.slot}`,
+        });
+      }
+    }
+
+    if (competitors.length < 4) {
+      const fallbackRows = groupJid
+        ? await this.getGroupLeaderboard(groupJid, 10).catch(() => [])
+        : await this.getGlobalLeaderboard(10).catch(() => []);
+      for (const r of fallbackRows || []) {
+        const clean = String(r.player_jid || '').replace(/:\d+@/, '@');
+        const pts = r.points ?? r.total_points ?? 0;
+        if (clean && pts > 0 && !seen.has(clean) && competitors.length < 4) {
+          seen.add(clean);
+          competitors.push({
+            jid: clean,
+            name: r.display_name || clean.split('@')[0],
+            label: 'Repêché Classement Saison',
+          });
+        }
+      }
+    }
+
+    return competitors;
+  }
+
+  /**
+   * Couronne officiellement le Vainqueur Mensuel de la Saison (gagnant du choc des 4 Champions Hebdo).
+   */
+  async crownMonthlySeasonChampion({ jid, name }) {
+    const clean = String(jid || '').replace(/:\d+@/, '@');
+    if (!clean) return null;
+
+    const state = await this.getSeasonState();
+    const seasonName = state.currentSeason.name;
+    const champObj = {
+      jid: clean,
+      name: name || clean.split('@')[0],
+      seasonNumber: state.currentSeason.number,
+      seasonName,
+      crownedAt: new Date().toISOString(),
+    };
+
+    state.currentSeason.monthlyChampion = champObj;
+    if (!state.trophiesByPlayer[clean]) state.trophiesByPlayer[clean] = [];
+    const label = `Vainqueur Mensuel — ${seasonName}`;
+    if (!state.trophiesByPlayer[clean].some((t) => t.label === label)) {
+      state.trophiesByPlayer[clean].push({
+        badge: '👑',
+        label,
+        seasonNumber: state.currentSeason.number,
+        scope: 'monthly_champion',
+        rank: 1,
+        awardedAt: champObj.crownedAt,
+      });
+    }
+    await this.saveSeasonState(state);
+
+    const { prevXp, nextXp } = await this.addPlayerXp(clean, 25);
+    this.notifyIfLevelUp({ groupJid: null, playerJid: clean, playerName: champObj.name, prevXp, nextXp });
+    return champObj;
+  }
+
+  /**
+   * Vérifie si les 4 Champions Hebdo sont connus (ou si c'est le dernier soir du mois à 20h00+)
+   * pour déclencher automatiquement la Grande Finale Mensuelle 1v1 !
+   */
+  async checkMonthlyChampionsFinaleSchedule(now = new Date()) {
+    const state = await this.getSeasonState();
+    const cur = state.currentSeason;
+    if (cur.monthlyChampion || cur.monthlyFinaleLaunched) return null;
+
+    const tickets = cur.weeklyChampions || [];
+    const uniqueTickets = new Set(tickets.map((t) => t.jid)).size;
+    if (uniqueTickets < 2) return null;
+
+    const { totalMinutes, dateKey } = getCameroonClock(now);
+    const tomorrowMonthKey = getCameroonMonthKey(new Date(now.getTime() + 24 * 3600 * 1000));
+    const isLastDayOfMonth = tomorrowMonthKey !== (cur.monthKey || getCameroonMonthKey(now));
+
+    const readyByFourWeeks = tickets.length >= 4 && totalMinutes >= 20 * 60 && totalMinutes <= 21 * 60;
+    const readyByMonthEnd = isLastDayOfMonth && totalMinutes >= 20 * 60 && totalMinutes <= 21 * 60;
+
+    if (!readyByFourWeeks && !readyByMonthEnd) return null;
+
+    const enabledGroups = (await this.getWeeklyEnabledGroups()).filter((g) => g && g.endsWith('@g.us'));
+    if (enabledGroups.length === 0) return null;
+
+    cur.monthlyFinaleLaunched = true;
+    cur.monthlyFinaleDate = dateKey;
+    await this.saveSeasonState(state);
+
+    const competitors = await this.getMonthlyFinaleCompetitors();
+    const listTxt = competitors
+      .map((c, idx) => `${idx + 1}. *${c.name}* _(${c.label})_`)
+      .join('\n');
+
+    return {
+      type: 'monthly_finale',
+      seasonName: cur.name,
+      competitors,
+      targetGroups: enabledGroups,
+      announcement:
+        `👑🔥 *GRANDE FINALE MENSUELLE DE LA ${cur.name.toUpperCase()} !*\n\n` +
+        `Les vainqueurs des Tournois Hebdomadaires s'affrontent maintenant en *1v1 élimination directe* pour sacrer le *VAINQUEUR MENSUEL DE LA SAISON* !\n\n` +
+        `⚔️ *Les Champions en lice :*\n${listTxt}\n\n` +
+        `🏆 *À la clé :* Titre suprême de *Vainqueur Mensuel de la Saison*, Trophée *👑*, *+25 XP permanents* et avantages VIP toute la saison suivante !`,
+    };
+  }
+
+  /**
    * Clôture la saison en cours, attribue les trophées au Top 3 Global + Top 3 par groupe,
    * archive le Hall of Fame, et remet les scores à zéro pour la nouvelle saison.
    */
   async startNewSeason(customName = '') {
     const state = await this.getSeasonState();
     const ended = state.currentSeason;
+
+    // Si aucun Vainqueur Mensuel n'a encore été couronné via le duel 1v1, départage parmi les Champions Hebdo
+    if (!ended.monthlyChampion && Array.isArray(ended.weeklyChampions) && ended.weeklyChampions.length > 0) {
+      const counts = new Map();
+      for (const w of ended.weeklyChampions) {
+        const key = w.winnerJid || w.jid;
+        const cur = counts.get(key) || { jid: key, name: w.winnerName || w.name, wins: 0, pts: 0 };
+        cur.wins += 1;
+        cur.pts += w.totalPts || 0;
+        counts.set(key, cur);
+      }
+      const bestWeekly = [...counts.values()].sort((a, b) => b.wins - a.wins || b.pts - a.pts)[0];
+      if (bestWeekly) {
+        await this.crownMonthlySeasonChampion({ jid: bestWeekly.jid, name: bestWeekly.name });
+      }
+    }
 
     const globalTop3 = (await this.getGlobalLeaderboard(3)).filter((r) => r.total_points > 0);
     const globalBadges = [
@@ -1466,6 +1670,9 @@ class ScoreRepository {
       name: (customName || '').trim() || formatMonthlySeasonName(monthKey),
       monthKey,
       startedAt: new Date().toISOString(),
+      weeklyChampions: [],
+      monthlyChampion: null,
+      monthlyFinaleLaunched: false,
     };
 
     await this.saveSeasonState(state);
@@ -1893,7 +2100,9 @@ class ScoreRepository {
         (a, b) => (b.phasePts || 0) - (a.phasePts || 0) || (b.totalPts || 0) - (a.totalPts || 0)
       );
       const champion = ranked[0] || null;
+      const runnerUp = ranked[1] || null;
       const endedWeekKey = state.weekKey;
+      let seasonTickets = [];
 
       if (champion && champion.totalPts > 0) {
         await this.awardTrophy(champion.jid, {
@@ -1903,6 +2112,12 @@ class ScoreRepository {
           rank: 1,
           points: champion.totalPts,
         });
+        seasonTickets =
+          (await this.recordSeasonWeeklyChampion({
+            weekKey: endedWeekKey,
+            champion,
+            runnerUp: runnerUp && runnerUp.totalPts > 0 ? runnerUp : null,
+          })) || [];
       }
 
       const nextState = createEmptyWeeklyState(now);
@@ -1919,12 +2134,17 @@ class ScoreRepository {
 
       await this.saveWeeklyTournamentState(nextState);
 
+      const ticketLine =
+        champion && seasonTickets.length > 0
+          ? `\n🎟️ *Qualification Finale Mensuelle (${seasonTickets.length}/4) :* les 4 Champions Hebdo s'affronteront en 1v1 pour sacrer le *Vainqueur Mensuel de la Saison* !`
+          : '';
+
       const announcement = champion
         ? `🏆🎉 *FIN DU TOURNOI HEBDOMADAIRE (${endedWeekKey}) !*\n\n` +
           `👑 *GRAND CHAMPION DE LA SEMAINE :* *${champion.name}* (*${champion.totalPts} pts*) !\n` +
-          `🎖️ Il/elle remporte le trophée permanent *🏆 Champion Hebdo (${endedWeekKey})* !\n\n` +
-          `🚀 *Nouvelle semaine (${weekKey}) lancée automatiquement !* Les *Qualifications* (Lundi → Jeudi) sont ouvertes — tape \`!hebdo\` pour suivre !`
-        : `🚀 *NOUVEAU TOURNOI HEBDOMADAIRE (${weekKey}) LANCÉ !*\nLes *Qualifications* (Lundi → Jeudi) sont ouvertes — joue aux jeux du groupe et tape \`!hebdo\` !`;
+          `🎖️ Il/elle remporte le trophée permanent *🏆 Champion Hebdo (${endedWeekKey})* !${ticketLine}\n\n` +
+          `🚀 *Nouvelle semaine (${weekKey}) lancée automatiquement !* Les *Qualifications* (Lundi → Jeudi) sont ouvertes — tape \`!hebdo moi\` pour t'inscrire !`
+        : `🚀 *NOUVEAU TOURNOI HEBDOMADAIRE (${weekKey}) LANCÉ !*\nLes *Qualifications* (Lundi → Jeudi) sont ouvertes — tape \`!hebdo moi\` pour t'inscrire !`;
 
       return { type: 'new_week', champion, announcement, targetGroups };
     }
@@ -2133,45 +2353,60 @@ class ScoreRepository {
       customTitle = data?.custom_title || null;
     }
 
-    const weeklyState = await this.getWeeklyTournamentState().catch(() => null);
+    const [weeklyState, seasonState] = await Promise.all([
+      this.getWeeklyTournamentState().catch(() => null),
+      this.getSeasonState().catch(() => null),
+    ]);
     const cleanPlayer = String(playerJid || '').replace(/:\d+@/, '@');
     const isWeeklyChampion = Boolean(
       weeklyState?.history?.[0]?.champion?.jid &&
         String(weeklyState.history[0].champion.jid).replace(/:\d+@/, '@') === cleanPlayer
     );
-    const canCustomTitle = isGroupTop3 || isGlobalTop3 || isWeeklyChampion || lb.canCustomTitle;
+    const reigningMonthlyJid =
+      seasonState?.currentSeason?.monthlyChampion?.jid ||
+      seasonState?.history?.[0]?.monthlyChampion?.jid ||
+      null;
+    const isMonthlyChampion = Boolean(
+      reigningMonthlyJid && String(reigningMonthlyJid).replace(/:\d+@/, '@') === cleanPlayer
+    );
+    const canCustomTitle =
+      isGroupTop3 || isGlobalTop3 || isWeeklyChampion || isMonthlyChampion || lb.canCustomTitle;
 
     const groupBadges = { 1: '👑 Roi/Reine du Groupe', 2: '⚔️ Vice-Champion', 3: '🔥 Élite du Groupe' };
     const globalBadges = { 1: '🌟 #1 Global', 2: '💎 #2 Global', 3: '🔥 #3 Global' };
 
     const badges = [];
+    if (isMonthlyChampion) badges.push('👑 Vainqueur Mensuel de la Saison');
     if (isWeeklyChampion) badges.push('🏟️ Champion de la Semaine');
     if (globalRank) badges.push(globalBadges[globalRank]);
     if (groupRank) badges.push(groupBadges[groupRank]);
     if (league.tierIdx >= 1) badges.push(league.title);
     if (customTitle && canCustomTitle) badges.push(`✨ ${customTitle}`);
 
-    // Avantages cumulés : Rang Top 3 + Champion Hebdo + Ligue du joueur :
+    // Avantages cumulés : Rang Top 3 + Vainqueur Mensuel + Champion Hebdo + Ligue du joueur :
     const maxQuizSecondChances =
       (groupRank === 1 ? 2 : groupRank === 2 ? 1 : 0) +
+      (isMonthlyChampion ? 2 : 0) +
       (isWeeklyChampion ? 1 : 0) +
       lb.bonusSecondChances;
     const hasHintProtection =
-      globalRank === 1 || globalRank === 2 || isWeeklyChampion || lb.hasHintProtection;
+      globalRank === 1 || globalRank === 2 || isWeeklyChampion || isMonthlyChampion || lb.hasHintProtection;
     const maxJokers =
       1 +
       (groupRank === 1 ? 1 : 0) +
       (globalRank === 1 ? 1 : 0) +
+      (isMonthlyChampion ? 1 : 0) +
       (isWeeklyChampion ? 1 : 0) +
       lb.bonusJokers;
 
     return {
       groupRank,
       globalRank,
-      isGroupTop3: isGroupTop3 || isWeeklyChampion,
+      isGroupTop3: isGroupTop3 || isWeeklyChampion || isMonthlyChampion,
       isGlobalTop3,
-      isGlobalFirst,
+      isGlobalFirst: isGlobalFirst || isMonthlyChampion,
       isWeeklyChampion,
+      isMonthlyChampion,
       canCustomTitle,
       league,
       customTitle,

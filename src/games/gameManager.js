@@ -2003,6 +2003,47 @@ export class GameManager {
     return true;
   }
 
+  /**
+   * Lance la Grande Finale Mensuelle 1v1 opposant les 4 vainqueurs des Tournois Hebdomadaires de la saison.
+   */
+  async startMonthlyChampionsFinale(
+    groupJid,
+    groupName,
+    competitors = [],
+    { mode = 'quiz', seasonName = '' } = {}
+  ) {
+    if (!(await this.ensureNoActiveGame(groupJid))) return false;
+    if (!Array.isArray(competitors) || competitors.length < 2) {
+      await this.sendMessage(
+        groupJid,
+        `⚠️ Il faut au moins *2 Champions Hebdo* (ou joueurs classés cette saison) pour lancer la *Grande Finale Mensuelle* !`
+      );
+      return false;
+    }
+
+    const session = {
+      type: 'tournoi',
+      mode: mode === 'calcul' ? 'calcul' : 'quiz',
+      isMonthlyFinale: true,
+      seasonName: seasonName || 'Saison',
+      status: 'active',
+      groupJid,
+      groupName,
+      minPlayers: 2,
+      participants: competitors.slice(0, 4).map((c) => ({ jid: c.jid, name: c.name })),
+      scores: new Map(),
+      roundActive: true,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    this.sessions.set(groupJid, session);
+    await this.tournament.launchTournament(session);
+    return true;
+  }
+
   // =========================================================================
   // 7. ACTION OU VÉRITÉ (MULTI-JOUEURS HOT — MIN 2 JOUEURS)
   // =========================================================================

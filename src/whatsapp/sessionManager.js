@@ -700,4 +700,24 @@ export class SessionManager {
     if (runtime.gameManager.hasActiveGame(groupJid)) return false;
     return runtime.gameManager.startDailyChallenge(groupJid, groupName, { isAutoBroadcast: true });
   }
+
+  /**
+   * Lance automatiquement la Grande Finale Mensuelle des 4 Champions Hebdo dans un groupe du tournoi.
+   */
+  async autoStartMonthlyChampionsFinale(groupJid, competitors = [], seasonName = '') {
+    const runtime = [...this.sessions.values()].find((s) => s.connected && s.sock && !s.stopped);
+    if (!runtime?.gameManager || !groupJid?.endsWith('@g.us')) return false;
+    if (runtime.gameManager.hasActiveGame(groupJid)) return false;
+
+    let groupName = 'Groupe WhatsApp';
+    try {
+      const metadata = await runtime.sock.groupMetadata(groupJid);
+      if (metadata?.subject) groupName = metadata.subject;
+    } catch {}
+
+    return runtime.gameManager.startMonthlyChampionsFinale(groupJid, groupName, competitors, {
+      mode: 'quiz',
+      seasonName,
+    });
+  }
 }

@@ -67,6 +67,23 @@ async function checkScheduledCompetitions() {
         }
       }
     }
+
+    // Choc des 4 Champions Hebdo -> Grande Finale Mensuelle de la Saison (auto dès les 4 champions réunis ou dernier soir du mois à 20h00)
+    const monthlyFinaleEvent = await scoreRepository.checkMonthlyChampionsFinaleSchedule();
+    if (monthlyFinaleEvent?.announcement && enabledGroups.length > 0) {
+      console.log(`👑 Grande Finale Mensuelle lancée automatiquement (${monthlyFinaleEvent.seasonName})`);
+      for (const gJid of enabledGroups) {
+        if (isGroupPaused(gJid)) continue;
+        await sessionManager.broadcastToGroupAll(gJid, monthlyFinaleEvent.announcement).catch(() => {});
+        await sessionManager
+          .autoStartMonthlyChampionsFinale(
+            gJid,
+            monthlyFinaleEvent.competitors,
+            monthlyFinaleEvent.seasonName
+          )
+          .catch(() => {});
+      }
+    }
   } catch (err) {
     console.error('Erreur vérification compétitions automatiques :', err?.message || err);
   }

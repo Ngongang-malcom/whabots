@@ -45,7 +45,14 @@ export class TournamentController {
   }
 
   async launchTournament(session) {
-    session.competitors = shuffle(session.participants.map((p) => ({ jid: p.jid, name: p.name })));
+    // En Grande Finale Mensuelle des 4 Champions Hebdo, conserve l'ordre des têtes de série (#1 vs #4, #2 vs #3)
+    const rawList = session.participants.map((p) => ({ jid: p.jid, name: p.name }));
+    session.competitors =
+      session.isMonthlyFinale && rawList.length === 4
+        ? [rawList[0], rawList[3], rawList[1], rawList[2]]
+        : session.isMonthlyFinale
+          ? rawList
+          : shuffle(rawList);
     session.roundIndex = 1;
     session.currentMatches = [];
     session.nextRoundWinners = [];
@@ -53,12 +60,19 @@ export class TournamentController {
     session.activeMatch = null;
     session.activeQuestion = null;
 
+    const titleLine = session.isMonthlyFinale
+      ? `👑🔥 *GRANDE FINALE MENSUELLE DES CHAMPIONS — ${session.seasonName || 'SAISON'} !*`
+      : `🏟️ *TOURNOI À ÉLIMINATION DIRECTE LANCÉ !*`;
+    const rewardLine = session.isMonthlyFinale
+      ? `🏆 Enjeu : Titre de *Vainqueur Mensuel de la Saison* + *+5 pts* + *+25 XP* + Trophée *👑* !`
+      : `🏆 Récompense : *+2 pts* + Trophée permanent *🏟️ Vainqueur Tournoi* !`;
+
     await this.gm.sendMessage(
       session.groupJid,
-      `🏟️ *TOURNOI À ÉLIMINATION DIRECTE LANCÉ !*\n` +
+      `${titleLine}\n` +
         `🎮 Discipline : *${session.mode === 'calcul' ? '🧮 Calcul Mental' : '🎯 Quiz Afrique & Cameroun'}*\n` +
-        `👥 Participants : *${session.competitors.length} joueurs*\n` +
-        `🏆 Récompense : *+2 pts* + Trophée permanent *🏟️ Vainqueur Tournoi* !`,
+        `👥 Finalistes : *${session.competitors.length} champions*\n` +
+        rewardLine,
       session.competitors.map((c) => c.jid)
     );
 
@@ -69,7 +83,7 @@ export class TournamentController {
     if (!this.gm.sessions.has(session.groupJid)) return;
     this.gm.clearTimers(session);
 
-    const pool = shuffle(session.competitors);
+    const pool = session.isMonthlyFinale ? [...session.competitors] : shuffle(session.competitors);
     if (pool.length <= 1) {
       await this.concludeTournament(session, pool[0] || null);
       return;
@@ -272,6 +286,33 @@ export class TournamentController {
 
     if (!champion) {
       await this.gm.sendMessage(session.groupJid, `🏟️ Tournoi terminé sans vainqueur.`);
+      return;
+    }
+
+    if (session.isMonthlyFinale) {
+      await scoreRepository.recordCorrectAnswer({
+        groupJid: session.groupJid,
+        groupName: session.groupName,
+        playerJid: champion.jid,
+        playerName: champion.name,
+        gameType: 'tournoi',
+        points: 5,
+      });
+      const crowned = await scoreRepository.crownMonthlySeasonChampion({
+        jid: champion.jid,
+        name: champion.name,
+      });
+      await this.gm.sendMessage(
+        session.groupJid,
+        `👑🏆🎉 *VAINQUEUR MENSUEL DE LA ${(crowned?.seasonName || session.seasonName || 'SAISON').toUpperCase()} !*\n\n` +
+          `Au terme du choc des Champions Hebdomadaires, ${mentionTag(champion.jid)} est sacré(e) *GRAND VAINQUEUR MENSUEL DE LA SAISON* ! 🔥👑\n\n` +
+          `🎁 *Récompenses suprêmes :*\n` +
+          `• 👑 Trophée permanent *Vainqueur Mensuel — ${crowned?.seasonName || 'Saison'}*\n` +
+          `• ⭐ *+5 pts* au classement & *+25 XP permanents* bonus\n` +
+          `• 🛡️ Avantages VIP Champion Mensuel actifs toute la saison suivante !`,
+        [champion.jid]
+      );
+      this.gm.sendMoodSticker(session.groupJid, 'bravo', { force: true });
       return;
     }
 

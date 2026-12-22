@@ -1110,20 +1110,123 @@ test('Saisons & Trophées, Réglages par groupe (!config), Tournoi élimination 
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: ownerJid, senderName: 'Malcolm', text: '!config temps quiz 25', gameManager, sendMessage });
   assert.ok(sent.at(-1).text.includes('25s'));
 
-  // 2. Mini-Tournoi Multi-Jeux complet (!tournoi, 4 joueurs -> Demis Bo5 -> Petite Finale Bo3 -> Grande Finale Bo7 -> Podium 🥇🥈🥉 !)
+  // 2. Mini-Tournoi Multi-Jeux en 2 Phases (!tournoi, 5 joueurs -> Phase 1 Qualifs 5 jeux + Départage ex-æquo -> Phase 2 Demis Bo5 avec Départage Juste Prix à 2-2 -> Petite Finale Bo3 -> Grande Finale Bo7 -> Podium 🥇🥈🥉 !)
+  const p5 = '237640000005@s.whatsapp.net';
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p1, senderName: 'P1', text: '!tournoi', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p2, senderName: 'P2', text: 'moi', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p3, senderName: 'P3', text: 'moi', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p4, senderName: 'P4', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p5, senderName: 'P5', text: 'moi', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p1, senderName: 'P1', text: 'prêt', gameManager, sendMessage });
 
   const tSession = gameManager.sessions.get(groupJid);
   assert.equal(tSession.type, 'tournoi');
   assert.equal(tSession.mode, 'multi');
-  assert.equal(tSession.currentMatches.length, 2);
+  assert.equal(tSession.phase, 'qualif');
 
   const seenDisciplines = new Set();
-  // Joue toutes les manches (Demi 1 en 3 pts + Demi 2 en 3 pts + Petite Finale en 2 pts + Grande Finale en 4 pts = 12 manches)
+  // Phase 1 : 5 manches sur 5 jeux différents (P1 gagne 3 pts, P2 1 pt, P3 1 pt -> P4 et P5 ex-æquo à 0 pt pour la 4e place !)
+  const qualifWinners = [
+    { jid: p1, name: 'P1' },
+    { jid: p2, name: 'P2' },
+    { jid: p3, name: 'P3' },
+    { jid: p1, name: 'P1' },
+    { jid: p1, name: 'P1' },
+  ];
+  for (let qIdx = 0; qIdx < 5; qIdx++) {
+    assert.equal(tSession.phase, 'qualif');
+    assert.ok(tSession.activeQuestion);
+    seenDisciplines.add(tSession.activeQuestion.type);
+    const w = qualifWinners[qIdx];
+    await handleIncomingMessage({
+      chatJid: groupJid,
+      groupName: 'Mega',
+      senderJid: w.jid,
+      senderName: w.name,
+      text: String(tSession.activeQuestion.answer),
+      gameManager,
+      sendMessage,
+    });
+    gameManager.clearTimers(tSession);
+    await gameManager.tournament.sendNextQualifQuestion(tSession);
+  }
+
+  // Phase 1b : Égalité à la 4e place entre P4 et P5 -> manche de départage automatique !
+  assert.equal(tSession.phase, 'qualif_tiebreak');
+  assert.equal(tSession.tiebreakCandidates.length, 2);
+  // P1 (déjà qualifié) ne peut pas répondre à la place des ex-æquo
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Mega',
+    senderJid: p1,
+    senderName: 'P1',
+    text: String(tSession.activeQuestion.answer),
+    gameManager,
+    sendMessage,
+  });
+  assert.equal(tSession.tiebreakWinners.length, 0);
+  // P4 remporte le départage et décroche le 4e billet !
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Mega',
+    senderJid: p4,
+    senderName: 'P4',
+    text: String(tSession.activeQuestion.answer),
+    gameManager,
+    sendMessage,
+  });
+  gameManager.clearTimers(tSession);
+  await gameManager.tournament.sendQualifTiebreakQuestion(tSession);
+
+  // Phase 2 : Tableau 1v1 Multi-Jeux (Demi 1 #1 P1 vs #4 P4, Demi 2 #2 P2 vs #3 P3)
+  assert.equal(tSession.phase, 'bracket');
+  assert.equal(tSession.currentMatches.length, 2);
+
+  // Dans la Demi 1 (objectif 3 pts), on pousse le score à 2-2 pour déclencher la manche décisive de départage Juste Prix !
+  for (const scorer of [tSession.activeMatch.p1, tSession.activeMatch.p2, tSession.activeMatch.p1, tSession.activeMatch.p2]) {
+    await handleIncomingMessage({
+      chatJid: groupJid,
+      groupName: 'Mega',
+      senderJid: scorer.jid,
+      senderName: scorer.name,
+      text: String(tSession.activeQuestion.answer),
+      gameManager,
+      sendMessage,
+    });
+    gameManager.clearTimers(tSession);
+    await gameManager.tournament.sendMatchQuestion(tSession);
+  }
+  assert.equal(tSession.activeMatch.s1, 2);
+  assert.equal(tSession.activeMatch.s2, 2);
+  assert.equal(tSession.activeQuestion.type, 'justeprix_tiebreak');
+  seenDisciplines.add(tSession.activeQuestion.type);
+
+  // P2 du duel propose un prix éloigné (+1500 FCFA), P1 du duel propose un prix très proche (+100 FCFA) -> P1 gagne 3-2 !
+  const exactPrice = tSession.activeQuestion.price;
+  const d1 = tSession.activeMatch.p1;
+  const d2 = tSession.activeMatch.p2;
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Mega',
+    senderJid: d2.jid,
+    senderName: d2.name,
+    text: String(exactPrice + 1500),
+    gameManager,
+    sendMessage,
+  });
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Mega',
+    senderJid: d1.jid,
+    senderName: d1.name,
+    text: String(exactPrice + 100),
+    gameManager,
+    sendMessage,
+  });
+  gameManager.clearTimers(tSession);
+  await gameManager.tournament.startNextMatch(tSession);
+
+  // Joue le reste des matchs (Demi 2 en 3 pts + Petite Finale en 2 pts + Grande Finale en 4 pts)
   for (let step = 0; step < 20 && gameManager.hasActiveGame(groupJid); step++) {
     const s = gameManager.sessions.get(groupJid);
     assert.ok(s && s.activeMatch && s.activeQuestion);
@@ -1150,7 +1253,8 @@ test('Saisons & Trophées, Réglages par groupe (!config), Tournoi élimination 
     }
   }
   assert.equal(gameManager.hasActiveGame(groupJid), false);
-  assert.ok(seenDisciplines.size >= 3, `Le tournoi Multi-Jeux doit alterner plusieurs jeux (vu: ${[...seenDisciplines].join(',')})`);
+  assert.equal(seenDisciplines.size, 6, `Les 6 épreuves Multi-Jeux + Départage doivent être jouées (vu: ${[...seenDisciplines].join(',')})`);
+  assert.ok(sent.some((m) => m.text.includes('ÉPREUVE DE DÉPARTAGE')));
   assert.ok(sent.some((m) => m.text.includes('PETITE FINALE')));
   assert.ok(sent.some((m) => m.text.includes('GRAND CHAMPION DU TOURNOI') && m.text.includes('3e Place')));
 

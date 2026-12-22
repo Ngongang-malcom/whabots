@@ -1,5 +1,5 @@
 import { ANAGRAM_WORDS } from '../data/anagramWords.js';
-import { BLIND_TEST_SONGS } from '../data/newGamesData.js';
+import { BLIND_TEST_SONGS, JUSTE_PRIX_ITEMS } from '../data/newGamesData.js';
 import { RIDDLES } from '../data/riddles.js';
 import { fetchQuizQuestions } from '../data/triviaApi.js';
 import { scoreRepository } from '../db/repository.js';
@@ -9,7 +9,7 @@ const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 const MULTI_DISCIPLINES = ['quiz', 'calcul', 'anagramme', 'blindtest', 'devinette'];
 
 const DISCIPLINE_LABELS = {
-  multi: '🎲 Multi-Jeux (Quiz • Calcul • Anagrammes • Blind Test • Devinettes)',
+  multi: '🎲 Multi-Jeux (Quiz • Calcul • Anagrammes • Blind Test • Devinettes • Juste Prix)',
   quiz: '🎯 Quiz Afrique & Cameroun',
   calcul: '🧮 Calcul Mental Express',
   anagramme: '🔤 Anagramme Express',
@@ -68,10 +68,11 @@ function targetWinsForStage(playerCount, session) {
 }
 
 /**
- * Moteur de Tournoi Multi-Jeux élaboré (!tournoi [multi|quiz|calcul|rapide]).
- * - Duels en plusieurs manches gagnantes (Quarts Bo3 -> Demis Bo5 -> Petite Finale Bo3 -> Grande Finale Bo7)
- * - 5 disciplines variées qui alternent à chaque point : Quiz, Calcul, Anagramme, Blind Test Afro, Devinette
- * - Petite Finale pour la 3e place (🥉) + Podium complet 🥇🥈🥉
+ * Moteur complet de Tournoi Multi-Jeux en 2 Grandes Phases + Départages Multi-Jeux :
+ * - PHASE 1 : Qualifications Multi-Jeux (5 manches sur 5 jeux différents pour TOUS les inscrits)
+ *   + Manche(s) de Départage automatique si égalité à la frontière du Top 4 / Top 8 !
+ * - PHASE 2 : Carré Final 1v1 Multi-Jeux (Quarts Bo3 -> Demis Bo5 -> Petite Finale Bo3 -> Grande Finale Bo7)
+ *   + Manche Décisive « Le Plus Proche Gagne » (Juste Prix 237 en FCFA) pour départager toute égalité sans tirage au sort !
  */
 export class TournamentController {
   constructor(gameManager) {
@@ -80,13 +81,6 @@ export class TournamentController {
 
   async launchTournament(session) {
     const rawList = session.participants.map((p) => ({ jid: p.jid, name: p.name }));
-    session.competitors =
-      session.isMonthlyFinale && rawList.length === 4
-        ? [rawList[0], rawList[3], rawList[1], rawList[2]]
-        : session.isMonthlyFinale
-          ? rawList
-          : shuffle(rawList);
-
     session.mode = session.mode || 'multi';
     session.roundIndex = 1;
     session.currentMatches = [];
@@ -101,6 +95,11 @@ export class TournamentController {
     session.activeMatch = null;
     session.activeQuestion = null;
 
+    // Les Duels Hebdo / Grande Finale Mensuelle / mode rapide ont déjà leurs qualifiés -> Phase 2 directe
+    const skipQualifPhase = Boolean(
+      session.quickMode || session.isWeeklyDuel || session.isMonthlyFinale || rawList.length < 4
+    );
+
     const titleLine = session.isMonthlyFinale
       ? `👑🔥 *GRANDE FINALE MENSUELLE DES CHAMPIONS — ${session.seasonName || 'SAISON'} !*`
       : session.isWeeklyDuel
@@ -109,7 +108,11 @@ export class TournamentController {
 
     const formatLine = session.quickMode
       ? `⚡ Format Express : *1 point gagnant par duel*`
-      : `📏 Format Élaboré : *Quarts en 2 pts (Bo3)* → *Demis en 3 pts (Bo5)* → *Petite Finale (3e place)* → *Grande Finale en 4 pts (Bo7)* !`;
+      : skipQualifPhase
+        ? `📏 Format : *Demis en 3 pts (Bo5)* → *Petite Finale (3e place)* → *Grande Finale en 4 pts (Bo7)* + *Départage Juste Prix* !`
+        : `📏 *2 Phases complètes :*\n` +
+          `   1️⃣ *Qualifications Multi-Jeux (5 manches = 5 jeux différents)* pour classer & départager tous les joueurs\n` +
+          `   2️⃣ *Phases Finales 1v1 Multi-Jeux* : Demis (3 pts) → Petite Finale (2 pts) → Grande Finale (4 pts) + *Départages Multi-Jeux* !`;
 
     const rewardLine = session.isMonthlyFinale
       ? `🏆 Enjeu : Titre de *Vainqueur Mensuel de la Saison* + *+5 pts* + *+25 XP* + Trophée *👑* !`
@@ -120,26 +123,251 @@ export class TournamentController {
       `${titleLine}\n` +
         `🎮 Épreuves : *${DISCIPLINE_LABELS[session.mode] || DISCIPLINE_LABELS.multi}*\n` +
         `${formatLine}\n` +
-        `👥 Compétiteurs : *${session.competitors.length} joueurs*\n` +
+        `👥 Compétiteurs : *${rawList.length} joueurs*\n` +
         rewardLine,
-      session.competitors.map((c) => c.jid)
+      rawList.map((c) => c.jid)
+    );
+
+    if (!skipQualifPhase) {
+      await this.startQualificationPhase(session, rawList);
+      return;
+    }
+
+    session.phase = 'bracket';
+    session.seededOrder = true;
+    session.competitors =
+      session.isMonthlyFinale && rawList.length === 4
+        ? [rawList[0], rawList[3], rawList[1], rawList[2]]
+        : session.isMonthlyFinale
+          ? rawList
+          : shuffle(rawList);
+
+    await this.startBracketStage(session);
+  }
+
+  // =========================================================================
+  // PHASE 1 : QUALIFICATIONS MULTI-JEUX (5 MANCHES = 5 JEUX DIFFÉRENTS) + DÉPARTAGE EX-ÆQUO
+  // =========================================================================
+  async startQualificationPhase(session, players) {
+    session.phase = 'qualif';
+    session.qualifPlayers = players.map((p) => ({ jid: p.jid, name: p.name }));
+    session.qualifScores = new Map(players.map((p) => [p.jid, 0]));
+    session.qualifDisciplines =
+      session.mode === 'calcul'
+        ? ['calcul', 'calcul', 'calcul', 'calcul', 'calcul']
+        : session.mode === 'quiz'
+          ? ['quiz', 'quiz', 'quiz', 'quiz', 'quiz']
+          : [...MULTI_DISCIPLINES]; // 5 manches sur les 5 jeux différents !
+    session.qualifRoundIndex = 0;
+    session.qualifCutSize = players.length >= 8 ? 8 : 4;
+    session.tiebreakCandidates = null;
+    session.tiebreakSpots = 0;
+    session.tiebreakUsedDisciplines = [];
+
+    await this.sendNextQualifQuestion(session);
+  }
+
+  async sendNextQualifQuestion(session) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+    this.gm.clearTimers(session);
+
+    if (session.qualifRoundIndex >= session.qualifDisciplines.length) {
+      await this.evaluateQualifStandings(session);
+      return;
+    }
+
+    const settings = await scoreRepository.getGroupSettings(session.groupJid);
+    const discipline = session.qualifDisciplines[session.qualifRoundIndex];
+    const q = await this.buildDisciplineQuestion(session, discipline, settings);
+    session.activeQuestion = q;
+    session.matchLocked = false;
+    session.qualifWrongThisRound = new Set();
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🟢 *PHASE 1 : QUALIFICATIONS — Manche ${session.qualifRoundIndex + 1}/${session.qualifDisciplines.length}*\n` +
+        `${q.badge}\n\n` +
+        `${q.prompt}\n\n` +
+        `⚡ _Tous les *${session.qualifPlayers.length} inscrits* jouent ! Le 1er à trouver marque *+1 pt* pour le classement qualificatif ! (⏳ ${q.roundSec}s)_`,
+      session.qualifPlayers.map((p) => p.jid)
+    );
+
+    session.roundTimer = setTimeout(async () => {
+      if (!this.gm.sessions.has(session.groupJid) || session.matchLocked || session.phase !== 'qualif') return;
+      session.matchLocked = true;
+      await this.gm.sendMessage(
+        session.groupJid,
+        `⏰ Temps écoulé ! La réponse était : *${q.displayAnswer}*`
+      );
+      session.qualifRoundIndex += 1;
+      await this.sendNextQualifQuestion(session);
+    }, q.roundSec * 1000);
+  }
+
+  async evaluateQualifStandings(session) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+    this.gm.clearTimers(session);
+
+    const ranked = [...session.qualifPlayers].sort(
+      (a, b) => (session.qualifScores.get(b.jid) || 0) - (session.qualifScores.get(a.jid) || 0)
+    );
+    const cut = Math.min(session.qualifCutSize, ranked.length);
+
+    // Vérifie s'il y a égalité de points à la frontière de qualification (ex: entre le 4e et le 5e !)
+    if (ranked.length > cut) {
+      const boundaryScore = session.qualifScores.get(ranked[cut - 1].jid) || 0;
+      const afterBoundaryScore = session.qualifScores.get(ranked[cut].jid) || 0;
+
+      if (boundaryScore === afterBoundaryScore) {
+        const safelyQualified = ranked.filter(
+          (p) => (session.qualifScores.get(p.jid) || 0) > boundaryScore
+        );
+        const tiedPlayers = ranked.filter(
+          (p) => (session.qualifScores.get(p.jid) || 0) === boundaryScore
+        );
+        const spotsLeft = cut - safelyQualified.length;
+
+        session.phase = 'qualif_tiebreak';
+        session.safelyQualified = safelyQualified;
+        session.tiebreakCandidates = tiedPlayers;
+        session.tiebreakSpots = spotsLeft;
+        session.tiebreakWinners = [];
+
+        await this.gm.sendMessage(
+          session.groupJid,
+          `⚡🔥 *ÉGALITÉ À LA QUALIFICATION (${boundaryScore} pt${boundaryScore > 1 ? 's' : ''}) — PLACE AU DÉPARTAGE MULTI-JEUX !*\n\n` +
+            `👥 En ballottage pour *${spotsLeft} place${spotsLeft > 1 ? 's' : ''}* : ${tiedPlayers.map((p) => mentionTag(p.jid)).join(', ')}\n` +
+            `🎯 _Aucun tirage au sort : plusieurs épreuves vont vous départager à la loyale !_`,
+          tiedPlayers.map((p) => p.jid)
+        );
+
+        await this.sendQualifTiebreakQuestion(session);
+        return;
+      }
+    }
+
+    await this.transitionQualifToBracket(session, ranked.slice(0, cut));
+  }
+
+  async sendQualifTiebreakQuestion(session) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+    this.gm.clearTimers(session);
+
+    if (
+      session.tiebreakWinners.length >= session.tiebreakSpots ||
+      session.tiebreakCandidates.length === 0
+    ) {
+      const finalQualified = [
+        ...(session.safelyQualified || []),
+        ...session.tiebreakWinners,
+      ];
+      await this.transitionQualifToBracket(session, finalQualified);
+      return;
+    }
+
+    const settings = await scoreRepository.getGroupSettings(session.groupJid);
+    const pool =
+      session.mode === 'calcul'
+        ? ['calcul']
+        : session.mode === 'quiz'
+          ? ['quiz']
+          : MULTI_DISCIPLINES.filter((d) => !session.tiebreakUsedDisciplines.includes(d));
+    const usable = pool.length > 0 ? pool : MULTI_DISCIPLINES;
+    const discipline = usable[Math.floor(Math.random() * usable.length)];
+    session.tiebreakUsedDisciplines.push(discipline);
+
+    const q = await this.buildDisciplineQuestion(session, discipline, settings);
+    session.activeQuestion = q;
+    session.matchLocked = false;
+    session.qualifWrongThisRound = new Set();
+
+    const remainingSpots = session.tiebreakSpots - session.tiebreakWinners.length;
+    await this.gm.sendMessage(
+      session.groupJid,
+      `⚡ *ÉPREUVE DE DÉPARTAGE (${remainingSpots} place${remainingSpots > 1 ? 's' : ''} restante${remainingSpots > 1 ? 's' : ''})*\n` +
+        `👥 Joueurs concernés : ${session.tiebreakCandidates.map((p) => mentionTag(p.jid)).join(', ')}\n` +
+        `${q.badge}\n\n` +
+        `${q.prompt}\n\n` +
+        `⚡ _Le 1er parmi les ex-æquo à répondre juste décroche sa qualification ! (⏳ ${q.roundSec}s)_`,
+      session.tiebreakCandidates.map((p) => p.jid)
+    );
+
+    session.roundTimer = setTimeout(async () => {
+      if (!this.gm.sessions.has(session.groupJid) || session.matchLocked || session.phase !== 'qualif_tiebreak') return;
+      session.matchLocked = true;
+      // Si personne ne trouve après le chrono de départage, lance un départage « Le Plus Proche » (Juste Prix) ou prend l'ordre d'inscription
+      const autoPick = session.tiebreakCandidates.shift();
+      if (autoPick) session.tiebreakWinners.push(autoPick);
+      await this.gm.sendMessage(
+        session.groupJid,
+        `⏰ Temps écoulé (Réponse : *${q.displayAnswer}*) ! ${autoPick ? `${mentionTag(autoPick.jid)} avance au bénéfice de l'ancienneté d'inscription.` : ''}`,
+        autoPick ? [autoPick.jid] : []
+      );
+      await this.sendQualifTiebreakQuestion(session);
+    }, q.roundSec * 1000);
+  }
+
+  async transitionQualifToBracket(session, qualified) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+    this.gm.clearTimers(session);
+
+    const standLines = qualified.map(
+      (p, idx) => `#${idx + 1} ${mentionTag(p.jid)} — *${session.qualifScores.get(p.jid) || 0} pt(s)*`
+    );
+
+    // Ordre des têtes de série : #1 vs #4 et #2 vs #3 (ou #1 vs #8, #4 vs #5, #2 vs #7, #3 vs #6)
+    let seeded = [...qualified];
+    if (seeded.length === 4) {
+      seeded = [qualified[0], qualified[3], qualified[1], qualified[2]];
+    } else if (seeded.length === 8) {
+      seeded = [
+        qualified[0], qualified[7],
+        qualified[3], qualified[4],
+        qualified[1], qualified[6],
+        qualified[2], qualified[5],
+      ];
+    }
+
+    session.phase = 'bracket';
+    session.seededOrder = true;
+    session.competitors = seeded;
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🏁 *FIN DES QUALIFICATIONS MULTI-JEUX !*\n\n` +
+        `🏅 *Têtes de série qualifiées :*\n${standLines.join('\n')}\n\n` +
+        `🔥 Place à la *PHASE 2 : DUELS 1v1 MULTI-JEUX* !`,
+      qualified.map((p) => p.jid)
     );
 
     await this.startBracketStage(session);
   }
 
+  // =========================================================================
+  // PHASE 2 : DUELS 1v1 MULTI-JEUX + DÉPARTAGE « LE PLUS PROCHE » (JUSTE PRIX)
+  // =========================================================================
   async startBracketStage(session) {
     if (!this.gm.sessions.has(session.groupJid)) return;
     this.gm.clearTimers(session);
 
-    const pool = session.isMonthlyFinale ? [...session.competitors] : shuffle(session.competitors);
+    const pool =
+      session.isMonthlyFinale || session.seededOrder
+        ? [...session.competitors]
+        : shuffle(session.competitors);
+    session.seededOrder = false;
+
     if (pool.length <= 1) {
       await this.concludeTournament(session, pool[0] || null);
       return;
     }
 
     const isSemiStage = pool.length >= 3 && pool.length <= 4 && !session.playingThirdPlace;
-    const targetWins = targetWinsForStage(pool.length, session);
+    const rawTargetWins = targetWinsForStage(pool.length, session);
+    const actualTargetWins = session.playingThirdPlace
+      ? session.quickMode
+        ? 1
+        : 2
+      : rawTargetWins;
 
     const matches = [];
     const byes = [];
@@ -150,7 +378,7 @@ export class TournamentController {
           p2: pool[i + 1],
           s1: 0,
           s2: 0,
-          targetWins,
+          targetWins: actualTargetWins,
           roundInMatch: 0,
           usedDisciplines: [],
           isSemiStage,
@@ -170,12 +398,6 @@ export class TournamentController {
     const label = session.playingThirdPlace
       ? '🥉 PETITE FINALE (MATCH POUR LA 3e PLACE)'
       : stageName(pool.length);
-    const actualTargetWins = session.playingThirdPlace
-      ? session.quickMode
-        ? 1
-        : 2
-      : targetWins;
-    for (const m of matches) m.targetWins = actualTargetWins;
 
     const bracketLines = matches.map(
       (m, idx) =>
@@ -199,17 +421,16 @@ export class TournamentController {
     this.gm.clearTimers(session);
 
     if (session.matchIndex >= session.currentMatches.length) {
-      // Si on vient de terminer la Petite Finale -> place à la Grande Finale !
       if (session.playingThirdPlace && session.pendingFinalists) {
         session.playingThirdPlace = false;
         session.competitors = session.pendingFinalists;
         session.pendingFinalists = null;
+        session.seededOrder = true;
         session.roundIndex += 1;
         await this.startBracketStage(session);
         return;
       }
 
-      // Si on sort des Demi-finales avec 2 perdants -> lance d'abord la Petite Finale (3e place) avant la Grande Finale !
       if (
         !session.quickMode &&
         !session.playingThirdPlace &&
@@ -220,11 +441,13 @@ export class TournamentController {
         session.competitors = [...session.semiLosers];
         session.semiLosers = [];
         session.playingThirdPlace = true;
+        session.seededOrder = true;
         await this.startBracketStage(session);
         return;
       }
 
       session.competitors = session.nextRoundWinners;
+      session.seededOrder = true;
       session.roundIndex += 1;
       await this.startBracketStage(session);
       return;
@@ -242,7 +465,6 @@ export class TournamentController {
     if (session.mode === 'calcul') return 'calcul';
     if (session.mode === 'quiz') return 'quiz';
 
-    // En mode Multi-Jeux : alterne toutes les 5 disciplines sans répéter la même deux fois de suite !
     const unused = MULTI_DISCIPLINES.filter((d) => !match.usedDisciplines.includes(d));
     const pool =
       unused.length > 0
@@ -255,6 +477,25 @@ export class TournamentController {
 
   async buildDisciplineQuestion(session, discipline, settings) {
     const recentIds = this.gm.getRecentIds(session.groupJid);
+
+    if (discipline === 'justeprix_tiebreak') {
+      const unseen = JUSTE_PRIX_ITEMS.filter((i) => !recentIds.has(i.id));
+      const pool = unseen.length > 0 ? unseen : JUSTE_PRIX_ITEMS;
+      const item = pool[Math.floor(Math.random() * pool.length)];
+      this.gm.rememberQuestionId(session.groupJid, item.id);
+      return {
+        type: 'justeprix_tiebreak',
+        badge: '💰⚡ *ÉPREUVE DE DÉPARTAGE — LE PLUS PROCHE GAGNE (en FCFA)*',
+        prompt:
+          `${item.item}\n\n` +
+          `🎯 _Chacun des 2 adversaires envoie *1 estimation en FCFA* (ex: \`3500\`) : celui qui est *le plus proche du vrai prix* remporte le point !_`,
+        price: item.price,
+        answer: String(item.price),
+        guesses: new Map(), // jid -> number
+        displayAnswer: `${item.price.toLocaleString('fr-FR')} FCFA`,
+        roundSec: 25,
+      };
+    }
 
     if (discipline === 'calcul') {
       const prob = buildMathDuelQuestion();
@@ -320,7 +561,6 @@ export class TournamentController {
       };
     }
 
-    // Par défaut : Quiz Afrique & Cameroun
     const fetched = await fetchQuizQuestions({
       count: 1,
       difficulty: settings.defaultDifficulty || 'normal',
@@ -350,7 +590,7 @@ export class TournamentController {
     };
   }
 
-  async sendMatchQuestion(session) {
+  async sendMatchQuestion(session, { forceTiebreakClosest = false } = {}) {
     if (!this.gm.sessions.has(session.groupJid)) return;
     this.gm.clearTimers(session);
 
@@ -360,7 +600,17 @@ export class TournamentController {
     match.roundInMatch += 1;
 
     const settings = await scoreRepository.getGroupSettings(session.groupJid);
-    const discipline = this.pickDisciplineForMatch(session, match);
+    // À égalité sur balle de match décisive en mode Multi-Jeux (ex: 2-2 ou 3-3) ou après un timeout à égalité :
+    // utilise l'épreuve de départage « Le Plus Proche » (Juste Prix 237) pour départager à coup sûr !
+    const isDeciderTie =
+      session.mode === 'multi' &&
+      match.targetWins >= 2 &&
+      match.s1 === match.targetWins - 1 &&
+      match.s2 === match.targetWins - 1;
+    const discipline =
+      forceTiebreakClosest || isDeciderTie
+        ? 'justeprix_tiebreak'
+        : this.pickDisciplineForMatch(session, match);
     const q = await this.buildDisciplineQuestion(session, discipline, settings);
     session.activeQuestion = q;
 
@@ -387,30 +637,41 @@ export class TournamentController {
 
     session.roundTimer = setTimeout(async () => {
       if (!this.gm.sessions.has(session.groupJid) || session.matchLocked) return;
+
+      // Résolution de l'épreuve de départage « Le Plus Proche » si au moins 1 joueur a proposé un prix
+      if (q.type === 'justeprix_tiebreak' && q.guesses.size > 0) {
+        await this.resolveClosestPriceTiebreak(session, match, q);
+        return;
+      }
+
       session.matchTimeouts += 1;
+      if (session.matchTimeouts === 1 && match.s1 === match.s2) {
+        await this.gm.sendMessage(
+          session.groupJid,
+          `⏰ Temps écoulé (Réponse : *${q.displayAnswer}*) ! Place à une *Épreuve de Départage au Plus Proche* pour départager ${mentionTag(match.p1.jid)} et ${mentionTag(match.p2.jid)} !`,
+          [match.p1.jid, match.p2.jid]
+        );
+        await this.sendMatchQuestion(session, { forceTiebreakClosest: true });
+        return;
+      }
+
       if (session.matchTimeouts >= 2) {
         session.matchLocked = true;
-        // Si l'un des deux mène déjà au score, il gagne à l'avantage ; sinon tirage au sort
         const winner =
-          match.s1 > match.s2
-            ? match.p1
-            : match.s2 > match.s1
-              ? match.p2
-              : Math.random() < 0.5
-                ? match.p1
-                : match.p2;
+          match.s1 >= match.s2 ? match.p1 : match.p2;
         const loser = winner.jid === match.p1.jid ? match.p2 : match.p1;
         await this.gm.sendMessage(
           session.groupJid,
           `⏰ Temps écoulé ! Réponse : *${q.displayAnswer}*\n` +
             (match.s1 !== match.s2
               ? `🏅 ${mentionTag(winner.jid)} l'emporte à l'avantage du score (*${Math.max(match.s1, match.s2)} - ${Math.min(match.s1, match.s2)}*) !`
-              : `🎲 Départage automatique → ${mentionTag(winner.jid)} passe au tour suivant !`),
+              : `🏅 ${mentionTag(winner.jid)} avance au bénéfice de sa tête de série !`),
           [winner.jid]
         );
         await this.advanceMatchWinner(session, match, winner, loser);
         return;
       }
+
       await this.gm.sendMessage(
         session.groupJid,
         `⏰ Temps écoulé (Réponse : *${q.displayAnswer}*) ! Nouvelle épreuve pour ${mentionTag(match.p1.jid)} 🆚 ${mentionTag(match.p2.jid)} !`,
@@ -418,6 +679,51 @@ export class TournamentController {
       );
       await this.sendMatchQuestion(session);
     }, q.roundSec * 1000);
+  }
+
+  async resolveClosestPriceTiebreak(session, match, q) {
+    if (session.matchLocked) return;
+    session.matchLocked = true;
+    this.gm.clearTimers(session);
+
+    const g1 = q.guesses.get(match.p1.jid);
+    const g2 = q.guesses.get(match.p2.jid);
+    const d1 = g1 !== undefined ? Math.abs(g1 - q.price) : Infinity;
+    const d2 = g2 !== undefined ? Math.abs(g2 - q.price) : Infinity;
+
+    const p1Wins = d1 <= d2;
+    if (p1Wins) match.s1 += 1;
+    else match.s2 += 1;
+
+    const scorer = p1Wins ? match.p1 : match.p2;
+    const opponent = p1Wins ? match.p2 : match.p1;
+    const scorerPts = p1Wins ? match.s1 : match.s2;
+    const oppPts = p1Wins ? match.s2 : match.s1;
+
+    const recap =
+      `💵 Vrai prix : *${q.displayAnswer}*\n` +
+      `• ${mentionTag(match.p1.jid)} : ${g1 !== undefined ? `*${g1.toLocaleString('fr-FR')} FCFA* (écart ${d1.toLocaleString('fr-FR')})` : '_aucune estimation_'}\n` +
+      `• ${mentionTag(match.p2.jid)} : ${g2 !== undefined ? `*${g2.toLocaleString('fr-FR')} FCFA* (écart ${d2.toLocaleString('fr-FR')})` : '_aucune estimation_'}`;
+
+    if (scorerPts < match.targetWins) {
+      await this.gm.sendMessage(
+        session.groupJid,
+        `💰⚡ *DÉPARTAGE REMPORTÉ PAR ${mentionTag(scorer.jid)} !*\n${recap}\n` +
+          `📊 *Score du duel :* ${mentionTag(match.p1.jid)} *[${match.s1}]* — *[${match.s2}]* ${mentionTag(match.p2.jid)}`,
+        [match.p1.jid, match.p2.jid]
+      );
+      session.nextRoundTimer = setTimeout(() => {
+        this.sendMatchQuestion(session);
+      }, 2000);
+      return;
+    }
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🏆💰 *${mentionTag(scorer.jid)} remporte le match au départage (${scorerPts} - ${oppPts})* contre ${mentionTag(opponent.jid)} !\n${recap}`,
+      [scorer.jid, opponent.jid]
+    );
+    await this.advanceMatchWinner(session, match, scorer, opponent);
   }
 
   async advanceMatchWinner(session, match, winner, loser) {
@@ -440,15 +746,7 @@ export class TournamentController {
     }, 2200);
   }
 
-  async handleGroupMessage(session, playerJid, text, messageKey = null) {
-    const match = session.activeMatch;
-    const q = session.activeQuestion;
-    if (!match || !q || session.matchLocked) return false;
-
-    const cleanSender = String(playerJid || '').replace(/:\d+@/, '@');
-    const isDuelist = cleanSender === match.p1.jid || cleanSender === match.p2.jid;
-    if (!isDuelist) return false;
-
+  checkQuestionAnswer(q, text) {
     const norm = normalizeText(text);
     let isCorrect = false;
     let isAttempt = false;
@@ -476,12 +774,113 @@ export class TournamentController {
       isCorrect = isAnswerMatch(text, q.accepted || [q.answer]);
     }
 
+    return { isCorrect, isAttempt };
+  }
+
+  async handleGroupMessage(session, playerJid, text, messageKey = null) {
+    const q = session.activeQuestion;
+    if (!q || session.matchLocked) return false;
+    const cleanSender = String(playerJid || '').replace(/:\d+@/, '@');
+
+    // --- PHASE 1 : QUALIFICATIONS MULTI-JEUX (tous les inscrits) ---
+    if (session.phase === 'qualif') {
+      const player = session.qualifPlayers?.find((p) => p.jid === cleanSender);
+      if (!player) return false;
+      if (q.type === 'quiz' && session.qualifWrongThisRound?.has(cleanSender)) return false;
+
+      const { isCorrect, isAttempt } = this.checkQuestionAnswer(q, text);
+      if (!isCorrect) {
+        if (isAttempt) {
+          if (q.type === 'quiz') session.qualifWrongThisRound?.add(cleanSender);
+          await this.gm.reactMessage(session.groupJid, messageKey, '❌');
+        }
+        return false;
+      }
+
+      session.matchLocked = true;
+      this.gm.clearTimers(session);
+      const nextPts = (session.qualifScores.get(cleanSender) || 0) + 1;
+      session.qualifScores.set(cleanSender, nextPts);
+
+      await this.gm.reactMessage(session.groupJid, messageKey, '✅');
+      await this.gm.sendMessage(
+        session.groupJid,
+        `✅ *Manche ${session.qualifRoundIndex + 1}/${session.qualifDisciplines.length} pour ${mentionTag(cleanSender)} !* _(💡 ${q.displayAnswer})_\n` +
+          `📊 Score qualif : *${nextPts} pt${nextPts > 1 ? 's' : ''}*`,
+        [cleanSender]
+      );
+
+      session.qualifRoundIndex += 1;
+      session.nextRoundTimer = setTimeout(() => {
+        this.sendNextQualifQuestion(session);
+      }, 1800);
+      return true;
+    }
+
+    // --- PHASE 1b : MANCHE(S) DE DÉPARTAGE ENTRE EX-ÆQUO POUR LA QUALIFICATION ---
+    if (session.phase === 'qualif_tiebreak') {
+      const candidateIdx = session.tiebreakCandidates?.findIndex((p) => p.jid === cleanSender) ?? -1;
+      if (candidateIdx < 0) return false;
+      if (q.type === 'quiz' && session.qualifWrongThisRound?.has(cleanSender)) return false;
+
+      const { isCorrect, isAttempt } = this.checkQuestionAnswer(q, text);
+      if (!isCorrect) {
+        if (isAttempt) {
+          if (q.type === 'quiz') session.qualifWrongThisRound?.add(cleanSender);
+          await this.gm.reactMessage(session.groupJid, messageKey, '❌');
+        }
+        return false;
+      }
+
+      session.matchLocked = true;
+      this.gm.clearTimers(session);
+      const [winner] = session.tiebreakCandidates.splice(candidateIdx, 1);
+      session.tiebreakWinners.push(winner);
+
+      await this.gm.reactMessage(session.groupJid, messageKey, '✅');
+      await this.gm.sendMessage(
+        session.groupJid,
+        `🔥✅ *${mentionTag(winner.jid)} remporte l'épreuve de départage* _(💡 ${q.displayAnswer})_ et décroche son billet pour les Phases Finales !`,
+        [winner.jid]
+      );
+
+      session.nextRoundTimer = setTimeout(() => {
+        this.sendQualifTiebreakQuestion(session);
+      }, 1800);
+      return true;
+    }
+
+    // --- PHASE 2 : DUELS 1v1 MULTI-JEUX ---
+    const match = session.activeMatch;
+    if (!match) return false;
+
+    const isDuelist = cleanSender === match.p1.jid || cleanSender === match.p2.jid;
+    if (!isDuelist) return false;
+
+    // Épreuve spéciale de départage « Le Plus Proche » (Juste Prix en FCFA)
+    if (q.type === 'justeprix_tiebreak') {
+      const cleaned = text.trim().replace(/\s+/g, '').replace(/(?:fcfa|cfa|f)$/i, '');
+      if (!/^\d{2,8}$/.test(cleaned)) return false;
+      if (q.guesses.has(cleanSender)) return false;
+
+      const val = Number(cleaned);
+      if (!val || val <= 0) return false;
+      q.guesses.set(cleanSender, val);
+      await this.gm.reactMessage(session.groupJid, messageKey, '💰');
+
+      // Si estimation pile exacte OU si les 2 adversaires ont proposé leur prix -> départage immédiat !
+      if (val === q.price || (q.guesses.has(match.p1.jid) && q.guesses.has(match.p2.jid))) {
+        await this.resolveClosestPriceTiebreak(session, match, q);
+      }
+      return true;
+    }
+
+    const { isCorrect, isAttempt } = this.checkQuestionAnswer(q, text);
     if (!isCorrect) {
       if (isAttempt) await this.gm.reactMessage(session.groupJid, messageKey, '❌');
       return false;
     }
 
-    // Verrou synchrone AVANT tout await
     session.matchLocked = true;
     this.gm.clearTimers(session);
     session.matchTimeouts = 0;
@@ -497,11 +896,10 @@ export class TournamentController {
 
     await this.gm.reactMessage(session.groupJid, messageKey, '✅');
 
-    // Si le joueur n'a pas encore atteint le nombre de manches gagnantes -> manche suivante dans un nouveau jeu !
     if (scorerPts < match.targetWins) {
       const drama =
         scorerPts === match.targetWins - 1 && oppPts === match.targetWins - 1
-          ? `\n🔥⚡ *ÉGALITÉ PARFAITE (${scorerPts}-${oppPts}) — PROCHAINE MANCHE DÉCISIVE !*`
+          ? `\n🔥⚡ *ÉGALITÉ PARFAITE (${scorerPts}-${oppPts}) — PLACE À LA MANCHE DÉCISIVE DE DÉPARTAGE !*`
           : scorerPts === match.targetWins - 1
             ? `\n🔥 *BALLE DE MATCH pour ${mentionTag(scorer.jid)} !*`
             : '';
@@ -520,15 +918,15 @@ export class TournamentController {
       return true;
     }
 
-    // Victoire complète du duel !
     const winLine = match.isThirdPlaceMatch
       ? `🥉 *${mentionTag(scorer.jid)} remporte le match de la 3e place (${scorerPts} - ${oppPts})* contre ${mentionTag(opponent.jid)} et monte sur le podium ! 🔥`
       : `✅🏆 *${mentionTag(scorer.jid)} remporte le match (${scorerPts} - ${oppPts})* contre ${mentionTag(opponent.jid)}${match.isGrandFinale ? ' et décroche le TITRE !' : ' et file au tour suivant !'} 🔥`;
 
-    await this.gm.sendMessage(session.groupJid, `${winLine}\n_(💡 Dernière réponse : ${q.displayAnswer})_`, [
-      scorer.jid,
-      opponent.jid,
-    ]);
+    await this.gm.sendMessage(
+      session.groupJid,
+      `${winLine}\n_(💡 Dernière réponse : ${q.displayAnswer})_`,
+      [scorer.jid, opponent.jid]
+    );
 
     await this.advanceMatchWinner(session, match, scorer, opponent);
     return true;
@@ -543,7 +941,6 @@ export class TournamentController {
       return;
     }
 
-    // Crédite aussi le Finaliste (🥈 +2 pts) et le 3e (🥉 +1 pt) s'ils existent !
     if (session.runnerUp?.jid && session.runnerUp.jid !== champion.jid) {
       await scoreRepository.recordCorrectAnswer({
         groupJid: session.groupJid,

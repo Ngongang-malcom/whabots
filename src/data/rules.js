@@ -181,12 +181,12 @@ export const GAME_RULES = {
     ],
   },
   tournoi: {
-    title: '🏟️ MINI-TOURNOI MULTI-JEUX À ÉLIMINATION DIRECTE',
+    title: '🏟️ MINI-TOURNOI MULTI-JEUX (QUALIFS + DÉPARTAGES + PHASES FINALES)',
     rules: [
       'Il faut *au moins 4 joueurs* inscrits (`moi`) avant qu’un inscrit tape `prêt` (ou `go`).',
-      '🎲 *5 Épreuves variées* s’alternent à chaque manche de duel : *🎯 Quiz*, *🧮 Calcul Mental*, *🔤 Anagramme*, *🎵 Blind Test Afro* et *🧩 Devinette* !',
-      '📈 *Intensité croissante* : Quarts en *2 pts gagnants (Bo3)* → Demi-finales en *3 pts gagnants (Bo5)* → *🥉 Petite Finale (3e place)* → *🏆 Grande Finale en 4 pts gagnants (Bo7)* !',
-      '⚡ Options : `!tournoi` (Multi-Jeux complet), `!tournoi quiz`, `!tournoi calcul`, ou `!tournoi rapide` (1 pt/match).',
+      '🟢 *Phase 1 — Qualifications Multi-Jeux (5 manches = 5 jeux différents)* : tout le monde joue sur *Quiz*, *Calcul*, *Anagramme*, *Blind Test Afro* et *Devinette* pour établir le classement !',
+      '⚡ *Épreuves de Départage* : en cas d’égalité de points pour la qualification (Top 4), Yuri lance automatiquement des *manches de départage Multi-Jeux* entre les ex-æquo (zéro tirage au sort) !',
+      '🔥 *Phase 2 — Duels 1v1 Multi-Jeux* : Demi-finales (#1 vs #4, #2 vs #3 en *3 pts gagnants*) → *🥉 Petite Finale (3e place)* → *🏆 Grande Finale en 4 pts gagnants* + *Départage au Plus Proche (Juste Prix FCFA)* à balle de match décisive !',
       '🏆 *Podium récompensé :* 🥇 *+3 pts & Trophée 🏟️* • 🥈 *+2 pts* • 🥉 *+1 pt* !',
     ],
   },

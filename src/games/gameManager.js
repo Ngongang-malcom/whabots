@@ -2180,6 +2180,7 @@ export class GameManager {
       kmk: 'Kiss / Marry / Kill',
       qpc: 'Questions pour un Champion 🏆',
       bluff: 'Duel de Bluff 🎭',
+      tournoi: 'le Tournoi 🏟️',
     };
     const label = gameNames[session.type] || 'la partie';
 

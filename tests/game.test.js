@@ -1555,4 +1555,21 @@ test('5 nouveaux jeux (#21-#25) + Quiz Mort Subite + Vote Groupe VoA + Nouveaux 
   assert.ok(sent.some((m) => m.text.includes('GRAND VAINQUEUR MENSUEL DE LA SAISON')));
   const c1Trophies = await scoreRepository.getPlayerTrophies(c1);
   assert.ok(c1Trophies.some((t) => t.label.includes('Vainqueur Mensuel')));
+
+  // 9. Mini-tournoi !tournoi en mode Quiz par défaut (4 joueurs + "go" -> pose bien la question Quiz du Match 1)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c1, senderName: 'Champ1', text: '!tournoi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c2, senderName: 'Champ2', text: 'Moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c3, senderName: 'Champ3', text: 'Moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c4, senderName: 'Champ4', text: 'Moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c1, senderName: 'Champ1', text: 'Go', gameManager, sendMessage });
+
+  const quizTournoi = gameManager.sessions.get(groupJid);
+  assert.ok(quizTournoi?.activeMatch);
+  assert.equal(quizTournoi.activeQuestion?.type, 'quiz');
+  assert.ok(sent.at(-1).text.includes('MATCH 1/2'));
+  const m1Winner = quizTournoi.activeMatch.p1;
+  const m1Letter = ['A', 'B', 'C', 'D'][quizTournoi.activeQuestion.correctIndex];
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: m1Winner.jid, senderName: m1Winner.name, text: m1Letter, gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('remporte le match'));
+  await gameManager.stopGame(groupJid);
 });

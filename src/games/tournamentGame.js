@@ -163,12 +163,13 @@ export class TournamentController {
       );
     } else {
       const recentIds = this.gm.getRecentIds(session.groupJid);
-      const { questions } = await fetchQuizQuestions({
-        amount: 1,
+      const fetched = await fetchQuizQuestions({
+        count: 1,
         difficulty: settings.defaultDifficulty || 'normal',
         excludeIds: recentIds,
       });
-      const q = questions[0];
+      const questions = Array.isArray(fetched) ? fetched : fetched?.questions || [];
+      const q = questions[0] || null;
       if (!q) {
         const prob = buildMathDuelQuestion();
         session.activeQuestion = { type: 'calcul', ...prob };

@@ -255,7 +255,8 @@ function buildHelpMessages(filterRaw = '') {
     `   _Affirmation en MP, piège le groupe pour gagner +2 pts_\n` +
     `1️⃣1️⃣ ❌⭕ *Morpion 1v1 ou Solo* — \`${p}morpion [@ami]\` (ou \`${p}11\`)\n` +
     `1️⃣2️⃣ 🔴🟡 *Puissance 4 1v1 ou Solo* — \`${p}p4 [@ami]\` (ou \`${p}12\`)\n` +
-    `2️⃣0️⃣ 🏟️ *Tournois & Arène 1v1* — \`${p}tournoi [calcul]\` (ou \`${p}20\`)\n` +
+    `2️⃣0️⃣ 🏟️ *Mini-Tournoi Multi-Jeux 1v1* — \`${p}tournoi\` (ou \`${p}20\`)\n` +
+    `   _5 épreuves (Quiz/Calcul/Mots/BlindTest/Énigmes), Demis Bo5, 3e place & Finale Bo7 !_\n` +
     `   • \`${p}hebdo\` — Tournoi Hebdo Auto (\`${p}hebdo moi\` • \`${p}hebdo 1v1\`)\n` +
     `   • \`${p}tournoi groupes\` — Classement inter-groupes`;
 
@@ -1824,7 +1825,11 @@ export async function handleIncomingMessage({
           const seasonState = await scoreRepository.getSeasonState();
           const competitors = await scoreRepository.getMonthlyFinaleCompetitors(chatJid);
           const modeArg = normalizeText(args[1] || '');
-          const duelMode = ['calcul', 'math', 'maths'].includes(modeArg) ? 'calcul' : 'quiz';
+          const duelMode = ['calcul', 'math', 'maths'].includes(modeArg)
+            ? 'calcul'
+            : ['quiz', 'quizz'].includes(modeArg)
+              ? 'quiz'
+              : 'multi';
           await gameManager.startMonthlyChampionsFinale(chatJid, groupName, competitors, {
             mode: duelMode,
             seasonName: seasonState.currentSeason.name,
@@ -1835,7 +1840,11 @@ export async function handleIncomingMessage({
         if (['1v1', 'duel', 'duels', 'match', 'matchs'].includes(sub)) {
           const competitors = await scoreRepository.getWeeklyDuelCompetitors(chatJid);
           const modeArg = normalizeText(args[1] || '');
-          const duelMode = ['calcul', 'math', 'maths'].includes(modeArg) ? 'calcul' : 'quiz';
+          const duelMode = ['calcul', 'math', 'maths'].includes(modeArg)
+            ? 'calcul'
+            : ['quiz', 'quizz'].includes(modeArg)
+              ? 'quiz'
+              : 'multi';
           const state = await scoreRepository.getWeeklyTournamentState();
           await gameManager.startWeeklyDuels(chatJid, groupName, competitors, {
             mode: duelMode,
@@ -1911,7 +1920,11 @@ export async function handleIncomingMessage({
           const seasonState = await scoreRepository.getSeasonState();
           const competitors = await scoreRepository.getMonthlyFinaleCompetitors(chatJid);
           const modeArg = normalizeText(args[1] || '');
-          const duelMode = ['calcul', 'math', 'maths'].includes(modeArg) ? 'calcul' : 'quiz';
+          const duelMode = ['calcul', 'math', 'maths'].includes(modeArg)
+            ? 'calcul'
+            : ['quiz', 'quizz'].includes(modeArg)
+              ? 'quiz'
+              : 'multi';
           await gameManager.startMonthlyChampionsFinale(chatJid, groupName, competitors, {
             mode: duelMode,
             seasonName: seasonState.currentSeason.name,
@@ -1922,7 +1935,11 @@ export async function handleIncomingMessage({
         if (['1v1', 'duel', 'duels', 'match', 'matchs'].includes(sub)) {
           const competitors = await scoreRepository.getWeeklyDuelCompetitors(chatJid);
           const modeArg = normalizeText(args[1] || '');
-          const duelMode = ['calcul', 'math', 'maths'].includes(modeArg) ? 'calcul' : 'quiz';
+          const duelMode = ['calcul', 'math', 'maths'].includes(modeArg)
+            ? 'calcul'
+            : ['quiz', 'quizz'].includes(modeArg)
+              ? 'quiz'
+              : 'multi';
           const state = await scoreRepository.getWeeklyTournamentState();
           await gameManager.startWeeklyDuels(chatJid, groupName, competitors, {
             mode: duelMode,
@@ -2022,7 +2039,11 @@ export async function handleIncomingMessage({
           const seasonState = await scoreRepository.getSeasonState();
           const competitors = await scoreRepository.getMonthlyFinaleCompetitors(chatJid);
           const modeArg = normalizeText(args[1] || '');
-          const duelMode = ['calcul', 'math', 'maths'].includes(modeArg) ? 'calcul' : 'quiz';
+          const duelMode = ['calcul', 'math', 'maths'].includes(modeArg)
+            ? 'calcul'
+            : ['quiz', 'quizz'].includes(modeArg)
+              ? 'quiz'
+              : 'multi';
           await gameManager.startMonthlyChampionsFinale(chatJid, groupName, competitors, {
             mode: duelMode,
             seasonName: seasonState.currentSeason.name,

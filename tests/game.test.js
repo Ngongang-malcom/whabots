@@ -1110,8 +1110,8 @@ test('Saisons & Trophées, Réglages par groupe (!config), Tournoi élimination 
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: ownerJid, senderName: 'Malcolm', text: '!config temps quiz 25', gameManager, sendMessage });
   assert.ok(sent.at(-1).text.includes('25s'));
 
-  // 2. Tournoi à élimination directe (!tournoi calcul, 4 joueurs -> Demi-finales -> Finale -> Trophée !)
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p1, senderName: 'P1', text: '!tournoi calcul', gameManager, sendMessage });
+  // 2. Mini-Tournoi Multi-Jeux complet (!tournoi, 4 joueurs -> Demis Bo5 -> Petite Finale Bo3 -> Grande Finale Bo7 -> Podium 🥇🥈🥉 !)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p1, senderName: 'P1', text: '!tournoi', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p2, senderName: 'P2', text: 'moi', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p3, senderName: 'P3', text: 'moi', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p4, senderName: 'P4', text: 'moi', gameManager, sendMessage });
@@ -1119,13 +1119,18 @@ test('Saisons & Trophées, Réglages par groupe (!config), Tournoi élimination 
 
   const tSession = gameManager.sessions.get(groupJid);
   assert.equal(tSession.type, 'tournoi');
+  assert.equal(tSession.mode, 'multi');
   assert.equal(tSession.currentMatches.length, 2);
 
-  // Joue les 2 demi-finales + la finale en utilisant la bonne réponse courante
-  for (let step = 0; step < 3; step++) {
+  const seenDisciplines = new Set();
+  // Joue toutes les manches (Demi 1 en 3 pts + Demi 2 en 3 pts + Petite Finale en 2 pts + Grande Finale en 4 pts = 12 manches)
+  for (let step = 0; step < 20 && gameManager.hasActiveGame(groupJid); step++) {
     const s = gameManager.sessions.get(groupJid);
     assert.ok(s && s.activeMatch && s.activeQuestion);
+    seenDisciplines.add(s.activeQuestion.type);
     const duelist = s.activeMatch.p1;
+    const prevS1 = s.activeMatch.s1;
+    const needed = s.activeMatch.targetWins;
     await handleIncomingMessage({
       chatJid: groupJid,
       groupName: 'Mega',
@@ -1137,11 +1142,17 @@ test('Saisons & Trophées, Réglages par groupe (!config), Tournoi élimination 
     });
     if (gameManager.hasActiveGame(groupJid)) {
       gameManager.clearTimers(s);
-      await gameManager.tournament.startNextMatch(s);
+      if (prevS1 + 1 < needed) {
+        await gameManager.tournament.sendMatchQuestion(s);
+      } else {
+        await gameManager.tournament.startNextMatch(s);
+      }
     }
   }
   assert.equal(gameManager.hasActiveGame(groupJid), false);
-  assert.ok(sent.some((m) => m.text.includes('GRAND CHAMPION DU TOURNOI')));
+  assert.ok(seenDisciplines.size >= 3, `Le tournoi Multi-Jeux doit alterner plusieurs jeux (vu: ${[...seenDisciplines].join(',')})`);
+  assert.ok(sent.some((m) => m.text.includes('PETITE FINALE')));
+  assert.ok(sent.some((m) => m.text.includes('GRAND CHAMPION DU TOURNOI') && m.text.includes('3e Place')));
 
   // 3. Compétition inter-groupes (!tournoi groupes)
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: p1, senderName: 'P1', text: '!tournoi groupes', gameManager, sendMessage });
@@ -1286,8 +1297,19 @@ test('Tournoi Hebdomadaire 100 % autonome (Qualifications -> Quarts -> Demis -> 
   const duelSession = gameManager.sessions.get(groupJid);
   assert.equal(duelSession.isWeeklyDuel, true);
   assert.ok(duelSession.activeMatch);
-  const duelAns = duelSession.activeQuestion.answer;
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hebdo', senderJid: duelSession.activeMatch.p1.jid, senderName: duelSession.activeMatch.p1.name, text: duelAns, gameManager, sendMessage });
+  while (gameManager.hasActiveGame(groupJid) && duelSession.activeMatch) {
+    const needed = duelSession.activeMatch.targetWins;
+    const prevPts = duelSession.activeMatch.s1;
+    const duelAns = duelSession.activeQuestion.answer;
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hebdo', senderJid: duelSession.activeMatch.p1.jid, senderName: duelSession.activeMatch.p1.name, text: duelAns, gameManager, sendMessage });
+    if (!gameManager.hasActiveGame(groupJid)) break;
+    gameManager.clearTimers(duelSession);
+    if (prevPts + 1 < needed) {
+      await gameManager.tournament.sendMatchQuestion(duelSession);
+    } else {
+      break;
+    }
+  }
   assert.ok(sent.some((m) => m.text.includes('remporte le match')));
   await gameManager.stopGame(groupJid);
 });
@@ -1529,26 +1551,29 @@ test('5 nouveaux jeux (#21-#25) + Quiz Mort Subite + Vote Groupe VoA + Nouveaux 
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c1, senderName: 'Champ1', text: '!saison', gameManager, sendMessage });
   assert.ok(sent.at(-1).text.includes('QUALIFIÉS GRANDE FINALE MENSUELLE (4/4)'));
 
-  // Lancement de la Grande Finale Mensuelle en Calcul 1v1 (!saison finale calcul) : Demi 1 (#1 vs #4), Demi 2 (#2 vs #3), puis Finale !
+  // Lancement de la Grande Finale Mensuelle en Calcul 1v1 (!saison finale calcul) : Demi 1 (#1 vs #4), Demi 2 (#2 vs #3), Petite Finale, puis Grande Finale !
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c1, senderName: 'Champ1', text: '!saison finale calcul', gameManager, sendMessage });
   const mfSession = gameManager.sessions.get(groupJid);
   assert.equal(mfSession.isMonthlyFinale, true);
-  // Demi-finale 1 : Champ1 bat Champ4
   assert.equal(mfSession.activeMatch.p1.jid, c1);
   assert.equal(mfSession.activeMatch.p2.jid, c4);
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c1, senderName: 'Champ1', text: mfSession.activeQuestion.answer, gameManager, sendMessage });
-  clearTimeout(mfSession.nextRoundTimer);
-  await gameManager.tournament.startNextMatch(mfSession);
-  // Demi-finale 2 : Champ2 bat Champ3
-  assert.equal(mfSession.activeMatch.p1.jid, c2);
-  assert.equal(mfSession.activeMatch.p2.jid, c3);
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c2, senderName: 'Champ2', text: mfSession.activeQuestion.answer, gameManager, sendMessage });
-  clearTimeout(mfSession.nextRoundTimer);
-  await gameManager.tournament.startNextMatch(mfSession);
-  // Grande Finale Mensuelle : Champ1 bat Champ2 -> Sacré Vainqueur Mensuel de la Saison !
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c1, senderName: 'Champ1', text: mfSession.activeQuestion.answer, gameManager, sendMessage });
-  clearTimeout(mfSession.nextRoundTimer);
-  await gameManager.tournament.startNextMatch(mfSession);
+
+  for (let guard = 0; guard < 25 && gameManager.hasActiveGame(groupJid); guard++) {
+    const s = gameManager.sessions.get(groupJid);
+    const match = s.activeMatch;
+    // Fait toujours gagner c1 s'il est dans le match, sinon p1
+    const chosen = match.p1.jid === c1 || match.p2.jid !== c1 ? match.p1 : match.p2;
+    const prevPts = chosen.jid === match.p1.jid ? match.s1 : match.s2;
+    const needed = match.targetWins;
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: chosen.jid, senderName: chosen.name, text: String(s.activeQuestion.answer), gameManager, sendMessage });
+    if (!gameManager.hasActiveGame(groupJid)) break;
+    gameManager.clearTimers(s);
+    if (prevPts + 1 < needed) {
+      await gameManager.tournament.sendMatchQuestion(s);
+    } else {
+      await gameManager.tournament.startNextMatch(s);
+    }
+  }
 
   const afterCrown = await scoreRepository.getSeasonState();
   assert.equal(afterCrown.currentSeason.monthlyChampion?.jid, c1);
@@ -1556,8 +1581,8 @@ test('5 nouveaux jeux (#21-#25) + Quiz Mort Subite + Vote Groupe VoA + Nouveaux 
   const c1Trophies = await scoreRepository.getPlayerTrophies(c1);
   assert.ok(c1Trophies.some((t) => t.label.includes('Vainqueur Mensuel')));
 
-  // 9. Mini-tournoi !tournoi en mode Quiz par défaut (4 joueurs + "go" -> pose bien la question Quiz du Match 1)
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c1, senderName: 'Champ1', text: '!tournoi', gameManager, sendMessage });
+  // 9. Mini-tournoi !tournoi quiz rapide (vérifie le mode spécial Quiz & mode rapide)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c1, senderName: 'Champ1', text: '!tournoi quiz rapide', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c2, senderName: 'Champ2', text: 'Moi', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c3, senderName: 'Champ3', text: 'Moi', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: c4, senderName: 'Champ4', text: 'Moi', gameManager, sendMessage });
@@ -1566,7 +1591,7 @@ test('5 nouveaux jeux (#21-#25) + Quiz Mort Subite + Vote Groupe VoA + Nouveaux 
   const quizTournoi = gameManager.sessions.get(groupJid);
   assert.ok(quizTournoi?.activeMatch);
   assert.equal(quizTournoi.activeQuestion?.type, 'quiz');
-  assert.ok(sent.at(-1).text.includes('MATCH 1/2'));
+  assert.ok(sent.at(-1).text.includes('DUEL 1/2'));
   const m1Winner = quizTournoi.activeMatch.p1;
   const m1Letter = ['A', 'B', 'C', 'D'][quizTournoi.activeQuestion.correctIndex];
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: m1Winner.jid, senderName: m1Winner.name, text: m1Letter, gameManager, sendMessage });

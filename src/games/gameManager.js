@@ -1934,19 +1934,25 @@ export class GameManager {
   }
 
   // =========================================================================
-  // 20. TOURNOI À ÉLIMINATION DIRECTE (!tournoi [quiz|calcul])
+  // 20. TOURNOI MULTI-JEUX À ÉLIMINATION DIRECTE (!tournoi [multi|quiz|calcul|rapide])
   // =========================================================================
   async startTournament(groupJid, groupName, hostJid, hostName, args = []) {
     if (!(await this.ensureGameAllowed(groupJid, 'tournoi'))) return;
     if (!(await this.ensureNoActiveGame(groupJid))) return;
 
-    const modeArg = normalizeText(args[0] || '');
-    const mode = ['calcul', 'math', 'maths'].includes(modeArg) ? 'calcul' : 'quiz';
+    const cleanArgs = (args || []).map((a) => normalizeText(a));
+    const mode = cleanArgs.some((a) => ['calcul', 'math', 'maths'].includes(a))
+      ? 'calcul'
+      : cleanArgs.some((a) => ['quiz', 'quizz'].includes(a))
+        ? 'quiz'
+        : 'multi';
+    const quickMode = cleanArgs.some((a) => ['rapide', 'express', 'court'].includes(a));
     const cleanHost = String(hostJid || '').replace(/:\d+@/, '@');
 
     const session = {
       type: 'tournoi',
       mode,
+      quickMode,
       status: 'waiting_ready',
       groupJid,
       groupName,
@@ -1960,9 +1966,16 @@ export class GameManager {
       nextRoundTimer: null,
     };
 
+    const modeTitle =
+      mode === 'calcul'
+        ? 'Calcul Mental'
+        : mode === 'quiz'
+          ? 'Spécial Quiz'
+          : 'Multi-Jeux (5 Épreuves)';
+
     await this.openMultiplayerLobby(
       session,
-      `🏟️ *TOURNOI (${mode === 'calcul' ? 'Calcul Mental' : 'Quiz'}) — INSCRIPTIONS !* _(min 4 joueurs)_`,
+      `🏟️ *MINI-TOURNOI ${modeTitle.toUpperCase()} — INSCRIPTIONS !* _(min 4 joueurs)_`,
       cleanHost
     );
   }
@@ -1970,7 +1983,7 @@ export class GameManager {
   /**
    * Lance directement un tableau de duels 1v1 entre les joueurs inscrits au Tournoi Hebdomadaire.
    */
-  async startWeeklyDuels(groupJid, groupName, competitors = [], { mode = 'quiz', phaseLabel = '' } = {}) {
+  async startWeeklyDuels(groupJid, groupName, competitors = [], { mode = 'multi', phaseLabel = '', quickMode = false } = {}) {
     if (!(await this.ensureNoActiveGame(groupJid))) return false;
     if (!Array.isArray(competitors) || competitors.length < 2) {
       await this.sendMessage(
@@ -1982,7 +1995,8 @@ export class GameManager {
 
     const session = {
       type: 'tournoi',
-      mode: mode === 'calcul' ? 'calcul' : 'quiz',
+      mode: ['calcul', 'quiz'].includes(mode) ? mode : 'multi',
+      quickMode: Boolean(quickMode),
       isWeeklyDuel: true,
       weeklyPhaseLabel: phaseLabel || '',
       status: 'active',
@@ -2023,7 +2037,8 @@ export class GameManager {
 
     const session = {
       type: 'tournoi',
-      mode: mode === 'calcul' ? 'calcul' : 'quiz',
+      mode: ['calcul', 'quiz'].includes(mode) ? mode : 'multi',
+      quickMode: false,
       isMonthlyFinale: true,
       seasonName: seasonName || 'Saison',
       status: 'active',

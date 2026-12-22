@@ -181,12 +181,13 @@ export const GAME_RULES = {
     ],
   },
   tournoi: {
-    title: '🏟️ TOURNOI À ÉLIMINATION DIRECTE',
+    title: '🏟️ MINI-TOURNOI MULTI-JEUX À ÉLIMINATION DIRECTE',
     rules: [
-      'Il faut *au moins 4 joueurs* inscrits (`moi`) avant qu’un inscrit tape `prêt`.',
-      'Yuri tire un *arbre de tournoi* (Quarts → Demi-finales → Finale).',
-      'À chaque match 1v1, seuls les 2 adversaires jouent : le 1er à donner la bonne réponse se qualifie et élimine l’autre !',
-      'Le grand vainqueur gagne *+2 pts* et un *Trophée permanent 🏟️* dans `!trophees` et `!profil` !',
+      'Il faut *au moins 4 joueurs* inscrits (`moi`) avant qu’un inscrit tape `prêt` (ou `go`).',
+      '🎲 *5 Épreuves variées* s’alternent à chaque manche de duel : *🎯 Quiz*, *🧮 Calcul Mental*, *🔤 Anagramme*, *🎵 Blind Test Afro* et *🧩 Devinette* !',
+      '📈 *Intensité croissante* : Quarts en *2 pts gagnants (Bo3)* → Demi-finales en *3 pts gagnants (Bo5)* → *🥉 Petite Finale (3e place)* → *🏆 Grande Finale en 4 pts gagnants (Bo7)* !',
+      '⚡ Options : `!tournoi` (Multi-Jeux complet), `!tournoi quiz`, `!tournoi calcul`, ou `!tournoi rapide` (1 pt/match).',
+      '🏆 *Podium récompensé :* 🥇 *+3 pts & Trophée 🏟️* • 🥈 *+2 pts* • 🥉 *+1 pt* !',
     ],
   },
   blindtest: {

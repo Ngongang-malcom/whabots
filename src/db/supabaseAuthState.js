@@ -9,23 +9,45 @@ function getSupabaseClient() {
   });
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function withRetry(label, fn, maxAttempts = 5) {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < maxAttempts) {
+        const delay = Math.min(8000, 400 * Math.pow(2, attempt - 1));
+        console.warn(`⚠️ Supabase (${label}) tentative ${attempt}/${maxAttempts} échouée (${err?.message || err}) — nouvel essai dans ${delay}ms…`);
+        await sleep(delay);
+      }
+    }
+  }
+  throw lastErr;
+}
+
 /**
- * Liste les appareils WhatsApp enregistrés dans Supabase.
+ * Liste les appareils WhatsApp enregistrés dans Supabase (avec retry : ne retourne JAMAIS [] sur une erreur réseau).
  */
 export async function listSavedSessions() {
   const supabase = getSupabaseClient();
   if (!supabase) return [];
 
-  const { data, error } = await supabase
-    .from('whatsapp_sessions')
-    .select('id, label, pairing_phone, created_at')
-    .order('created_at', { ascending: true });
+  return withRetry('listSavedSessions', async () => {
+    const { data, error } = await supabase
+      .from('whatsapp_sessions')
+      .select('id, label, pairing_phone, created_at')
+      .order('created_at', { ascending: true });
 
-  if (error) {
-    console.error('Erreur Supabase (listSavedSessions):', error.message);
-    return [];
-  }
-  return data || [];
+    if (error) {
+      throw new Error(error.message);
+    }
+    return data || [];
+  });
 }
 
 export async function saveSessionRecord({ id, label, pairingPhone = null }) {
@@ -60,37 +82,43 @@ export async function deleteSessionRecord(id) {
 export async function useSupabaseAuthState(sessionId = 'default') {
   const supabase = getSupabaseClient();
   const prefix = `${sessionId}::`;
+  let cleared = false;
 
+  // IMPORTANT : Sur erreur réseau Supabase, readData LÈVE une exception après 5 tentatives
+  // (ne retourne JAMAIS null sur erreur réseau, sinon initAuthCreds() écraserait la vraie session !)
   const readData = async (key) => {
-    const { data, error } = await supabase
-      .from('whatsapp_auth')
-      .select('value')
-      .eq('key', `${prefix}${key}`)
-      .maybeSingle();
+    return withRetry(`readData ${prefix}${key}`, async () => {
+      const { data, error } = await supabase
+        .from('whatsapp_auth')
+        .select('value')
+        .eq('key', `${prefix}${key}`)
+        .maybeSingle();
 
-    if (error || !data) return null;
-    return JSON.parse(JSON.stringify(data.value), BufferJSON.reviver);
+      if (error) {
+        throw new Error(error.message);
+      }
+      if (!data) return null;
+      return JSON.parse(JSON.stringify(data.value), BufferJSON.reviver);
+    });
   };
 
   const writeData = async (key, value) => {
     const serialized = JSON.parse(JSON.stringify(value, BufferJSON.replacer));
-    const { error } = await supabase
-      .from('whatsapp_auth')
-      .upsert({ key: `${prefix}${key}`, value: serialized }, { onConflict: 'key' });
+    await withRetry(`writeData ${prefix}${key}`, async () => {
+      const { error } = await supabase
+        .from('whatsapp_auth')
+        .upsert({ key: `${prefix}${key}`, value: serialized }, { onConflict: 'key' });
 
-    if (error) {
-      console.error(`Erreur Supabase (writeData ${prefix}${key}):`, error.message);
-    }
+      if (error) {
+        throw new Error(error.message);
+      }
+    }, 3);
   };
 
-  const removeData = async (key) => {
-    const { error } = await supabase.from('whatsapp_auth').delete().eq('key', `${prefix}${key}`);
-    if (error) {
-      console.error(`Erreur Supabase (removeData ${prefix}${key}):`, error.message);
-    }
-  };
-
-  const creds = (await readData('creds')) || initAuthCreds();
+  const existingCreds = await readData('creds');
+  const creds = existingCreds || initAuthCreds();
+  let hadRegisteredCreds = Boolean(existingCreds && (existingCreds.registered || existingCreds.me?.id));
+  let credsSaveChain = Promise.resolve();
 
   return {
     state: {
@@ -100,13 +128,19 @@ export async function useSupabaseAuthState(sessionId = 'default') {
           const result = {};
           if (!ids || ids.length === 0) return result;
           const fullKeys = ids.map((id) => `${prefix}${type}-${id}`);
-          const { data, error } = await supabase
-            .from('whatsapp_auth')
-            .select('key, value')
-            .in('key', fullKeys);
 
-          if (error) {
-            console.error(`Erreur Supabase (keys.get ${type}):`, error.message);
+          let data = null;
+          try {
+            data = await withRetry(`keys.get ${type}`, async () => {
+              const res = await supabase
+                .from('whatsapp_auth')
+                .select('key, value')
+                .in('key', fullKeys);
+              if (res.error) throw new Error(res.error.message);
+              return res.data;
+            }, 3);
+          } catch (err) {
+            console.error(`Erreur Supabase (keys.get ${type}):`, err?.message || err);
             return result;
           }
 
@@ -127,6 +161,7 @@ export async function useSupabaseAuthState(sessionId = 'default') {
           return result;
         },
         set: async (data) => {
+          if (cleared) return;
           const toUpsert = [];
           const toDelete = [];
           for (const category of Object.keys(data)) {
@@ -147,33 +182,46 @@ export async function useSupabaseAuthState(sessionId = 'default') {
           const tasks = [];
           if (toUpsert.length > 0) {
             tasks.push(
-              supabase
-                .from('whatsapp_auth')
-                .upsert(toUpsert, { onConflict: 'key' })
-                .then(({ error }) => {
-                  if (error) console.error('Erreur Supabase (keys.set upsert):', error.message);
-                })
+              withRetry(`keys.set upsert`, async () => {
+                const { error } = await supabase
+                  .from('whatsapp_auth')
+                  .upsert(toUpsert, { onConflict: 'key' });
+                if (error) throw new Error(error.message);
+              }, 3).catch((err) => console.error('Erreur Supabase (keys.set upsert):', err?.message || err))
             );
           }
           if (toDelete.length > 0) {
             tasks.push(
-              supabase
-                .from('whatsapp_auth')
-                .delete()
-                .in('key', toDelete)
-                .then(({ error }) => {
-                  if (error) console.error('Erreur Supabase (keys.set delete):', error.message);
-                })
+              withRetry(`keys.set delete`, async () => {
+                const { error } = await supabase
+                  .from('whatsapp_auth')
+                  .delete()
+                  .in('key', toDelete);
+                if (error) throw new Error(error.message);
+              }, 3).catch((err) => console.error('Erreur Supabase (keys.set delete):', err?.message || err))
             );
           }
           await Promise.all(tasks);
         },
       },
     },
-    saveCreds: async () => {
-      await writeData('creds', creds);
+    saveCreds: () => {
+      if (cleared) return credsSaveChain;
+      if (creds?.registered || creds?.me?.id) {
+        hadRegisteredCreds = true;
+      } else if (hadRegisteredCreds) {
+        // Garde-fou critique : refuse d'écraser une session déjà appairée par des creds vides !
+        console.warn(`🛡️ [AuthGuard] Blocage d'un écrasement accidentel de creds appairés (${prefix}creds) !`);
+        return credsSaveChain;
+      }
+      credsSaveChain = credsSaveChain
+        .then(() => writeData('creds', creds))
+        .catch((err) => console.error(`Erreur Supabase (saveCreds ${prefix}):`, err?.message || err));
+      return credsSaveChain;
     },
     clearState: async () => {
+      cleared = true;
+      hadRegisteredCreds = false;
       await supabase.from('whatsapp_auth').delete().like('key', `${prefix}%`);
     },
   };

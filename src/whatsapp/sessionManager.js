@@ -22,6 +22,27 @@ import {
 } from '../db/supabaseAuthState.js';
 
 const MAX_SESSIONS = 5;
+const FALLBACK_WA_VERSION = [2, 3000, 1017531287];
+let cachedWaVersion = null;
+let cachedWaVersionAt = 0;
+
+async function resolveBaileysVersion() {
+  const now = Date.now();
+  if (cachedWaVersion && now - cachedWaVersionAt < 6 * 60 * 60 * 1000) {
+    return cachedWaVersion;
+  }
+  try {
+    const { version } = await fetchLatestBaileysVersion();
+    if (Array.isArray(version) && version.length === 3) {
+      cachedWaVersion = version;
+      cachedWaVersionAt = now;
+      return version;
+    }
+  } catch (err) {
+    console.warn(`⚠️ fetchLatestBaileysVersion indisponible (${err?.message || err}), utilisation du fallback.`);
+  }
+  return cachedWaVersion || FALLBACK_WA_VERSION;
+}
 
 function extractMessageText(message) {
   if (!message) return '';
@@ -67,6 +88,47 @@ export class SessionManager {
     this.sessions = new Map();
     this.useRemoteAuth = Boolean(config.supabaseUrl && config.supabaseServiceRoleKey);
     this.recentEvents = [];
+
+    // Watchdog 60s : relance automatiquement toute session tombée suite à une coupure réseau temporaire
+    this.watchdogTimer = setInterval(() => {
+      for (const runtime of this.sessions.values()) {
+        if (runtime.stopped || runtime.connected || runtime.starting || runtime.reconnectTimer) continue;
+        if (runtime.qr || runtime.pairingCode) continue;
+        const idleMs = Date.now() - (runtime.lastAttemptAt || 0);
+        if (idleMs > 90 * 1000) {
+          this.logEvent(`[${runtime.label}] watchdog: relance automatique de la session…`);
+          this.scheduleReconnect(runtime, 1000);
+        }
+      }
+    }, 60 * 1000);
+    this.watchdogTimer.unref?.();
+  }
+
+  scheduleReconnect(runtime, delayMs = 3000) {
+    if (!runtime || runtime.stopped) return;
+    if (runtime.reconnectTimer) {
+      clearTimeout(runtime.reconnectTimer);
+      runtime.reconnectTimer = null;
+    }
+    runtime.reconnectTimer = setTimeout(async () => {
+      runtime.reconnectTimer = null;
+      if (runtime.stopped || runtime.connected) return;
+      try {
+        await this.startSession({
+          id: runtime.id,
+          label: runtime.label,
+          pairingPhone: runtime.pairingPhone,
+        });
+        runtime.failCount = 0;
+      } catch (err) {
+        runtime.failCount = (runtime.failCount || 0) + 1;
+        const nextDelay = Math.min(60_000, 3000 * Math.pow(2, Math.min(4, runtime.failCount)));
+        this.logEvent(
+          `[${runtime.label}] startSession erreur (${err?.message || err}) -> retry dans ${Math.round(nextDelay / 1000)}s`
+        );
+        this.scheduleReconnect(runtime, nextDelay);
+      }
+    }, delayMs);
   }
 
   logEvent(entry) {
@@ -91,16 +153,29 @@ export class SessionManager {
 
   async initAllSessions() {
     if (this.useRemoteAuth) {
-      const saved = await listSavedSessions();
-      if (saved.length > 0) {
-        console.log(`📱 Restauration de ${saved.length} appareil(s) WhatsApp depuis Supabase…`);
-        for (const row of saved) {
-          await this.startSession({
-            id: row.id,
-            label: row.label,
-            pairingPhone: row.pairing_phone || '',
-          });
+      try {
+        const saved = await listSavedSessions();
+        if (saved.length > 0) {
+          console.log(`📱 Restauration de ${saved.length} appareil(s) WhatsApp depuis Supabase…`);
+          for (const row of saved) {
+            this.startSession({
+              id: row.id,
+              label: row.label,
+              pairingPhone: row.pairing_phone || '',
+            }).catch((err) => {
+              const rt = this.sessions.get(row.id);
+              this.logEvent(`[${row.label || row.id}] erreur boot (${err?.message || err}), retry auto…`);
+              if (rt) this.scheduleReconnect(rt, 5000);
+            });
+          }
+          return;
         }
+      } catch (err) {
+        // Ne crée JAMAIS une nouvelle session vide si Supabase est momentanément injoignable au démarrage !
+        console.error(`⚠️ Supabase injoignable au démarrage (${err?.message || err}) — nouvel essai dans 10s…`);
+        setTimeout(() => {
+          this.initAllSessions().catch(() => {});
+        }, 10_000);
         return;
       }
     }
@@ -140,8 +215,14 @@ export class SessionManager {
       pairingCode: null,
       phoneNumber: null,
       sock: null,
+      authBundle: null, // Conserve creds + SignalKeyStore en mémoire entre deux reconnexions WebSocket
       clearState: null,
       stopped: false,
+      starting: false,
+      reconnectTimer: null,
+      failCount: 0,
+      loggedOutCount: 0,
+      lastAttemptAt: 0,
       sentBotMessageIds: new Set(),
       processedMessageIds: new Set(), // Déduplication des messages traités (upsert + retry/update)
       sentMessageStore: new Map(), // keyId -> proto.IMessage (pour Baileys getMessage / retry receipts)
@@ -149,39 +230,69 @@ export class SessionManager {
       groupNameCache: new Map(),
       lastStickerByChat: new Map(), // chatJid -> { rawMsg, ts }
     };
+    if (runtime.starting) return;
     if (!runtime.processedMessageIds) runtime.processedMessageIds = new Set();
     if (!runtime.sentMessageStore) runtime.sentMessageStore = new Map();
     if (!runtime.chatQueues) runtime.chatQueues = new Map();
     runtime.stopped = false;
+    runtime.starting = true;
+    runtime.lastAttemptAt = Date.now();
     runtime.label = label || runtime.label;
     runtime.pairingPhone = pairingPhone || '';
     this.sessions.set(id, runtime);
 
-    const auth = this.useRemoteAuth
-      ? await useSupabaseAuthState(id)
-      : await useMultiFileAuthState(path.join(config.authDir, id));
-
-    runtime.clearState =
-      typeof auth.clearState === 'function'
-        ? auth.clearState
-        : async () => {
-            await fs.rm(path.join(config.authDir, id), { recursive: true, force: true });
-          };
-
-    const { state, saveCreds } = auth;
-    const { version } = await fetchLatestBaileysVersion();
     const baileyLogger = pino({ level: 'silent' });
+    let authBundle = runtime.authBundle;
+    let version;
+    try {
+      if (!authBundle) {
+        const rawAuth = this.useRemoteAuth
+          ? await useSupabaseAuthState(id)
+          : await useMultiFileAuthState(path.join(config.authDir, id));
+        authBundle = {
+          creds: rawAuth.state.creds,
+          cacheableKeys: makeCacheableSignalKeyStore(rawAuth.state.keys, baileyLogger),
+          saveCreds: rawAuth.saveCreds,
+          clearState:
+            typeof rawAuth.clearState === 'function'
+              ? rawAuth.clearState
+              : async () => {
+                  await fs.rm(path.join(config.authDir, id), { recursive: true, force: true });
+                },
+        };
+        runtime.authBundle = authBundle;
+      }
+      runtime.clearState = authBundle.clearState;
+      version = await resolveBaileysVersion();
+    } catch (err) {
+      runtime.starting = false;
+      throw err;
+    }
+
+    // Ferme proprement l'ancien socket AVANT d'ouvrir le nouveau pour éviter tout conflit connectionReplaced / badSession
+    if (runtime.sock) {
+      const oldSock = runtime.sock;
+      runtime.sock = null;
+      try {
+        oldSock.ev.removeAllListeners();
+        oldSock.ws?.close?.();
+        oldSock.end?.(undefined);
+      } catch {}
+    }
 
     const sock = makeWASocket({
       version,
       auth: {
-        creds: state.creds,
-        keys: makeCacheableSignalKeyStore(state.keys, baileyLogger),
+        creds: authBundle.creds,
+        keys: authBundle.cacheableKeys,
       },
       logger: baileyLogger,
       printQRInTerminal: false,
       markOnlineOnConnect: false,
       syncFullHistory: false,
+      keepAliveIntervalMs: 25_000,
+      connectTimeoutMs: 60_000,
+      defaultQueryTimeoutMs: 60_000,
       retryRequestDelayMs: 350,
       getMessage: async (key) => {
         if (!key?.id) return undefined;
@@ -189,14 +300,8 @@ export class SessionManager {
       },
       browser: [`${config.botName} (${runtime.label})`, 'Chrome', '1.0.0'],
     });
-    if (runtime.sock && runtime.sock !== sock) {
-      try {
-        runtime.sock.ev.removeAllListeners();
-      } catch {
-        // ignore
-      }
-    }
     runtime.sock = sock;
+    runtime.starting = false;
 
     if (runtime.pairingPhone && !sock.authState.creds.registered) {
       setTimeout(async () => {
@@ -312,13 +417,24 @@ export class SessionManager {
     }
     const gameManager = runtime.gameManager;
 
-    sock.ev.on('creds.update', saveCreds);
+    sock.ev.on('creds.update', authBundle.saveCreds);
 
     sock.ev.on('connection.update', (update) => {
-      if (runtime.stopped) return;
+      if (runtime.stopped || runtime.sock !== sock) return;
       const { connection, lastDisconnect, qr } = update;
 
       if (qr && !runtime.pairingPhone) {
+        // Garde-fou : si la session était déjà enregistrée (me.id présent), n'affiche pas un QR parasite
+        if (authBundle.creds?.registered || authBundle.creds?.me?.id) {
+          this.logEvent(`[${runtime.label}] QR inattendu sur session enregistrée -> reconnexion propre…`);
+          try {
+            sock.ev.removeAllListeners();
+            sock.end?.(undefined);
+          } catch {}
+          runtime.authBundle = null; // Force une relecture propre depuis Supabase
+          this.scheduleReconnect(runtime, 4000);
+          return;
+        }
         runtime.qr = qr;
         runtime.connected = false;
         console.log(`\n📱 [${runtime.label}] Scanne ce QR code avec WhatsApp :\n`);
@@ -330,35 +446,45 @@ export class SessionManager {
         const statusCode = new Boom(lastDisconnect?.error)?.output?.statusCode;
         const isLoggedOut = statusCode === DisconnectReason.loggedOut;
         const isReplaced = statusCode === DisconnectReason.connectionReplaced;
-        const shouldReconnect = !isLoggedOut;
-        this.logEvent(
-          `[${runtime.label}] close code=${statusCode ?? '?'} reconnect=${shouldReconnect}`
-        );
-        if (shouldReconnect) {
-          const delayMs = isReplaced ? 15000 : 3000;
-          setTimeout(() => {
-            if (!runtime.stopped) {
-              this.startSession({
-                id: runtime.id,
-                label: runtime.label,
-                pairingPhone: runtime.pairingPhone,
-              });
-            }
-          }, delayMs);
+        const isBadSession = statusCode === DisconnectReason.badSession;
+
+        if (!isLoggedOut) {
+          runtime.loggedOutCount = 0;
+          // Sur badSession (500), recharge proprement l'état depuis Supabase sans rien effacer
+          if (isBadSession) {
+            runtime.authBundle = null;
+          }
+          const delayMs = isReplaced ? 20_000 : isBadSession ? 5000 : 3000;
+          this.logEvent(
+            `[${runtime.label}] close code=${statusCode ?? '?'} reconnect=true (${Math.round(delayMs / 1000)}s)`
+          );
+          this.scheduleReconnect(runtime, delayMs);
         } else {
+          runtime.loggedOutCount = (runtime.loggedOutCount || 0) + 1;
+          // Double vérification : au 1er code 401, recharge une fois depuis Supabase avant d'effacer définitivement
+          if (runtime.loggedOutCount === 1 && this.useRemoteAuth) {
+            this.logEvent(`[${runtime.label}] code=401 reçu (1/2) -> vérification Supabase avant reset…`);
+            runtime.authBundle = null;
+            this.scheduleReconnect(runtime, 5000);
+            return;
+          }
+          runtime.loggedOutCount = 0;
           runtime.qr = null;
           runtime.phoneNumber = null;
-          this.logEvent(`[${runtime.label}] session expirée, reset pour nouveau QR`);
+          runtime.authBundle = null;
+          this.logEvent(`[${runtime.label}] session révoquée depuis WhatsApp (401 confirmé), reset pour nouveau QR`);
           runtime.clearState?.()
             .then(() => {
               if (!runtime.stopped) {
-                setTimeout(() => this.startSession({ id: runtime.id, label: runtime.label, pairingPhone: runtime.pairingPhone }), 3000);
+                this.scheduleReconnect(runtime, 3000);
               }
             })
             .catch((err) => console.error(`[${runtime.label}] Erreur clearState:`, err.message));
         }
       } else if (connection === 'open') {
         runtime.connected = true;
+        runtime.failCount = 0;
+        runtime.loggedOutCount = 0;
         runtime.qr = null;
         runtime.pairingCode = null;
         runtime.phoneNumber = sock.user?.id?.split(':')[0]?.split('@')[0] || null;
@@ -531,25 +657,35 @@ export class SessionManager {
     runtime.qr = null;
     runtime.pairingCode = null;
     runtime.phoneNumber = null;
+    runtime.authBundle = null;
+    if (runtime.reconnectTimer) {
+      clearTimeout(runtime.reconnectTimer);
+      runtime.reconnectTimer = null;
+    }
 
     try {
       runtime.sock?.ev?.removeAllListeners();
-      runtime.sock?.end(undefined);
+      runtime.sock?.ws?.close?.();
+      runtime.sock?.end?.(undefined);
     } catch {}
 
     await runtime.clearState?.();
-    setTimeout(() => {
-      this.startSession({ id: runtime.id, label: runtime.label, pairingPhone: runtime.pairingPhone });
-    }, 1500);
+    this.scheduleReconnect(runtime, 1500);
   }
 
   async deleteSession(id) {
     const runtime = this.sessions.get(id);
     if (runtime) {
       runtime.stopped = true;
+      runtime.authBundle = null;
+      if (runtime.reconnectTimer) {
+        clearTimeout(runtime.reconnectTimer);
+        runtime.reconnectTimer = null;
+      }
       try {
         runtime.sock?.ev?.removeAllListeners();
-        runtime.sock?.end(undefined);
+        runtime.sock?.ws?.close?.();
+        runtime.sock?.end?.(undefined);
       } catch {}
       await runtime.clearState?.();
       this.sessions.delete(id);
@@ -560,12 +696,21 @@ export class SessionManager {
   }
 
   shutdownAll() {
+    if (this.watchdogTimer) {
+      clearInterval(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
     for (const runtime of this.sessions.values()) {
       runtime.stopped = true;
       runtime.connected = false;
+      if (runtime.reconnectTimer) {
+        clearTimeout(runtime.reconnectTimer);
+        runtime.reconnectTimer = null;
+      }
       try {
         runtime.sock?.ev?.removeAllListeners();
-        runtime.sock?.end(undefined);
+        runtime.sock?.ws?.close?.();
+        runtime.sock?.end?.(undefined);
       } catch {}
     }
   }

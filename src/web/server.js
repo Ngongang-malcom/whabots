@@ -23,6 +23,26 @@ function readFormBody(req) {
   });
 }
 
+function isValidAdminCode(raw = '') {
+  const input = String(raw || '').trim();
+  if (!input) return false;
+  const upper = input.toUpperCase();
+  const claimCode = (process.env.OWNER_CLAIM_CODE || 'YURI237').trim().toUpperCase();
+  const dashboardPin = (process.env.DASHBOARD_PIN || '').trim().toUpperCase();
+  if (upper === claimCode) return true;
+  if (dashboardPin && upper === dashboardPin) return true;
+
+  const digits = input.replace(/\D/g, '');
+  if (digits.length >= 9) {
+    for (const ownerNum of config.ownerNumbers || []) {
+      if (ownerNum && (digits === ownerNum || digits.endsWith(ownerNum) || ownerNum.endsWith(digits))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Tableau de bord web multi-appareils :
  * - GET  /health               : healthcheck JSON
@@ -53,6 +73,11 @@ export function startStatusServer(sessionManager) {
 
     if (urlPath === '/sessions/add' && req.method === 'POST') {
       const form = await readFormBody(req);
+      if (!isValidAdminCode(form.get('adminCode'))) {
+        res.writeHead(303, { Location: '/?auth=denied' });
+        res.end();
+        return;
+      }
       const label = form.get('label') || '';
       const pairingPhone = form.get('pairingPhone') || '';
       try {
@@ -67,6 +92,12 @@ export function startStatusServer(sessionManager) {
 
     const resetMatch = urlPath.match(/^\/sessions\/([^/]+)\/reset$/);
     if (resetMatch && req.method === 'POST') {
+      const form = await readFormBody(req);
+      if (!isValidAdminCode(form.get('adminCode'))) {
+        res.writeHead(303, { Location: '/?auth=denied' });
+        res.end();
+        return;
+      }
       await sessionManager.resetSession(decodeURIComponent(resetMatch[1]));
       res.writeHead(303, { Location: '/' });
       res.end();
@@ -75,6 +106,12 @@ export function startStatusServer(sessionManager) {
 
     const deleteMatch = urlPath.match(/^\/sessions\/([^/]+)\/delete$/);
     if (deleteMatch && req.method === 'POST') {
+      const form = await readFormBody(req);
+      if (!isValidAdminCode(form.get('adminCode'))) {
+        res.writeHead(303, { Location: '/?auth=denied' });
+        res.end();
+        return;
+      }
       await sessionManager.deleteSession(decodeURIComponent(deleteMatch[1]));
       res.writeHead(303, { Location: '/' });
       res.end();
@@ -82,6 +119,7 @@ export function startStatusServer(sessionManager) {
     }
 
     if (urlPath === '/') {
+      const authDenied = (req.url || '').includes('auth=denied');
       const devices = sessionManager.getSessionsStatus();
       const anyWaiting = devices.some((d) => !d.connected);
 
@@ -117,10 +155,12 @@ export function startStatusServer(sessionManager) {
               <h2>📱 ${escapeHtml(dev.label)}</h2>
               ${stateHtml}
               <div class="actions">
-                <form method="POST" action="/sessions/${encodeURIComponent(dev.id)}/reset">
+                <form method="POST" action="/sessions/${encodeURIComponent(dev.id)}/reset" onsubmit="const c=prompt('Code admin requis pour réinitialiser la session :'); if(!c) return false; this.adminCode.value=c; return true;">
+                  <input type="hidden" name="adminCode" value="" />
                   <button type="submit" class="btn">🔄 Rescanner</button>
                 </form>
-                <form method="POST" action="/sessions/${encodeURIComponent(dev.id)}/delete" onsubmit="return confirm('Supprimer cet appareil ?')">
+                <form method="POST" action="/sessions/${encodeURIComponent(dev.id)}/delete" onsubmit="const c=prompt('Code admin requis pour supprimer cet appareil :'); if(!c) return false; this.adminCode.value=c; return true;">
+                  <input type="hidden" name="adminCode" value="" />
                   <button type="submit" class="btn danger">🗑️ Supprimer</button>
                 </form>
               </div>
@@ -193,6 +233,7 @@ export function startStatusServer(sessionManager) {
     <header>
       <h1>🎮 ${escapeHtml(config.botName)} — Multi-Appareils</h1>
       <p class="muted">Stockage : <strong>${scoreRepository.getMode()}</strong> • Appareils actifs : <strong>${devices.filter((d) => d.connected).length}/${devices.length}</strong> (max 5)</p>
+      ${authDenied ? '<p style="color:#ffb3b8;font-weight:600;">🔒 Code admin invalide — action refusée.</p>' : ''}
     </header>
 
     <div class="grid">
@@ -203,6 +244,7 @@ export function startStatusServer(sessionManager) {
       <h2>➕ Ajouter un appareil WhatsApp</h2>
       <p class="muted">Laisse le numéro vide pour un QR Code, ou indique le numéro international sans + (ex: 2376XXXXXXXX) pour un code à 8 chiffres.</p>
       <form method="POST" action="/sessions/add" class="form-row">
+        <input type="password" name="adminCode" placeholder="Code admin requis" required />
         <input type="text" name="label" placeholder="Nom (ex: Téléphone 2)" />
         <input type="text" name="pairingPhone" placeholder="Numéro optionnel (sans +)" />
         <button type="submit" class="btn primary">Ajouter</button>

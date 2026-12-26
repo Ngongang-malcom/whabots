@@ -2,7 +2,7 @@ import { config } from './config.js';
 import { SessionManager } from './whatsapp/sessionManager.js';
 import { startStatusServer } from './web/server.js';
 import { scoreRepository } from './db/repository.js';
-import { isGroupPaused } from './commands/router.js';
+import { ensureRouterStateLoaded, isGroupPaused } from './commands/router.js';
 
 const sessionManager = new SessionManager();
 
@@ -16,6 +16,7 @@ async function checkScheduledCompetitions() {
   try {
     // Attend qu'au moins un appareil WhatsApp soit réellement connecté avant d'envoyer les annonces
     if (!sessionManager.hasConnectedDevice()) return;
+    await ensureRouterStateLoaded();
 
     // IMPORTANT : Toujours faire avancer / clôturer la semaine AVANT la bascule mensuelle du 1er à 00h00,
     // afin qu'un dimanche tombant le dernier jour du mois crédite bien son Champion Hebdo à la saison qui s'achève !
@@ -116,7 +117,13 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
   });
 }
 
-sessionManager.initAllSessions().catch((err) => {
-  console.error('Erreur fatale au démarrage du bot :', err);
-  process.exit(1);
-});
+// Sur Render (rolling deploy), attend 4s après l'ouverture de /health pour laisser l'ancien conteneur
+// recevoir SIGTERM et fermer son socket WhatsApp AVANT d'ouvrir le nouveau (évite tout conflit 440/500 !)
+const bootDelayMs = process.env.RENDER || process.env.RENDER_EXTERNAL_URL ? 4000 : 0;
+ensureRouterStateLoaded().catch(() => {});
+setTimeout(() => {
+  sessionManager.initAllSessions().catch((err) => {
+    console.error('Erreur fatale au démarrage du bot :', err);
+    process.exit(1);
+  });
+}, bootDelayMs);

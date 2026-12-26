@@ -4,6 +4,7 @@ import makeWASocket, {
   DisconnectReason,
   downloadMediaMessage,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
   useMultiFileAuthState,
 } from '@whiskeysockets/baileys';
@@ -22,7 +23,8 @@ import {
 } from '../db/supabaseAuthState.js';
 
 const MAX_SESSIONS = 5;
-const FALLBACK_WA_VERSION = [2, 3000, 1017531287];
+const MAX_UNPAIRED_QR_CYCLES = 3;
+const FALLBACK_WA_VERSION = [2, 3000, 1060827762];
 let cachedWaVersion = null;
 let cachedWaVersionAt = 0;
 
@@ -30,6 +32,16 @@ async function resolveBaileysVersion() {
   const now = Date.now();
   if (cachedWaVersion && now - cachedWaVersionAt < 6 * 60 * 60 * 1000) {
     return cachedWaVersion;
+  }
+  if (typeof fetchLatestWaWebVersion === 'function') {
+    try {
+      const { version } = await fetchLatestWaWebVersion({});
+      if (Array.isArray(version) && version.length === 3) {
+        cachedWaVersion = version;
+        cachedWaVersionAt = now;
+        return version;
+      }
+    } catch {}
   }
   try {
     const { version } = await fetchLatestBaileysVersion();
@@ -89,10 +101,10 @@ export class SessionManager {
     this.useRemoteAuth = Boolean(config.supabaseUrl && config.supabaseServiceRoleKey);
     this.recentEvents = [];
 
-    // Watchdog 60s : relance automatiquement toute session tombée suite à une coupure réseau temporaire
+    // Watchdog 60s : relance automatiquement toute session APPAIRÉE tombée suite à une coupure réseau temporaire
     this.watchdogTimer = setInterval(() => {
       for (const runtime of this.sessions.values()) {
-        if (runtime.stopped || runtime.connected || runtime.starting || runtime.reconnectTimer) continue;
+        if (runtime.stopped || runtime.qrPaused || runtime.connected || runtime.starting || runtime.reconnectTimer) continue;
         if (runtime.qr || runtime.pairingCode) continue;
         const idleMs = Date.now() - (runtime.lastAttemptAt || 0);
         if (idleMs > 90 * 1000) {
@@ -146,6 +158,7 @@ export class SessionManager {
       label: s.label,
       connected: s.connected,
       qr: s.qr,
+      qrPaused: Boolean(s.qrPaused),
       pairingCode: s.pairingCode,
       phoneNumber: s.phoneNumber,
     }));
@@ -218,9 +231,12 @@ export class SessionManager {
       authBundle: null, // Conserve creds + SignalKeyStore en mémoire entre deux reconnexions WebSocket
       clearState: null,
       stopped: false,
+      qrPaused: false,
+      qrCycles: 0,
       starting: false,
       reconnectTimer: null,
       failCount: 0,
+      badSessionCount: 0,
       loggedOutCount: 0,
       lastAttemptAt: 0,
       sentBotMessageIds: new Set(),
@@ -235,6 +251,7 @@ export class SessionManager {
     if (!runtime.sentMessageStore) runtime.sentMessageStore = new Map();
     if (!runtime.chatQueues) runtime.chatQueues = new Map();
     runtime.stopped = false;
+    runtime.qrPaused = false;
     runtime.starting = true;
     runtime.lastAttemptAt = Date.now();
     runtime.label = label || runtime.label;
@@ -419,7 +436,7 @@ export class SessionManager {
 
     sock.ev.on('creds.update', authBundle.saveCreds);
 
-    sock.ev.on('connection.update', (update) => {
+    sock.ev.on('connection.update', async (update) => {
       if (runtime.stopped || runtime.sock !== sock) return;
       const { connection, lastDisconnect, qr } = update;
 
@@ -447,25 +464,54 @@ export class SessionManager {
         const isLoggedOut = statusCode === DisconnectReason.loggedOut;
         const isReplaced = statusCode === DisconnectReason.connectionReplaced;
         const isBadSession = statusCode === DisconnectReason.badSession;
+        const isRegistered = Boolean(authBundle.creds?.registered || authBundle.creds?.me?.id);
+
+        // Si la session n'est PAS encore appairée (attente de scan QR), ne boucle JAMAIS 24h/24 sur code=408 !
+        if (!isRegistered && !isLoggedOut) {
+          runtime.qr = null;
+          runtime.qrCycles = (runtime.qrCycles || 0) + 1;
+          if (runtime.qrCycles >= MAX_UNPAIRED_QR_CYCLES || this.hasConnectedDevice()) {
+            runtime.qrPaused = true;
+            this.logEvent(
+              `[${runtime.label}] QR non scanné (${runtime.qrCycles}/${MAX_UNPAIRED_QR_CYCLES}) -> mise en veille anti-spam (clique sur Rescanner)`
+            );
+            return;
+          }
+          this.logEvent(
+            `[${runtime.label}] renouvellement QR (${runtime.qrCycles}/${MAX_UNPAIRED_QR_CYCLES}) dans 5s…`
+          );
+          this.scheduleReconnect(runtime, 5000);
+          return;
+        }
 
         if (!isLoggedOut) {
           runtime.loggedOutCount = 0;
-          // Sur badSession (500), recharge proprement l'état depuis Supabase sans rien effacer
           if (isBadSession) {
-            runtime.authBundle = null;
+            runtime.badSessionCount = (runtime.badSessionCount || 0) + 1;
+            // Garde le cache Signal mémoire sur les 2 premiers code=500 ; ne recharge depuis Supabase qu'au 3e échec consécutif
+            if (runtime.badSessionCount >= 3) {
+              await authBundle.flushPendingWrites?.().catch(() => {});
+              runtime.authBundle = null;
+              runtime.badSessionCount = 0;
+            }
+          } else {
+            runtime.badSessionCount = 0;
           }
-          const delayMs = isReplaced ? 20_000 : isBadSession ? 5000 : 3000;
+          const delayMs = isReplaced ? 25_000 : isBadSession ? 5000 : 3000;
           this.logEvent(
             `[${runtime.label}] close code=${statusCode ?? '?'} reconnect=true (${Math.round(delayMs / 1000)}s)`
           );
           this.scheduleReconnect(runtime, delayMs);
         } else {
           runtime.loggedOutCount = (runtime.loggedOutCount || 0) + 1;
-          // Double vérification : au 1er code 401, recharge une fois depuis Supabase avant d'effacer définitivement
-          if (runtime.loggedOutCount === 1 && this.useRemoteAuth) {
-            this.logEvent(`[${runtime.label}] code=401 reçu (1/2) -> vérification Supabase avant reset…`);
+          // Triple vérification : sur les 2 premiers codes 401, recharge depuis Supabase avant d'effacer définitivement
+          if (runtime.loggedOutCount < 3 && this.useRemoteAuth && isRegistered) {
+            this.logEvent(
+              `[${runtime.label}] code=401 reçu (${runtime.loggedOutCount}/3) -> vérification Supabase avant reset…`
+            );
+            await authBundle.flushPendingWrites?.().catch(() => {});
             runtime.authBundle = null;
-            this.scheduleReconnect(runtime, 5000);
+            this.scheduleReconnect(runtime, 6000);
             return;
           }
           runtime.loggedOutCount = 0;
@@ -476,6 +522,8 @@ export class SessionManager {
           runtime.clearState?.()
             .then(() => {
               if (!runtime.stopped) {
+                runtime.qrCycles = 0;
+                runtime.qrPaused = false;
                 this.scheduleReconnect(runtime, 3000);
               }
             })
@@ -484,11 +532,36 @@ export class SessionManager {
       } else if (connection === 'open') {
         runtime.connected = true;
         runtime.failCount = 0;
+        runtime.badSessionCount = 0;
         runtime.loggedOutCount = 0;
+        runtime.qrCycles = 0;
+        runtime.qrPaused = false;
         runtime.qr = null;
         runtime.pairingCode = null;
         runtime.phoneNumber = sock.user?.id?.split(':')[0]?.split('@')[0] || null;
         this.logEvent(`[${runtime.label}] OPEN (${runtime.phoneNumber || 'OK'})`);
+
+        // Met automatiquement en veille tout autre appareil fantôme non appairé pour protéger la session active !
+        for (const other of this.sessions.values()) {
+          if (other.id === runtime.id || other.connected || other.stopped || other.qrPaused) continue;
+          const otherRegistered = Boolean(
+            other.authBundle?.creds?.registered || other.authBundle?.creds?.me?.id
+          );
+          if (!otherRegistered) {
+            other.qrPaused = true;
+            other.qr = null;
+            if (other.reconnectTimer) {
+              clearTimeout(other.reconnectTimer);
+              other.reconnectTimer = null;
+            }
+            try {
+              other.sock?.ev?.removeAllListeners();
+              other.sock?.ws?.close?.();
+              other.sock?.end?.(undefined);
+            } catch {}
+            this.logEvent(`[${other.label}] appareil non appairé mis en veille (session principale active)`);
+          }
+        }
       }
     });
 
@@ -655,9 +728,14 @@ export class SessionManager {
     runtime.stopped = true;
     runtime.connected = false;
     runtime.qr = null;
+    runtime.qrPaused = false;
+    runtime.qrCycles = 0;
     runtime.pairingCode = null;
     runtime.phoneNumber = null;
     runtime.authBundle = null;
+    runtime.failCount = 0;
+    runtime.badSessionCount = 0;
+    runtime.loggedOutCount = 0;
     if (runtime.reconnectTimer) {
       clearTimeout(runtime.reconnectTimer);
       runtime.reconnectTimer = null;
@@ -668,9 +746,13 @@ export class SessionManager {
       runtime.sock?.ws?.close?.();
       runtime.sock?.end?.(undefined);
     } catch {}
+    runtime.sock = null;
 
     await runtime.clearState?.();
-    this.scheduleReconnect(runtime, 1500);
+    // Réactive explicitement runtime.stopped = false pour permettre la génération immédiate du nouveau QR !
+    runtime.stopped = false;
+    this.logEvent(`[${runtime.label}] reset manuel -> génération d'un nouveau QR code…`);
+    this.scheduleReconnect(runtime, 800);
   }
 
   async deleteSession(id) {

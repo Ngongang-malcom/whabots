@@ -1332,10 +1332,6 @@ test('Tournoi Hebdomadaire 100 % autonome (Qualifications -> Quarts -> Demis -> 
   assert.equal(st1.standings[j1].qualifPts, 4); // 2 × 2 (bonus Lundi Quiz)
   assert.equal(st1.standings[j2].qualifPts, 2);
 
-  // Commande !hebdo affiche le statut
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hebdo', senderJid: j1, senderName: 'Boss', text: '!hebdo', gameManager, sendMessage });
-  assert.ok(sent.at(-1).text.includes('TOURNOI HEBDOMADAIRE AUTO'));
-
   // Passage automatique Vendredi -> Quarts
   const evFri = await scoreRepository.advanceWeeklyTournamentIfNeeded(friday);
   assert.equal(evFri?.phase, 'quarts');
@@ -1416,6 +1412,10 @@ test('Tournoi Hebdomadaire 100 % autonome (Qualifications -> Quarts -> Demis -> 
   }
   assert.ok(sent.some((m) => m.text.includes('remporte le match')));
   await gameManager.stopGame(groupJid);
+
+  // Commande !hebdo affiche le statut en temps réel
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hebdo', senderJid: j1, senderName: 'Boss', text: '!hebdo', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('TOURNOI HEBDOMADAIRE AUTO'));
 });
 
 test('Activation obligatoire par groupe : Yuri reste silencieuse jusqu’à !Yuri on (créateur uniquement)', async () => {

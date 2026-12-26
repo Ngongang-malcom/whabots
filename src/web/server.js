@@ -121,7 +121,7 @@ export function startStatusServer(sessionManager) {
     if (urlPath === '/') {
       const authDenied = (req.url || '').includes('auth=denied');
       const devices = sessionManager.getSessionsStatus();
-      const anyWaiting = devices.some((d) => !d.connected);
+      const anyWaiting = devices.some((d) => !d.connected && !d.qrPaused);
 
       const cardsHtml = await Promise.all(
         devices.map(async (dev) => {
@@ -142,6 +142,11 @@ export function startStatusServer(sessionManager) {
             stateHtml = `
               <div class="badge wait">📱 En attente de scan</div>
               <img src="${dataUrl}" alt="QR Code" class="qr" />
+            `;
+          } else if (dev.qrPaused) {
+            stateHtml = `
+              <div class="badge wait">⏸️ QR en veille (anti-spam)</div>
+              <p class="muted">Clique sur <strong>🔄 Rescanner</strong> ci-dessous dès que tu es prêt à scanner le QR Code.</p>
             `;
           } else {
             stateHtml = `

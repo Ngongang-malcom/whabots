@@ -22,36 +22,50 @@ const blacklistNoticeCooldown = new Map(); // cleanJid -> timestamp
 const botStartedAt = Date.now();
 const OWNER_CLAIM_CODE = (process.env.OWNER_CLAIM_CODE || 'YURI237').trim().toUpperCase();
 
-// Charge les LIDs/JIDs créateurs déjà enregistrés dans Supabase au démarrage
-scoreRepository.loadOwnerJids?.().then((jids) => {
-  for (const j of jids || []) dynamicOwnerJids.add(j);
-}).catch(() => {});
+let routerStateLoaded = false;
+let routerStatePromise = null;
+let routerStateLastAttempt = 0;
 
-// Charge la liste noire persistée dans Supabase au démarrage
-scoreRepository.loadBlacklist?.().then((entries) => {
-  for (const entry of entries || []) {
-    if (entry?.jid) blacklistedPlayers.set(entry.jid, entry);
-  }
-}).catch(() => {});
+/**
+ * Garantit que les groupes activés (!yuri on), l'état de pause, le créateur et la liste noire
+ * sont bien chargés depuis Supabase (avec retry automatique si Supabase avait un hoquet au boot).
+ */
+export async function ensureRouterStateLoaded() {
+  if (!scoreRepository.useSupabase || routerStateLoaded) return;
+  if (routerStatePromise) return routerStatePromise;
 
-// Charge les groupes mis en pause (!desactiver) depuis Supabase au démarrage
-scoreRepository.loadDisabledGroups?.().then((groups) => {
-  for (const g of groups || []) {
-    if (g) disabledGroups.add(g);
-  }
-}).catch(() => {});
+  const now = Date.now();
+  if (now - routerStateLastAttempt < 2500) return;
+  routerStateLastAttempt = now;
 
-// Charge les groupes explicitement activés (!yuri on) depuis Supabase au démarrage
-scoreRepository.loadEnabledGroups?.().then((groups) => {
-  for (const g of groups || []) {
-    if (g) enabledGroups.add(g);
-  }
-}).catch(() => {});
+  routerStatePromise = (async () => {
+    try {
+      const state = await scoreRepository.loadRouterStateStrict();
+      for (const j of state.ownerJids || []) {
+        if (j) dynamicOwnerJids.add(j);
+      }
+      for (const entry of state.blacklist || []) {
+        if (entry?.jid) blacklistedPlayers.set(entry.jid, entry);
+      }
+      for (const g of state.enabledGroups || []) {
+        if (g) enabledGroups.add(g);
+      }
+      for (const g of state.disabledGroups || []) {
+        if (g) disabledGroups.add(g);
+      }
+      globalDisabled = Boolean(state.globalDisabled);
+      routerStateLoaded = true;
+    } catch (err) {
+      console.warn(
+        `⚠️ Chargement initial état Yuri différé (${err?.message || err}) — nouvel essai automatique au prochain événement.`
+      );
+    } finally {
+      routerStatePromise = null;
+    }
+  })();
 
-// Charge l'état de pause globale (!off / !desactiver global) depuis Supabase au démarrage
-scoreRepository.loadGlobalDisabled?.().then((flag) => {
-  globalDisabled = Boolean(flag);
-}).catch(() => {});
+  return routerStatePromise;
+}
 
 export function isBlacklistedSender(senderJid = '', senderAltJid = '') {
   if (isOwnerSender(senderJid, senderAltJid)) return false;
@@ -311,6 +325,8 @@ export async function handleIncomingMessage({
   const trimmed = (text || '').trim();
   if (!trimmed) return;
 
+  await ensureRouterStateLoaded();
+
   const p = config.prefix;
   const isOwner = isOwnerSender(senderJid, senderAltJid);
   const isBanned = !isOwner && isBlacklistedSender(senderJid, senderAltJid);
@@ -506,6 +522,13 @@ export async function handleIncomingMessage({
               `🔒 Commande réservée exclusivement à mon créateur *${config.ownerName}*.`
             );
           }
+          return;
+        }
+        if (!chatJid.endsWith('@g.us')) {
+          await sendMessage(
+            chatJid,
+            `ℹ️ Utilise \`${p}yuri on\` ou \`${p}yuri off\` directement dans le groupe concerné (ou \`${p}off\` / \`${p}on\` pour la pause globale).`
+          );
           return;
         }
         const enable = ['on', 'activer', 'start'].includes(sub);
@@ -717,18 +740,22 @@ export async function handleIncomingMessage({
             return;
           }
 
-          enabledGroups.delete(chatJid);
+          if (!chatJid.endsWith('@g.us')) {
+            await sendMessage(
+              chatJid,
+              `ℹ️ Pour mettre un seul groupe en pause, tape \`${p}desactiver\` dans ce groupe. Pour couper Yuri partout, tape \`${p}off\`.`
+            );
+            return;
+          }
+
           disabledGroups.add(chatJid);
-          await Promise.all([
-            scoreRepository.saveEnabledGroups?.([...enabledGroups]),
-            scoreRepository.saveDisabledGroups?.([...disabledGroups]),
-          ]);
+          await scoreRepository.saveDisabledGroups?.([...disabledGroups]);
           if (gameManager.hasActiveGame(chatJid)) {
             await gameManager.stopGame(chatJid);
           }
           await sendMessage(
             chatJid,
-            `😴 Bien reçu *${config.ownerName}* ! *${config.botName}* est en pause dans ce groupe.`
+            `😴 Bien reçu *${config.ownerName}* ! *${config.botName}* est en pause dans ce groupe (\`${p}activer\` pour reprendre).`
           );
           return;
         }
@@ -749,6 +776,14 @@ export async function handleIncomingMessage({
             await sendMessage(
               chatJid,
               `✅ Merci *${config.ownerName}* ! La pause globale est levée — *${config.botName}* reprend dans les groupes activés (\`${p}yuri on\`, actuellement *${enabledGroups.size}*). 🎮✨`
+            );
+            return;
+          }
+
+          if (!chatJid.endsWith('@g.us')) {
+            await sendMessage(
+              chatJid,
+              `ℹ️ Tape \`${p}activer\` directement dans un groupe, ou \`${p}on\` pour lever la pause globale.`
             );
             return;
           }

@@ -3012,7 +3012,7 @@ export class GameManager {
       return this.infiltre.handleGroupMessage(session, playerJid, text, mentionedJids, messageKey);
     }
 
-    if (['confession', 'bouteille', 'flag', 'chrono'].includes(session.type)) {
+    if (['confession', 'bouteille', 'compatibilite', 'flag', 'chrono'].includes(session.type)) {
       return this.spicy.handleGroupMessage(session, playerJid, playerName, text, mentionedJids, messageKey);
     }
 
@@ -3149,7 +3149,7 @@ export class GameManager {
       return this.handleConnectFourMove(session, playerJid, playerName, text);
     }
 
-    const item = session.items[session.currentIndex];
+    const item = session.items?.[session.currentIndex];
     if (!item) return false;
 
     let isCorrect = false;

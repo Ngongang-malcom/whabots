@@ -70,6 +70,9 @@ class ScoreRepository {
     this.memoryDisabledGroups = []; // groupJid[]
     this.memoryEnabledGroups = []; // groupJid[] (opt-in via !yuri on)
     this.memoryGlobalDisabled = false;
+    this.enabledGroupsLoaded = false;
+    this.disabledGroupsLoaded = false;
+    this.globalDisabledLoaded = false;
     this.memorySeasons = {
       currentSeason: {
         number: 1,
@@ -1226,7 +1229,60 @@ class ScoreRepository {
   }
 
   /**
+   * Charge d'un seul coup tout l'état critique du routeur depuis Supabase.
+   * LÈVE une erreur en cas de panne réseau Supabase (ne retourne jamais [] par erreur !).
+   */
+  async loadRouterStateStrict() {
+    if (!this.useSupabase) {
+      return {
+        ownerJids: [],
+        blacklist: [...this.memoryBlacklist],
+        enabledGroups: [...this.memoryEnabledGroups],
+        disabledGroups: [...this.memoryDisabledGroups],
+        globalDisabled: Boolean(this.memoryGlobalDisabled),
+      };
+    }
+
+    const keys = [
+      'bot::owner_jids',
+      'bot::blacklist',
+      'bot::enabled_groups',
+      'bot::disabled_groups',
+      'bot::global_disabled',
+    ];
+    const { data, error } = await this.supabase
+      .from('whatsapp_auth')
+      .select('key, value')
+      .in('key', keys);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    const byKey = new Map((data || []).map((r) => [r.key, r.value]));
+    const ownerJids = Array.isArray(byKey.get('bot::owner_jids')) ? byKey.get('bot::owner_jids') : [];
+    const blacklist = Array.isArray(byKey.get('bot::blacklist')) ? byKey.get('bot::blacklist') : [];
+    const enabledGroups = (Array.isArray(byKey.get('bot::enabled_groups')) ? byKey.get('bot::enabled_groups') : [])
+      .filter((g) => typeof g === 'string' && g.endsWith('@g.us'));
+    const disabledGroups = (Array.isArray(byKey.get('bot::disabled_groups')) ? byKey.get('bot::disabled_groups') : [])
+      .filter((g) => typeof g === 'string' && g.endsWith('@g.us'));
+    const gdRaw = byKey.get('bot::global_disabled');
+    const globalDisabled = Boolean(gdRaw === true || gdRaw?.disabled === true);
+
+    this.memoryBlacklist = blacklist;
+    this.memoryEnabledGroups = enabledGroups;
+    this.memoryDisabledGroups = disabledGroups;
+    this.memoryGlobalDisabled = globalDisabled;
+    this.enabledGroupsLoaded = true;
+    this.disabledGroupsLoaded = true;
+    this.globalDisabledLoaded = true;
+
+    return { ownerJids, blacklist, enabledGroups, disabledGroups, globalDisabled };
+  }
+
+  /**
    * Charge les groupes explicitement activés (!yuri on) depuis Supabase.
+   * En cas de micro-coupure réseau, conserve toujours le dernier cache mémoire connu plutôt que de renvoyer [].
    */
   async loadEnabledGroups() {
     if (!this.useSupabase) return [...this.memoryEnabledGroups];
@@ -1236,16 +1292,27 @@ class ScoreRepository {
       .eq('key', 'bot::enabled_groups')
       .maybeSingle();
 
-    if (error || !data || !Array.isArray(data.value)) return [];
-    return data.value;
+    if (error) {
+      console.warn('⚠️ Supabase (loadEnabledGroups) erreur temporaire, conservation du cache :', error.message);
+      return [...this.memoryEnabledGroups];
+    }
+    const list = Array.isArray(data?.value)
+      ? data.value.filter((g) => typeof g === 'string' && g.endsWith('@g.us'))
+      : [];
+    this.memoryEnabledGroups = list;
+    this.enabledGroupsLoaded = true;
+    return [...list];
   }
 
   /**
    * Sauvegarde les groupes activés (!yuri on) dans Supabase de façon permanente.
    */
   async saveEnabledGroups(groupJids) {
-    const list = Array.isArray(groupJids) ? groupJids : [];
+    const list = (Array.isArray(groupJids) ? groupJids : []).filter(
+      (g) => typeof g === 'string' && g.endsWith('@g.us')
+    );
     this.memoryEnabledGroups = list;
+    this.enabledGroupsLoaded = true;
     if (!this.useSupabase) return;
 
     await this.supabase
@@ -1264,16 +1331,27 @@ class ScoreRepository {
       .eq('key', 'bot::disabled_groups')
       .maybeSingle();
 
-    if (error || !data || !Array.isArray(data.value)) return [];
-    return data.value;
+    if (error) {
+      console.warn('⚠️ Supabase (loadDisabledGroups) erreur temporaire, conservation du cache :', error.message);
+      return [...this.memoryDisabledGroups];
+    }
+    const list = Array.isArray(data?.value)
+      ? data.value.filter((g) => typeof g === 'string' && g.endsWith('@g.us'))
+      : [];
+    this.memoryDisabledGroups = list;
+    this.disabledGroupsLoaded = true;
+    return [...list];
   }
 
   /**
    * Sauvegarde les groupes en pause dans Supabase de façon permanente.
    */
   async saveDisabledGroups(groupJids) {
-    const list = Array.isArray(groupJids) ? groupJids : [];
+    const list = (Array.isArray(groupJids) ? groupJids : []).filter(
+      (g) => typeof g === 'string' && g.endsWith('@g.us')
+    );
     this.memoryDisabledGroups = list;
+    this.disabledGroupsLoaded = true;
     if (!this.useSupabase) return;
 
     await this.supabase
@@ -1292,8 +1370,14 @@ class ScoreRepository {
       .eq('key', 'bot::global_disabled')
       .maybeSingle();
 
-    if (error || !data) return false;
-    return Boolean(data.value === true || data.value?.disabled === true);
+    if (error) {
+      console.warn('⚠️ Supabase (loadGlobalDisabled) erreur temporaire, conservation du cache :', error.message);
+      return Boolean(this.memoryGlobalDisabled);
+    }
+    const flag = Boolean(data?.value === true || data?.value?.disabled === true);
+    this.memoryGlobalDisabled = flag;
+    this.globalDisabledLoaded = true;
+    return flag;
   }
 
   /**

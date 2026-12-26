@@ -23,37 +23,52 @@ import {
 } from '../db/supabaseAuthState.js';
 
 const MAX_SESSIONS = 5;
-const MAX_UNPAIRED_QR_CYCLES = 3;
+const MAX_UNPAIRED_QR_CYCLES = 6;
+const MIN_VALID_WA_REV = 1060000000;
 const FALLBACK_WA_VERSION = [2, 3000, 1060827762];
 let cachedWaVersion = null;
 let cachedWaVersionAt = 0;
+
+function isModernWaVersion(version) {
+  return (
+    Array.isArray(version) &&
+    version.length === 3 &&
+    Number(version[0]) === 2 &&
+    Number(version[2]) >= MIN_VALID_WA_REV
+  );
+}
 
 async function resolveBaileysVersion() {
   const now = Date.now();
   if (cachedWaVersion && now - cachedWaVersionAt < 6 * 60 * 60 * 1000) {
     return cachedWaVersion;
   }
+
+  let best = [...FALLBACK_WA_VERSION];
+
+  // Note : fetchLatestWaWebVersion & fetchLatestBaileysVersion ne lèvent PAS d'erreur en cas d'échec,
+  // ils retournent { version: [2, 3000, 1015901307], isLatest: false } (rejeté en code 405 par WhatsApp !).
+  // On vérifie donc strictement isLatest === true ET revision >= MIN_VALID_WA_REV.
+  try {
+    const res = await fetchLatestBaileysVersion();
+    if (res?.isLatest && isModernWaVersion(res.version) && res.version[2] > best[2]) {
+      best = res.version;
+    }
+  } catch {}
+
   if (typeof fetchLatestWaWebVersion === 'function') {
     try {
-      const { version } = await fetchLatestWaWebVersion({});
-      if (Array.isArray(version) && version.length === 3) {
-        cachedWaVersion = version;
-        cachedWaVersionAt = now;
-        return version;
+      const res = await fetchLatestWaWebVersion({});
+      if (res?.isLatest && isModernWaVersion(res.version) && res.version[2] > best[2]) {
+        best = res.version;
       }
     } catch {}
   }
-  try {
-    const { version } = await fetchLatestBaileysVersion();
-    if (Array.isArray(version) && version.length === 3) {
-      cachedWaVersion = version;
-      cachedWaVersionAt = now;
-      return version;
-    }
-  } catch (err) {
-    console.warn(`⚠️ fetchLatestBaileysVersion indisponible (${err?.message || err}), utilisation du fallback.`);
-  }
-  return cachedWaVersion || FALLBACK_WA_VERSION;
+
+  cachedWaVersion = best;
+  cachedWaVersionAt = now;
+  console.log(`📡 Version WhatsApp Web sélectionnée : ${best.join('.')}`);
+  return best;
 }
 
 function extractMessageText(message) {
@@ -470,17 +485,22 @@ export class SessionManager {
         if (!isRegistered && !isLoggedOut) {
           runtime.qr = null;
           runtime.qrCycles = (runtime.qrCycles || 0) + 1;
+          if (statusCode === 405) {
+            // En cas de rejet de version (405), force le fallback WhatsApp Web le plus récent
+            cachedWaVersion = [...FALLBACK_WA_VERSION];
+            cachedWaVersionAt = Date.now();
+          }
           if (runtime.qrCycles >= MAX_UNPAIRED_QR_CYCLES || this.hasConnectedDevice()) {
             runtime.qrPaused = true;
             this.logEvent(
-              `[${runtime.label}] QR non scanné (${runtime.qrCycles}/${MAX_UNPAIRED_QR_CYCLES}) -> mise en veille anti-spam (clique sur Rescanner)`
+              `[${runtime.label}] QR non scanné (${runtime.qrCycles}/${MAX_UNPAIRED_QR_CYCLES}, code=${statusCode ?? '?'}) -> mise en veille anti-spam (clique sur Rescanner)`
             );
             return;
           }
           this.logEvent(
-            `[${runtime.label}] renouvellement QR (${runtime.qrCycles}/${MAX_UNPAIRED_QR_CYCLES}) dans 5s…`
+            `[${runtime.label}] renouvellement QR (${runtime.qrCycles}/${MAX_UNPAIRED_QR_CYCLES}, code=${statusCode ?? '?'}) dans 4s…`
           );
-          this.scheduleReconnect(runtime, 5000);
+          this.scheduleReconnect(runtime, 4000);
           return;
         }
 

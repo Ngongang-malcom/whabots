@@ -92,13 +92,16 @@ export function startStatusServer(sessionManager) {
 
     const resetMatch = urlPath.match(/^\/sessions\/([^/]+)\/reset$/);
     if (resetMatch && req.method === 'POST') {
+      const targetId = decodeURIComponent(resetMatch[1]);
+      const dev = sessionManager.getSessionsStatus().find((d) => d.id === targetId);
       const form = await readFormBody(req);
-      if (!isValidAdminCode(form.get('adminCode'))) {
+      // Protège toute session déjà connectée par le code admin ; autorise en 1 clic la régénération d'un QR non connecté
+      if (dev?.connected && !isValidAdminCode(form.get('adminCode'))) {
         res.writeHead(303, { Location: '/?auth=denied' });
         res.end();
         return;
       }
-      await sessionManager.resetSession(decodeURIComponent(resetMatch[1]));
+      await sessionManager.resetSession(targetId);
       res.writeHead(303, { Location: '/' });
       res.end();
       return;
@@ -155,14 +158,18 @@ export function startStatusServer(sessionManager) {
             `;
           }
 
+          const resetFormOnsubmit = dev.connected
+            ? `onsubmit="const c=prompt('Code admin requis pour réinitialiser la session connectée :'); if(!c) return false; this.adminCode.value=c; return true;"`
+            : '';
+
           return `
             <div class="card">
               <h2>📱 ${escapeHtml(dev.label)}</h2>
               ${stateHtml}
               <div class="actions">
-                <form method="POST" action="/sessions/${encodeURIComponent(dev.id)}/reset" onsubmit="const c=prompt('Code admin requis pour réinitialiser la session :'); if(!c) return false; this.adminCode.value=c; return true;">
+                <form method="POST" action="/sessions/${encodeURIComponent(dev.id)}/reset" ${resetFormOnsubmit}>
                   <input type="hidden" name="adminCode" value="" />
-                  <button type="submit" class="btn">🔄 Rescanner</button>
+                  <button type="submit" class="btn">🔄 ${dev.connected ? 'Rescanner' : 'Nouveau QR'}</button>
                 </form>
                 <form method="POST" action="/sessions/${encodeURIComponent(dev.id)}/delete" onsubmit="const c=prompt('Code admin requis pour supprimer cet appareil :'); if(!c) return false; this.adminCode.value=c; return true;">
                   <input type="hidden" name="adminCode" value="" />

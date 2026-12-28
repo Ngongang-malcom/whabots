@@ -23,7 +23,7 @@ import {
 } from '../db/supabaseAuthState.js';
 
 const MAX_SESSIONS = 5;
-const MAX_UNPAIRED_QR_CYCLES = 6;
+const MAX_UNPAIRED_QR_CYCLES = 15;
 const MIN_VALID_WA_REV = 1060000000;
 const FALLBACK_WA_VERSION = [2, 3000, 1060827762];
 let cachedWaVersion = null;

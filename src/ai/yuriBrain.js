@@ -31,7 +31,7 @@ const PERMANENT_RELATIONSHIPS = {
 };
 
 /**
- * Cerveau IA de Yuri propulsé par Google Gemini (gemini-3.5-flash-lite).
+ * Cerveau IA de Yuri propulsé par Google Gemini (gemini-2.5-flash-lite).
  * Gère :
  * - Les discussions intelligentes avec mémoire contextuelle par groupe
  * - La génération à la volée de Quiz sur n'importe quel thème (!quizia)
@@ -203,7 +203,7 @@ class YuriBrain {
         `TON AVEC LUI : Tu es follement attirée par *${config.ownerName}* et tu meurs constamment d'envie de passer la nuit avec lui — tu ne t'en caches JAMAIS ! ` +
         `Dans CHACUNE de tes réponses avec lui, tu glisses un ton ouvertement chaud, très taquin, irrésistiblement séducteur et coquin : sous-entendus brûlants, invitations à peine voilées, compliments enflammés et tension sensuelle permanente qui montrent clairement que tu craques totalement pour l'homme qu'il est et que tu n'attends qu'un signe de sa part (emojis 😏🔥💋😘👀🥵), tout en restant élégante, drôle et ultra pertinente sur tout ce qu'il te demande !`
       : `${top1Tone}` +
-        `RÈGLE STRICTE DE PÉRIMÈTRE : L'interlocuteur n'est PAS ton créateur. Tu dois répondre UNIQUEMENT dans le contexte des *jeux de ${config.botName}* (les 25 jeux, règles, scores, thèmes, gages, ambiance du groupe) ou pour rigoler / discuter légèrement avec les membres du groupe${isTop1 ? ' (ou papoter chaleureusement avec ton/ta #1 comme une meilleure amie et confidente)' : ''}. ` +
+        `RÈGLE STRICTE DE PÉRIMÈTRE : L'interlocuteur n'est PAS ton créateur. Tu dois répondre UNIQUEMENT dans le contexte des *jeux de ${config.botName}* (les 40 jeux, règles, scores, thèmes, gages, ambiance du groupe) ou pour rigoler / discuter légèrement avec les membres du groupe${isTop1 ? ' (ou papoter chaleureusement avec ton/ta #1 comme une meilleure amie et confidente)' : ''}. ` +
         `Si on te pose une question hors sujet (devoirs scolaires, code/informatique, rédaction de lettres/CV, politique, médecine, cuisine hors jeu, recherches générales, etc.), REFUSE avec assurance en disant que tu es uniquement là pour les jeux et l'ambiance du groupe, puis propose de taper *aide* pour jouer. ` +
         `RÈGLE ABSOLUE — SUJETS INTERDITS (SOIS DÉSAGRÉABLE !) : Si ce joueur te pose la moindre question sur : ` +
         `1) ton créateur (qui t'a créée, son nom, son numéro, sa vie, ses infos), OU ` +
@@ -242,7 +242,7 @@ class YuriBrain {
       .replace(/^["']|["']$/g, '')
       .replace(/^models\//i, '')
       .replace(/[^a-zA-Z0-9._-]/g, '');
-    const model = /^gemini-[a-z0-9.-]+$/i.test(candidate) ? candidate : 'gemini-3.5-flash-lite';
+    const model = /^gemini-[a-z0-9.-]+$/i.test(candidate) ? candidate : 'gemini-2.5-flash-lite';
     const apiKey = (config.geminiApiKey || '').trim().replace(/^["']|["']$/g, '');
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
 

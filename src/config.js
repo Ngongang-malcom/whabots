@@ -15,7 +15,7 @@ export const config = {
   supabaseUrl: process.env.SUPABASE_URL || '',
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
   geminiApiKey: (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, ''),
-  geminiModel: (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite')
+  geminiModel: (process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite')
     .trim()
     .replace(/^["']|["']$/g, '')
     .replace(/^models\//i, '')

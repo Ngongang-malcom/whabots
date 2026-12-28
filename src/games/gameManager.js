@@ -649,7 +649,7 @@ export class GameManager {
     const session = this.sessions.get(groupJid);
     if (!session) {
       return {
-        text: `ℹ️ *Aucune partie en cours* dans ce groupe.\n👉 Tape *aide* pour voir les 30 jeux et en lancer une !`,
+        text: `ℹ️ *Aucune partie en cours* dans ce groupe.\n👉 Tape *aide* pour voir les 40 jeux et en lancer une !`,
         mentions: [],
       };
     }

@@ -27,9 +27,9 @@ function isValidAdminCode(raw = '') {
   const input = String(raw || '').trim();
   if (!input) return false;
   const upper = input.toUpperCase();
-  const claimCode = (process.env.OWNER_CLAIM_CODE || 'YURI237').trim().toUpperCase();
+  const claimCode = (process.env.OWNER_CLAIM_CODE || '').trim().toUpperCase();
   const dashboardPin = (process.env.DASHBOARD_PIN || '').trim().toUpperCase();
-  if (upper === claimCode) return true;
+  if (claimCode && upper === claimCode) return true;
   if (dashboardPin && upper === dashboardPin) return true;
 
   const digits = input.replace(/\D/g, '');

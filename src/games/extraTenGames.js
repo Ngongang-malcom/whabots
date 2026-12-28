@@ -36,7 +36,7 @@ export class ExtraTenGamesController {
   /**
    * Crédite un joueur dans la session courante et dans Supabase.
    */
-  async awardPoints(session, playerJid, playerName, points, isWin = false) {
+  async awardPoints(session, playerJid, playerName, points) {
     const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
     prev.points += points;
     prev.correct += 1;
@@ -48,7 +48,6 @@ export class ExtraTenGamesController {
       playerName,
       gameType: session.type,
       points,
-      isWin,
     });
   }
 
@@ -1056,7 +1055,35 @@ export class ExtraTenGamesController {
       );
       await this.gm.spicy.sendDM(session.p1, `🥊 *PFC (${groupName})* — Manche 1 : réponds *pierre*, *feuille* ou *ciseaux* !`);
       await this.gm.spicy.sendDM(session.p2, `🥊 *PFC (${groupName})* — Manche 1 : réponds *pierre*, *feuille* ou *ciseaux* !`);
+      this.armPfcRoundTimer(session);
     }
+  }
+
+  armPfcRoundTimer(session) {
+    this.gm.clearTimers(session);
+    session.roundTimer = setTimeout(async () => {
+      if (!this.gm.sessions.has(session.groupJid) || session.vsBot) return;
+      const p1Done = session.choices.has(session.p1.jid);
+      const p2Done = session.choices.has(session.p2.jid);
+      if (p1Done && !p2Done) {
+        await this.awardPoints(session, session.p1.jid, session.p1.name, 3);
+        await this.gm.sendMessage(
+          session.groupJid,
+          `⏰🥊 ${mentionTag(session.p2.jid)} n’a pas répondu en MP à temps — ${mentionTag(session.p1.jid)} gagne par forfait (*+3 pts*) !`,
+          [session.p1.jid, session.p2.jid]
+        );
+      } else if (p2Done && !p1Done) {
+        await this.awardPoints(session, session.p2.jid, session.p2.name, 3);
+        await this.gm.sendMessage(
+          session.groupJid,
+          `⏰🥊 ${mentionTag(session.p1.jid)} n’a pas répondu en MP à temps — ${mentionTag(session.p2.jid)} gagne par forfait (*+3 pts*) !`,
+          [session.p1.jid, session.p2.jid]
+        );
+      } else {
+        await this.gm.sendMessage(session.groupJid, `⏰🥊 Duel Pierre-Feuille-Ciseaux annulé (délai expiré en MP).`);
+      }
+      await this.gm.finishGame(session.groupJid);
+    }, 35000);
   }
 
   parsePfcMove(text) {
@@ -1124,6 +1151,7 @@ export class ExtraTenGamesController {
       await this.gm.spicy.sendDM(target, `✅ Coup enregistré : ${this.pfcEmoji(move)}`);
 
       if (session.choices.has(session.p1.jid) && session.choices.has(session.p2.jid)) {
+        this.gm.clearTimers(session);
         const m1 = session.choices.get(session.p1.jid);
         const m2 = session.choices.get(session.p2.jid);
         session.choices.clear();
@@ -1138,7 +1166,7 @@ export class ExtraTenGamesController {
 
         if (session.p1.wins >= 2 || session.p2.wins >= 2) {
           const winner = session.p1.wins >= 2 ? session.p1 : session.p2;
-          await this.awardPoints(session, winner.jid, winner.name, 3, true);
+          await this.awardPoints(session, winner.jid, winner.name, 3);
           await this.gm.sendMessage(
             session.groupJid,
             `${summary}\n\n🏆 *VICTOIRE DE ${mentionTag(winner.jid)} !* (*+3 pts*)`,
@@ -1151,6 +1179,7 @@ export class ExtraTenGamesController {
             `${summary}\n📩 Envoyez votre coup de la manche ${session.round} en MP !`,
             [session.p1.jid, session.p2.jid]
           );
+          this.armPfcRoundTimer(session);
         }
       }
       return true;

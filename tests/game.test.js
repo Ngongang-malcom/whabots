@@ -1870,7 +1870,72 @@ test('Dix nouveaux jeux (#31-#40) démarrent, jouent et se terminent proprement'
   assert.ok(sent.some((m) => m.jid === groupJid && m.text.includes('MATCHS SECRETS RÉVÉLÉS')));
   assert.equal(gameManager.sessions.get(groupJid), undefined);
 
-  // 6. Vérifie que !regles fonctionne pour les nouveaux jeux
+  // 6. Test complet Procès Hot (!proces 1)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!proces 1', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p2, senderName: 'Bob', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: 'pret', gameManager, sendMessage });
+  const procSession = gameManager.sessions.get(groupJid);
+  assert.equal(procSession?.phase, 'voting');
+  const voterJid = procSession.accused.jid === p1 ? p2 : p1;
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: voterJid, senderName: 'Votant', text: 'coupable', gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('VERDICT : COUPABLE')));
+  await gameManager.stopGame(groupJid);
+
+  // 7. Test complet Thermomètre (!thermo 1)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!thermo 1', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p2, senderName: 'Bob', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: 'pret', gameManager, sendMessage });
+  const thermoSession = gameManager.sessions.get(groupJid);
+  assert.equal(thermoSession?.phase, 'waiting_dm');
+  await gameManager.handlePrivateGameMessage({ senderJid: thermoSession.master.jid, text: '8' });
+  assert.equal(thermoSession.phase, 'guessing');
+  const guesserJid = thermoSession.master.jid === p1 ? p2 : p1;
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: guesserJid, senderName: 'Devineur', text: '8', gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('RÉSULTAT DU THERMOMÈTRE : 8/10')));
+  await gameManager.stopGame(groupJid);
+
+  // 8. Test complet Finis les Paroles (!paroles 1)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!paroles 1', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: 'pret', gameManager, sendMessage });
+  const parSession = gameManager.sessions.get(groupJid);
+  const parAnswer = parSession.items[0].answer;
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: parAnswer, gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('C’était bien')));
+  await gameManager.stopGame(groupJid);
+
+  // 9. Test complet Chaîne de Mots (!chaine) & La Bombe (!bombe) & Dés Menteurs (!des)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!chaine', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p2, senderName: 'Bob', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: 'pret', gameManager, sendMessage });
+  const chaineSession = gameManager.sessions.get(groupJid);
+  const cCur = chaineSession.alive[chaineSession.turnIndex];
+  const neededChar = chaineSession.currentWord.slice(-1).toLowerCase();
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: cCur.jid, senderName: cCur.name, text: `${neededChar}ababa`, gameManager, sendMessage });
+  assert.equal(chaineSession.usedWords.size, 2);
+  await gameManager.stopGame(groupJid);
+
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!bombe', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p2, senderName: 'Bob', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: 'pret', gameManager, sendMessage });
+  const bombeSession = gameManager.sessions.get(groupJid);
+  const bCur = bombeSession.alive[bombeSession.turnIndex];
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: bCur.jid, senderName: bCur.name, text: `test${bombeSession.syllable.toLowerCase()}`, gameManager, sendMessage });
+  assert.equal(bombeSession.usedWords.size, 1);
+  await gameManager.stopGame(groupJid);
+
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!des', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p2, senderName: 'Bob', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: 'pret', gameManager, sendMessage });
+  const desSession = gameManager.sessions.get(groupJid);
+  const d1 = desSession.alive[desSession.turnIndex];
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: d1.jid, senderName: d1.name, text: '2 5', gameManager, sendMessage });
+  assert.equal(desSession.currentBid?.qty, 2);
+  const d2 = desSession.alive[desSession.turnIndex];
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: d2.jid, senderName: d2.name, text: 'menteur', gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('RÉVÉLATION !')));
+  await gameManager.stopGame(groupJid);
+
+  // 10. Vérifie que !regles fonctionne pour les nouveaux jeux
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!regles des', gameManager, sendMessage });
   assert.ok(sent.at(-1).text.includes('DÉS MENTEURS'));
 });

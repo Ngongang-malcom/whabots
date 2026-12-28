@@ -234,6 +234,47 @@ export const GAME_RULES = {
       'Ceux qui devinent juste gagnent *+1 pt*, et si le bluffeur piège au moins la moitié des votants, il gagne *+2 pts* !',
     ],
   },
+  motsinterdits: {
+    title: '🚫 MOTS INTERDITS',
+    rules: [
+      'Yuri affiche un mot à faire deviner et trois mots interdits.',
+      'Évite absolument les mots interdits dans tes indices.',
+      'Le premier joueur qui publie `trouvé <mot>` gagne *+2 pts*.',
+    ],
+  },
+  emojimystere: {
+    title: '🧩 EMOJI MYSTÈRE',
+    rules: [
+      'Yuri affiche une suite d’emojis représentant un film, un artiste ou une situation.',
+      'Écris directement ta réponse dans le groupe pendant 35 secondes.',
+      'Le premier joueur qui trouve gagne *+2 pts*.',
+    ],
+  },
+  cadavre: {
+    title: '📖 CADAVRE EXQUIS',
+    rules: [
+      'Il faut *au moins 2 joueurs* inscrits (`moi`) avant qu’un inscrit tape `prêt`.',
+      'Chaque joueur ajoute à son tour une phrase de 4 à 180 caractères.',
+      'Yuri assemble toutes les phrases en une histoire absurde.',
+      'Chaque participation rapporte *+1 pt*.',
+    ],
+  },
+  memoire: {
+    title: '🧠 MÉMOIRE EXPRESS',
+    rules: [
+      'Yuri affiche une suite d’emojis pendant 12 secondes.',
+      'Reproduis ensuite exactement la même suite sans espaces.',
+      'Le premier joueur qui réussit gagne *+2 pts*.',
+    ],
+  },
+  '2verites': {
+    title: '🎭 DEUX VÉRITÉS, UN MENSONGE',
+    rules: [
+      'Yuri affiche trois affirmations.',
+      'Une seule est fausse : réponds avec *1*, *2* ou *3*.',
+      'Le premier joueur qui trouve le mensonge gagne *+2 pts*.',
+    ],
+  },
 };
 
 export function formatRulesMessage(gameKey) {

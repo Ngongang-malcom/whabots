@@ -5,6 +5,12 @@ import { fetchQuizQuestions } from '../data/triviaApi.js';
 import { scoreRepository } from '../db/repository.js';
 import { isAnswerMatch, normalizeText, shuffle } from '../utils/normalize.js';
 import { matchWerewolfPlayer } from './werewolfGame.js';
+import {
+  TABOO_WORDS,
+  EMOJI_MYSTERY_ITEMS,
+  MEMORY_EMOJIS,
+  TRUTH_LIE_STATEMENTS,
+} from '../data/extraFiveGames.js';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 
@@ -942,5 +948,373 @@ export class NewGamesController {
 
     session.speakerIndex += 1;
     session.nextRoundTimer = setTimeout(() => this.promptNextBluffSpeaker(session), 2500);
+  }
+
+  // =========================================================================
+  // 26. MOTS INTERDITS (!motsinterdits)
+  // =========================================================================
+  async startTaboo(groupJid, groupName) {
+    if (!(await this.gm.ensureGameAllowed(groupJid, 'motsinterdits'))) return;
+    if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
+
+    const [item] = this.gm.pickFreshItems(groupJid, TABOO_WORDS, 1, (x) => x.id);
+    const session = {
+      type: 'motsinterdits',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      item,
+      itemIndex: 0,
+      items: [item],
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+    await this.gm.enterReadyLobby(
+      session,
+      `🚫 *MOTS INTERDITS PRÉPARÉ !*\nFais deviner le mot sans prononcer les mots interdits.`
+    );
+  }
+
+  async sendTabooRound(session) {
+    session.roundActive = true;
+    this.gm.resetInactivityTimer(session, 300);
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🚫 *MOTS INTERDITS*\n\n` +
+        `🎯 Fais deviner : *${session.item.word}*\n` +
+        `⛔ Interdits : ${session.item.forbidden.map((w) => `*${w}*`).join(', ')}\n\n` +
+        `Le premier joueur qui envoie *« trouvé ${session.item.word} »* gagne 2 pts.`
+    );
+  }
+
+  async handleTabooGuess(session, playerJid, playerName, text, messageKey) {
+    const norm = normalizeText(text);
+    if (!norm.includes(normalizeText(session.item.word))) return false;
+    if (!norm.includes('trouve') && !norm.includes('trouvé')) return false;
+
+    session.roundActive = false;
+    this.gm.clearTimers(session);
+    await this.gm.reactMessage(session.groupJid, messageKey, '✅');
+    const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
+    prev.points += 2;
+    prev.correct += 1;
+    session.scores.set(playerJid, prev);
+    await scoreRepository.recordCorrectAnswer({
+      groupJid: session.groupJid,
+      groupName: session.groupName,
+      playerJid,
+      playerName,
+      gameType: 'motsinterdits',
+      points: 2,
+    });
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🚫🎉 *Réussi ${mentionTag(playerJid)} !* Le mot était *${session.item.word}*. (*+2 pts*)`,
+      [playerJid]
+    );
+    await this.gm.finishGame(session.groupJid);
+    return true;
+  }
+
+  // =========================================================================
+  // 27. EMOJI MYSTERE (!emojimystere)
+  // =========================================================================
+  async startEmojiMystery(groupJid, groupName) {
+    if (!(await this.gm.ensureGameAllowed(groupJid, 'emojimystere'))) return;
+    if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
+
+    const [item] = this.gm.pickFreshItems(groupJid, EMOJI_MYSTERY_ITEMS, 1, (x) => x.id);
+    const session = {
+      type: 'emojimystere',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      item,
+      items: [item],
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+    await this.gm.enterReadyLobby(session, `🧩 *EMOJI MYSTÈRE PRÉPARÉ !*`);
+  }
+
+  async sendEmojiMysteryRound(session) {
+    session.roundActive = true;
+    session.roundStartedAt = Date.now();
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🧩 *EMOJI MYSTÈRE*\n\n${session.item.emojis}\n\nCatégorie : *${session.item.category}*\n⏳ Tu as 35 secondes !`
+    );
+    session.roundTimer = setTimeout(async () => {
+      if (!session.roundActive) return;
+      session.roundActive = false;
+      await this.gm.sendMessage(session.groupJid, `⏰ Temps écoulé ! C’était : *${session.item.answer}*`);
+      await this.gm.finishGame(session.groupJid);
+    }, 35 * 1000);
+  }
+
+  async handleEmojiMysteryGuess(session, playerJid, playerName, text, messageKey) {
+    if (!isAnswerMatch(text, session.item.answers)) return false;
+    session.roundActive = false;
+    this.gm.clearTimers(session);
+    await this.gm.reactMessage(session.groupJid, messageKey, '✅');
+    const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
+    prev.points += 2;
+    prev.correct += 1;
+    session.scores.set(playerJid, prev);
+    await scoreRepository.recordCorrectAnswer({
+      groupJid: session.groupJid,
+      groupName: session.groupName,
+      playerJid,
+      playerName,
+      gameType: 'emojimystere',
+      points: 2,
+    });
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🧩✅ *Trouvé ${mentionTag(playerJid)} !* C’était *${session.item.answer}*. (*+2 pts*)`,
+      [playerJid]
+    );
+    await this.gm.finishGame(session.groupJid);
+    return true;
+  }
+
+  // =========================================================================
+  // 28. CADAVRE EXQUIS (!cadavre)
+  // =========================================================================
+  async startCadavre(groupJid, groupName, hostJid, hostName, hostAltJid = '') {
+    if (!(await this.gm.ensureGameAllowed(groupJid, 'cadavre'))) return;
+    if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
+    const session = {
+      type: 'cadavre',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      minPlayers: 2,
+      participants: [{ jid: cleanJid(hostJid), dmJid: cleanJid(hostAltJid || hostJid), name: hostName }],
+      story: [],
+      turnIndex: 0,
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+    await this.gm.openMultiplayerLobby(
+      session,
+      `📖 *CADAVRE EXQUIS — INSCRIPTIONS !* _(min 2 joueurs)_`,
+      cleanJid(hostJid)
+    );
+  }
+
+  async launchCadavre(session) {
+    session.participants = shuffle(session.participants);
+    session.roundActive = true;
+    await this.gm.sendMessage(
+      session.groupJid,
+      `📖 *CADAVRE EXQUIS LANCÉ !*\n\nPremier joueur : ${mentionTag(session.participants[0].jid)}\nÉcris une première phrase complète (1 seule phrase).`,
+      [session.participants[0].jid]
+    );
+  }
+
+  async handleCadavreMessage(session, playerJid, playerName, text, messageKey) {
+    const clean = cleanJid(playerJid);
+    const expected = session.participants[session.turnIndex]?.jid;
+    if (clean !== expected) return false;
+    const sentence = text.trim();
+    if (sentence.length < 4 || sentence.length > 180) return false;
+    session.story.push(sentence);
+    await this.gm.reactMessage(session.groupJid, messageKey, '✍️');
+    const prev = session.scores.get(clean) || { name: playerName, points: 0, correct: 0 };
+    prev.points += 1;
+    prev.correct += 1;
+    session.scores.set(clean, prev);
+    await scoreRepository.recordCorrectAnswer({
+      groupJid: session.groupJid,
+      groupName: session.groupName,
+      playerJid: clean,
+      playerName,
+      gameType: 'cadavre',
+      points: 1,
+    });
+
+    session.turnIndex += 1;
+    if (session.turnIndex >= session.participants.length) {
+      await this.gm.sendMessage(
+        session.groupJid,
+        `📖 *NOTRE HISTOIRE ABSTRAITE !*\n\n${session.story.map((s, i) => `${i + 1}. ${s}`).join('\n')}`
+      );
+      await this.gm.finishGame(session.groupJid);
+    } else {
+      await this.gm.sendMessage(
+        session.groupJid,
+        `✍️ Suite par ${mentionTag(session.participants[session.turnIndex].jid)} : ajoute une phrase !`,
+        [session.participants[session.turnIndex].jid]
+      );
+    }
+    return true;
+  }
+
+  // =========================================================================
+  // 29. MEMOIRE EXPRESS (!memoire)
+  // =========================================================================
+  async startMemory(groupJid, groupName) {
+    if (!(await this.gm.ensureGameAllowed(groupJid, 'memoire'))) return;
+    if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
+    const sequence = MEMORY_EMOJIS[Math.floor(Math.random() * MEMORY_EMOJIS.length)];
+    const session = {
+      type: 'memoire',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      sequence,
+      items: [{ id: 'memory-1', sequence }],
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+    await this.gm.enterReadyLobby(session, `🧠 *MÉMOIRE EXPRESS PRÉPARÉE !*`);
+  }
+
+  async sendMemoryRound(session) {
+    session.roundActive = true;
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🧠 *MÉMOIRE EXPRESS*\n\nRetenez dans l’ordre :\n${session.sequence.join('  ')}\n\n⏳ Vous avez 12 secondes !`
+    );
+    session.roundTimer = setTimeout(async () => {
+      if (!session.roundActive) return;
+      await this.gm.sendMessage(
+        session.groupJid,
+        `🧠 La suite était cachée. Envoyez-la exactement dans l’ordre en utilisant uniquement les emojis ! (20s)`
+      );
+      session.collectingAnswer = true;
+      session.roundTimer = setTimeout(async () => {
+        if (!session.roundActive) return;
+        session.roundActive = false;
+        await this.gm.sendMessage(session.groupJid, `⏰ Personne n’a reproduit la suite !`);
+        await this.gm.finishGame(session.groupJid);
+      }, 20 * 1000);
+    }, 12 * 1000);
+  }
+
+  async handleMemoryGuess(session, playerJid, playerName, text, messageKey) {
+    if (!session.collectingAnswer) return false;
+    const compact = text.replace(/\s+/g, '');
+    if (compact !== session.sequence.join('')) return false;
+    session.roundActive = false;
+    this.gm.clearTimers(session);
+    await this.gm.reactMessage(session.groupJid, messageKey, '✅');
+    const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
+    prev.points += 2;
+    prev.correct += 1;
+    session.scores.set(playerJid, prev);
+    await scoreRepository.recordCorrectAnswer({
+      groupJid: session.groupJid,
+      groupName: session.groupName,
+      playerJid,
+      playerName,
+      gameType: 'memoire',
+      points: 2,
+    });
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🧠🏆 *Mémoire parfaite ${mentionTag(playerJid)} !* (*+2 pts*)`,
+      [playerJid]
+    );
+    await this.gm.finishGame(session.groupJid);
+    return true;
+  }
+
+  // =========================================================================
+  // 30. DEUX VERITES, UN MENSONGE (!2verites)
+  // =========================================================================
+  async startTwoTruths(groupJid, groupName) {
+    if (!(await this.gm.ensureGameAllowed(groupJid, '2verites'))) return;
+    if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
+    const [item] = this.gm.pickFreshItems(
+      groupJid,
+      TRUTH_LIE_STATEMENTS,
+      1,
+      (x) => x.id
+    );
+    const lieIndex = Math.floor(Math.random() * item.statements.length);
+    const session = {
+      type: '2verites',
+      status: 'waiting_ready',
+      groupJid,
+      groupName,
+      item,
+      lieIndex,
+      items: [item],
+      scores: new Map(),
+      roundActive: false,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+    await this.gm.enterReadyLobby(session, `🎭 *DEUX VÉRITÉS, UN MENSONGE PRÉPARÉ !*`);
+  }
+
+  async sendTwoTruthsRound(session) {
+    session.roundActive = true;
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🎭 *DEUX VÉRITÉS, UN MENSONGE*\n\n` +
+        session.item.statements.map((s, i) => `*${i + 1}.* ${s}`).join('\n') +
+        `\n\nRépondez avec *1*, *2* ou *3* : laquelle est le mensonge ? (⏳ 30s)`
+    );
+    session.roundTimer = setTimeout(async () => {
+      if (!session.roundActive) return;
+      session.roundActive = false;
+      await this.gm.sendMessage(
+        session.groupJid,
+        `⏰ Temps écoulé ! Le mensonge était : *${session.lieIndex + 1}. ${session.item.statements[session.lieIndex]}*`
+      );
+      await this.gm.finishGame(session.groupJid);
+    }, 30 * 1000);
+  }
+
+  async handleTwoTruthsGuess(session, playerJid, playerName, text, messageKey) {
+    const match = text.trim().match(/^([123])$/);
+    if (!match) return false;
+    if (Number(match[1]) - 1 !== session.lieIndex) {
+      await this.gm.reactMessage(session.groupJid, messageKey, '❌');
+      return true;
+    }
+    session.roundActive = false;
+    this.gm.clearTimers(session);
+    await this.gm.reactMessage(session.groupJid, messageKey, '✅');
+    const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
+    prev.points += 2;
+    prev.correct += 1;
+    session.scores.set(playerJid, prev);
+    await scoreRepository.recordCorrectAnswer({
+      groupJid: session.groupJid,
+      groupName: session.groupName,
+      playerJid,
+      playerName,
+      gameType: '2verites',
+      points: 2,
+    });
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🎭✅ *Bien vu ${mentionTag(playerJid)} !* Le mensonge était le *${session.lieIndex + 1}*. (*+2 pts*)`,
+      [playerJid]
+    );
+    await this.gm.finishGame(session.groupJid);
+    return true;
   }
 }

@@ -611,7 +611,7 @@ test('Commandes créateur : bloquées pour les autres, autorisées pour 23769304
   const beforeHelpCount = sent.length;
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: 'aide', gameManager, sendMessage });
   assert.equal(sent.length - beforeHelpCount, 4);
-  assert.ok(sent.at(-1).text.includes('25 JEUX'));
+  assert.ok(sent.at(-1).text.includes('30 JEUX'));
 
   const beforeFilterCount = sent.length;
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: 'aide hot', gameManager, sendMessage });
@@ -1701,6 +1701,36 @@ test('5 nouveaux jeux (#21-#25) + Quiz Mort Subite + Vote Groupe VoA + Nouveaux 
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: m1Winner.jid, senderName: m1Winner.name, text: m1Letter, gameManager, sendMessage });
   assert.ok(sent.at(-1).text.includes('remporte le match'));
   await gameManager.stopGame(groupJid);
+});
+
+test('Cinq nouveaux jeux (#26-#30) démarrent sans erreur et utilisent leurs commandes', async () => {
+  const sent = [];
+  const sendMessage = async (jid, text, mentions = []) => sent.push({ jid, text, mentions });
+  const gameManager = new GameManager(sendMessage);
+  const playerJid = '33600000077@s.whatsapp.net';
+  const commands = [
+    '!motsinterdits',
+    '!emojimystere',
+    '!cadavre',
+    '!memoire',
+    '!2verites',
+  ];
+
+  for (let i = 0; i < commands.length; i++) {
+    const groupJid = `five-new-games-${i}@g.us`;
+    await handleIncomingMessage({
+      chatJid: groupJid,
+      groupName: 'Test 30 jeux',
+      senderJid: playerJid,
+      senderName: 'Testeur',
+      text: commands[i],
+      gameManager,
+      sendMessage,
+    });
+    assert.equal(gameManager.hasActiveGame(groupJid), true, `${commands[i]} doit créer une partie`);
+    assert.ok(sent.some((m) => m.text.includes('PRÉPARÉ')), `${commands[i]} doit afficher une préparation`);
+    await gameManager.stopGame(groupJid);
+  }
 });
 
 test('Banques XXL enrichies + moteur anti-répétition façon paquet de cartes (zéro répétition avant fin de cycle)', async () => {

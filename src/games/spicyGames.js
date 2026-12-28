@@ -4,6 +4,7 @@ import {
   COMPATIBILITY_QUESTIONS,
   FLAG_PROMPTS,
 } from '../data/spicyGames.js';
+import { CONFESSION_THEMES } from '../data/megaPackQuizAndVoa.js';
 import { scoreRepository } from '../db/repository.js';
 import { normalizeText, shuffle } from '../utils/normalize.js';
 import { personalizeVoaPrompt } from './gameManager.js';
@@ -97,11 +98,18 @@ export class SpicyGamesController {
       session.players.map((p) => p.jid)
     );
 
+    const [theme] = this.gm.pickFreshItems(
+      session.groupJid,
+      CONFESSION_THEMES,
+      1,
+      (t, idx) => `${idx}:${t}`
+    );
+    const themeLine = theme ? `\n💡 *Idée / Thème d'inspiration :* _${theme}_\n` : '\n';
     for (const p of session.players) {
       await this.sendDM(
         p,
         `💌 *CONFESSION ANONYME (${session.groupName})*\n\n` +
-          `Écris-moi ici ton secret le plus chaud, un fantasme ou une confession gênante !\n` +
+          `Écris-moi ici ton secret le plus chaud, un fantasme ou une confession gênante !${themeLine}` +
           `🤫 _Personne ne saura que c'est toi avant la révélation. Réponds simplement par ton texte (⏳ 90s) !_`
       );
     }

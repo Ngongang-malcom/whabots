@@ -39,7 +39,14 @@ create table if not exists public.group_scores (
 create table if not exists public.game_history (
   id bigint generated always as identity primary key,
   group_jid text not null references public.groups(jid) on delete cascade,
-  game_type text not null check (game_type in ('quiz', 'devinette', 'pendu', 'anagramme', 'calcul', 'morpion', 'voa', 'jenaijamais', 'quiest', 'kmk', 'tupreferes', 'puissance4')),
+  game_type text not null check (game_type in (
+    'quiz', 'devinette', 'pendu', 'anagramme', 'calcul', 'morpion', 'voa', 'jenaijamais',
+    'quiest', 'kmk', 'tupreferes', 'puissance4', 'loupgarou', 'infiltre', 'confession',
+    'bouteille', 'compatibilite', 'flag', 'chrono', 'tournoi', 'blindtest', 'justeprix',
+    'qpc', 'motus', 'bluff', 'motsinterdits', 'emojimystere', 'cadavre', 'memoire',
+    '2verites', 'proces', 'thermo', 'match', 'bac', 'chaine', 'bombe', 'paroles',
+    'des', 'pfc', 'quitte'
+  )),
   winner_jid text references public.players(jid) on delete set null,
   total_rounds integer not null default 1 check (total_rounds > 0),
   top_score integer not null default 0 check (top_score >= 0),
@@ -103,6 +110,9 @@ create table if not exists public.daily_challenge_scores (
 create index if not exists idx_daily_challenge_group_date
   on public.daily_challenge_scores (group_jid, challenge_date, points desc, correct_at);
 
+create index if not exists idx_daily_challenge_scores_player_jid
+  on public.daily_challenge_scores (player_jid);
+
 -- 6. Banque de questions Action ou Vérité (200 questions hot)
 create table if not exists public.voa_prompts (
   id bigint generated always as identity primary key,
@@ -150,6 +160,7 @@ alter table public.groups enable row level security;
 alter table public.players enable row level security;
 alter table public.group_scores enable row level security;
 alter table public.game_history enable row level security;
+alter table public.whatsapp_sessions enable row level security;
 alter table public.whatsapp_auth enable row level security;
 alter table public.daily_challenge_scores enable row level security;
 alter table public.voa_prompts enable row level security;

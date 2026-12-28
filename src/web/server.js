@@ -65,7 +65,6 @@ export function startStatusServer(sessionManager) {
           storage: scoreRepository.getMode(),
           totalDevices: devices.length,
           connectedDevices: devices.filter((d) => d.connected).length,
-          recentEvents: sessionManager.recentEvents || [],
         })
       );
       return;

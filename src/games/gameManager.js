@@ -2858,11 +2858,6 @@ export class GameManager {
       return true;
     }
 
-    if (session.type === 'cadavre') {
-      await this.newGames.launchCadavre(session);
-      return true;
-    }
-
     if (session.type === 'memoire') {
       await this.newGames.sendMemoryRound(session);
       return true;

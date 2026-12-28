@@ -4,7 +4,7 @@ Bot WhatsApp multi-groupes construit avec **Node.js**, **Baileys** (léger, sans
 
 ## ✨ Fonctionnalités
 
-- **19 jeux** : quiz, devinettes, pendu, anagrammes, calcul mental, morpion, Puissance 4, Loup-Garou, Infiltré et jeux d'ambiance.
+- **40 jeux** : quiz, devinettes, pendu, anagrammes, calcul mental, morpion, Puissance 4, Loup-Garou, Infiltré, Blind Test Afro, Juste Prix 237, Motus, Dés Menteurs, jeux d'ambiance & soirée 18+ et tournois.
 - **Défi quotidien (`!defi`)** : une question commune chaque jour (heure du Cameroun), une réponse récompensée par joueur et un classement du groupe (`!defi top`).
 - **Quiz & Devinettes** : thèmes Afrique/Cameroun, quiz IA sur thème libre, réponses tolérant les accents et petites fautes, indices et manches chronométrées.
 - **Classements & Profils** : scores persistants avec Supabase (`!top`, `!top global`, `!profil`) et classement quotidien distinct.

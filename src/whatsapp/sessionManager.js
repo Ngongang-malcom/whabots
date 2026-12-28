@@ -471,8 +471,8 @@ export class SessionManager {
       const { connection, lastDisconnect, qr } = update;
 
       if (qr && !runtime.pairingPhone) {
-        // Garde-fou : si la session était déjà enregistrée (me.id présent), n'affiche pas un QR parasite
-        if (authBundle.creds?.registered || authBundle.creds?.me?.id) {
+        // Garde-fou : si la session est réellement enregistrée (registered === true), n'affiche pas un QR parasite
+        if (authBundle.creds?.registered) {
           this.logEvent(`[${runtime.label}] QR inattendu sur session enregistrée -> reconnexion propre…`);
           try {
             sock.ev.removeAllListeners();
@@ -494,7 +494,7 @@ export class SessionManager {
         const isLoggedOut = statusCode === DisconnectReason.loggedOut;
         const isReplaced = statusCode === DisconnectReason.connectionReplaced;
         const isBadSession = statusCode === DisconnectReason.badSession;
-        const isRegistered = Boolean(authBundle.creds?.registered || authBundle.creds?.me?.id);
+        const isRegistered = Boolean(authBundle.creds?.registered);
 
         // Si la session n'est PAS encore appairée (attente de scan QR), ne boucle JAMAIS 24h/24 sur code=408 !
         if (!isRegistered && !isLoggedOut) {
@@ -579,9 +579,7 @@ export class SessionManager {
         // Met automatiquement en veille tout autre appareil fantôme non appairé pour protéger la session active !
         for (const other of this.sessions.values()) {
           if (other.id === runtime.id || other.connected || other.stopped || other.qrPaused) continue;
-          const otherRegistered = Boolean(
-            other.authBundle?.creds?.registered || other.authBundle?.creds?.me?.id
-          );
+          const otherRegistered = Boolean(other.authBundle?.creds?.registered);
           if (!otherRegistered) {
             other.qrPaused = true;
             other.qr = null;

@@ -23,6 +23,7 @@ import { SpicyGamesController } from './spicyGames.js';
 import { FLAG_PROMPTS } from '../data/spicyGames.js';
 import { TournamentController } from './tournamentGame.js';
 import { NewGamesController } from './newGames.js';
+import { ExtraTenGamesController } from './extraTenGames.js';
 import { VOA_PENALTY_GAGES } from '../data/newGamesData.js';
 
 const READY_KEYWORDS = new Set([
@@ -97,6 +98,7 @@ const LOBBY_GAME_TYPES = new Set([
   'kmk',
   'loupgarou',
   'infiltre',
+  'cadavre',
   'confession',
   'bouteille',
   'compatibilite',
@@ -104,6 +106,12 @@ const LOBBY_GAME_TYPES = new Set([
   'tournoi',
   'qpc',
   'bluff',
+  'proces',
+  'thermo',
+  'match',
+  'chaine',
+  'bombe',
+  'des',
 ]);
 const HOT_GENDER_GAMES = new Set([
   'voa',
@@ -440,6 +448,7 @@ export class GameManager {
     this.spicy = new SpicyGamesController(this);
     this.tournament = new TournamentController(this);
     this.newGames = new NewGamesController(this);
+    this.extraGames = new ExtraTenGamesController(this);
 
     // Félicite automatiquement tout joueur qui franchit un nouveau niveau / grade
     scoreRepository.setLevelUpHandler((evt) => this.handlePlayerLevelUp(evt));
@@ -640,7 +649,7 @@ export class GameManager {
     const session = this.sessions.get(groupJid);
     if (!session) {
       return {
-        text: `ℹ️ *Aucune partie en cours* dans ce groupe.\n👉 Tape *aide* pour voir les 25 jeux et en lancer une !`,
+        text: `ℹ️ *Aucune partie en cours* dans ce groupe.\n👉 Tape *aide* pour voir les 30 jeux et en lancer une !`,
         mentions: [],
       };
     }
@@ -670,6 +679,21 @@ export class GameManager {
       qpc: '🏆 Questions pour un Champion',
       motus: '🟩 Motus Express',
       bluff: '🎭 Duel de Bluff (Vrai/Faux)',
+      motsinterdits: '🚫 Mots Interdits',
+      emojimystere: '🧩 Emoji Mystère',
+      cadavre: '📖 Cadavre Exquis',
+      memoire: '🧠 Mémoire Express',
+      '2verites': '🎭 Deux Vérités, un Mensonge',
+      proces: '⚖️🔥 Le Procès Hot',
+      thermo: '🌡️🔥 Thermomètre du Désir',
+      match: '💌🔥 Match Secret',
+      bac: '🗺️ Baccalauréat Express',
+      chaine: '🔗 Chaîne de Mots',
+      bombe: '💣 La Bombe',
+      paroles: '🎤 Finis les Paroles',
+      des: '🎲 Dés Menteurs',
+      pfc: '🥊 Pierre-Feuille-Ciseaux',
+      quitte: '🪙 Quitte ou Double',
       chrono: '⚡ Chrono Express Hot',
       tournoi: '🏟️ Tournoi à élimination',
     };
@@ -1841,6 +1865,15 @@ export class GameManager {
       } else if (session.type === 'bluff') {
         const handled = await this.newGames.handlePrivateMessage(session, senderJid, senderAltJid, text);
         if (handled) return true;
+      } else if (session.type === 'thermo') {
+        const handled = await this.extraGames.handleThermoDM(session, senderJid, senderAltJid, text);
+        if (handled) return true;
+      } else if (session.type === 'match') {
+        const handled = await this.extraGames.handleMatchDM(session, senderJid, senderAltJid, text);
+        if (handled) return true;
+      } else if (session.type === 'pfc') {
+        const handled = await this.extraGames.handlePfcMessage(session, senderJid, text, null, true);
+        if (handled) return true;
       }
     }
     return false;
@@ -2810,6 +2843,69 @@ export class GameManager {
       return true;
     }
 
+    if (session.type === 'cadavre') {
+      await this.newGames.launchCadavre(session);
+      return true;
+    }
+
+    if (session.type === 'motsinterdits') {
+      await this.newGames.sendTabooRound(session);
+      return true;
+    }
+
+    if (session.type === 'emojimystere') {
+      await this.newGames.sendEmojiMysteryRound(session);
+      return true;
+    }
+
+    if (session.type === 'cadavre') {
+      await this.newGames.launchCadavre(session);
+      return true;
+    }
+
+    if (session.type === 'memoire') {
+      await this.newGames.sendMemoryRound(session);
+      return true;
+    }
+
+    if (session.type === '2verites') {
+      await this.newGames.sendTwoTruthsRound(session);
+      return true;
+    }
+
+    if (session.type === 'proces') {
+      await this.extraGames.nextProcesRound(session);
+      return true;
+    }
+    if (session.type === 'thermo') {
+      await this.extraGames.nextThermoRound(session);
+      return true;
+    }
+    if (session.type === 'match') {
+      await this.extraGames.launchMatch(session);
+      return true;
+    }
+    if (session.type === 'bac') {
+      await this.extraGames.nextBacRound(session);
+      return true;
+    }
+    if (session.type === 'chaine') {
+      await this.extraGames.launchChaine(session);
+      return true;
+    }
+    if (session.type === 'bombe') {
+      await this.extraGames.launchBombe(session);
+      return true;
+    }
+    if (session.type === 'paroles') {
+      await this.extraGames.nextParolesRound(session);
+      return true;
+    }
+    if (session.type === 'des') {
+      await this.extraGames.launchDes(session);
+      return true;
+    }
+
     if (session.type === 'voa') {
       session.roundActive = true;
       session.participants = shuffle(session.participants);
@@ -3109,6 +3205,54 @@ export class GameManager {
 
     if (session.type === 'bluff') {
       return this.newGames.handleBluffGroupVote(session, playerJid, playerName, text, messageKey);
+    }
+
+    if (session.type === 'motsinterdits') {
+      return this.newGames.handleTabooGuess(session, playerJid, playerName, text, messageKey);
+    }
+
+    if (session.type === 'emojimystere') {
+      return this.newGames.handleEmojiMysteryGuess(session, playerJid, playerName, text, messageKey);
+    }
+
+    if (session.type === 'cadavre') {
+      return this.newGames.handleCadavreMessage(session, playerJid, playerName, text, messageKey);
+    }
+
+    if (session.type === 'memoire') {
+      return this.newGames.handleMemoryGuess(session, playerJid, playerName, text, messageKey);
+    }
+
+    if (session.type === '2verites') {
+      return this.newGames.handleTwoTruthsGuess(session, playerJid, playerName, text, messageKey);
+    }
+
+    if (session.type === 'proces') {
+      return this.extraGames.handleProcesMessage(session, playerJid, playerName, text, messageKey);
+    }
+    if (session.type === 'thermo') {
+      return this.extraGames.handleThermoGuess(session, playerJid, playerName, text, messageKey);
+    }
+    if (session.type === 'bac') {
+      return this.extraGames.handleBacGuess(session, playerJid, playerName, text, messageKey);
+    }
+    if (session.type === 'chaine') {
+      return this.extraGames.handleChaineMessage(session, playerJid, playerName, text, messageKey);
+    }
+    if (session.type === 'bombe') {
+      return this.extraGames.handleBombeMessage(session, playerJid, playerName, text, messageKey);
+    }
+    if (session.type === 'paroles') {
+      return this.extraGames.handleParolesGuess(session, playerJid, playerName, text, messageKey);
+    }
+    if (session.type === 'des') {
+      return this.extraGames.handleDesMessage(session, playerJid, playerName, text, messageKey);
+    }
+    if (session.type === 'pfc') {
+      return this.extraGames.handlePfcMessage(session, playerJid, text, messageKey, false);
+    }
+    if (session.type === 'quitte') {
+      return this.extraGames.handleQuitteMessage(session, playerJid, text, messageKey);
     }
 
     if (session.type === 'voa') {

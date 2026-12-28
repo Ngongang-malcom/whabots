@@ -211,8 +211,8 @@ function buildHelpMessages(filterRaw = '') {
 
   const msgHot =
     `╭────────────────────────╮\n` +
-    `  🔥 *${config.botName.toUpperCase()} — 25 JEUX (1/4)*\n` +
-    `  *JEUX HOT & SOIRÉE 18+* _(10 jeux)_\n` +
+    `  🔥 *${config.botName.toUpperCase()} — 40 JEUX (1/4)*\n` +
+    `  *JEUX HOT & SOIRÉE 18+* _(13 jeux)_\n` +
     `╰────────────────────────╯\n\n` +
     `1️⃣ 🔥 *Action ou Vérité 18+* — \`${p}voa\` (ou \`${p}1\`)\n` +
     `   _Vote du groupe, Jokers & gages de pénalité_\n` +
@@ -233,12 +233,18 @@ function buildHelpMessages(filterRaw = '') {
     `1️⃣8️⃣ 🚦 *Green Flag / Red Flag 18+* — \`${p}flag [nb]\` (ou \`${p}18\`)\n` +
     `   _Vote \`green\` 🟢 ou \`red\` 🔴_\n` +
     `1️⃣9️⃣ ⚡ *Chrono Express Hot* — \`${p}chrono\` (ou \`${p}19\`)\n` +
-    `   _Cite 3 réponses chaudes en 25 secondes_`;
+    `   _Cite 3 réponses chaudes en 25 secondes_\n` +
+    `3️⃣1️⃣ ⚖️🔥 *Le Procès Hot* — \`${p}proces\` (ou \`${p}31\`)\n` +
+    `   _Accusation coquine, vote Coupable/Innocent & gage_\n` +
+    `3️⃣2️⃣ 🌡️🔥 *Thermomètre du Désir* — \`${p}thermo\` (ou \`${p}32\`)\n` +
+    `   _Degré d'audace secret (1-10) en MP à deviner_\n` +
+    `3️⃣3️⃣ 💌🔥 *Match Secret* — \`${p}match\` (ou \`${p}33\`)\n` +
+    `   _Crush secret en MP, seuls les matchs mutuels révélés_`;
 
   const msgCulture =
     `╭────────────────────────╮\n` +
     `  🧠 *CULTURE, MUSIQUE & MOTS (2/4)*\n` +
-    `  _(9 jeux de rapidité & réflexion)_\n` +
+    `  _(17 jeux de rapidité & réflexion)_\n` +
     `╰────────────────────────╯\n\n` +
     `6️⃣ 🎯 *Quiz Afrique, Cameroun & IA* — \`${p}quiz\` (ou \`${p}6\`)\n` +
     `   • \`${p}quiz cameroun 10\` • \`${p}quiz <thème libre> 5\`\n` +
@@ -254,12 +260,20 @@ function buildHelpMessages(filterRaw = '') {
     `2️⃣3️⃣ 🏆 *Questions pour un Champion* — \`${p}qpc\` (ou \`${p}23\`)\n` +
     `   _4 manches croissantes avec élimination progressive_\n` +
     `2️⃣4️⃣ 🟩 *Motus Express* — \`${p}motus\` (\`${p}wordle\` / \`${p}24\`)\n` +
-    `   _Mot de 5 à 7 lettres en 6 essais (🟩🟨⬛)_`;
+    `   _Mot de 5 à 7 lettres en 6 essais (🟩🟨⬛)_\n` +
+    `2️⃣6️⃣ 🚫 *Mots Interdits* — \`${p}motsinterdits\` (ou \`${p}26\`)\n` +
+    `2️⃣7️⃣ 🧩 *Emoji Mystère* — \`${p}emojimystere\` (ou \`${p}27\`)\n` +
+    `2️⃣9️⃣ 🧠 *Mémoire Express* — \`${p}memoire\` (ou \`${p}29\`)\n` +
+    `3️⃣0️⃣ 🎭 *Deux Vérités, un Mensonge* — \`${p}2verites\` (ou \`${p}30\`)\n` +
+    `3️⃣4️⃣ 🗺️ *Baccalauréat Express* — \`${p}bac\` (ou \`${p}34\`)\n` +
+    `3️⃣5️⃣ 🔗 *Chaîne de Mots* — \`${p}chaine\` (ou \`${p}35\`)\n` +
+    `3️⃣6️⃣ 💣 *La Bombe* — \`${p}bombe\` (ou \`${p}36\`)\n` +
+    `3️⃣7️⃣ 🎤 *Finis les Paroles* — \`${p}paroles\` (ou \`${p}37\`)`;
 
   const msgBluffDuels =
     `╭────────────────────────╮\n` +
     `  🕵️ *BLUFF, DUELS & TOURNOIS (3/4)*\n` +
-    `  _(6 jeux de stratégie & compétition)_\n` +
+    `  _(10 jeux de stratégie & compétition)_\n` +
     `╰────────────────────────╯\n\n` +
     `1️⃣3️⃣ 🐺 *Loup-Garou* — \`${p}lg\` (ou \`${p}13\`) _(min 4 j.)_\n` +
     `   _Rôles secrets en MP (Salvateur, Cupidon, Petite Fille…)_\n` +
@@ -267,6 +281,10 @@ function buildHelpMessages(filterRaw = '') {
     `   _Mots secrets en MP, 1 indice chacun & vote_\n` +
     `2️⃣5️⃣ 🎭 *Duel de Bluff (Vrai/Faux)* — \`${p}bluff\` (ou \`${p}25\`) _(min 3 j.)_\n` +
     `   _Affirmation en MP, piège le groupe pour gagner +2 pts_\n` +
+    `2️⃣8️⃣ 📖 *Cadavre Exquis* — \`${p}cadavre\` (ou \`${p}28\`) _(min 2 j.)_\n` +
+    `3️⃣8️⃣ 🎲 *Dés Menteurs* — \`${p}des\` (ou \`${p}38\`) _(min 2 j.)_\n` +
+    `3️⃣9️⃣ 🥊 *Pierre-Feuille-Ciseaux* — \`${p}pfc [@ami]\` (ou \`${p}39\`)\n` +
+    `4️⃣0️⃣ 🪙 *Quitte ou Double* — \`${p}quitte\` (ou \`${p}40\`) _(Solo)_\n` +
     `1️⃣1️⃣ ❌⭕ *Morpion 1v1 ou Solo* — \`${p}morpion [@ami]\` (ou \`${p}11\`)\n` +
     `1️⃣2️⃣ 🔴🟡 *Puissance 4 1v1 ou Solo* — \`${p}p4 [@ami]\` (ou \`${p}12\`)\n` +
     `2️⃣0️⃣ 🏟️ *Mini-Tournoi Multi-Jeux 1v1* — \`${p}tournoi\` (ou \`${p}20\`)\n` +
@@ -288,7 +306,7 @@ function buildHelpMessages(filterRaw = '') {
     `🎮 *En partie* : \`moi\` (rejoindre) • \`prêt\` (lancer) • \`${p}regles <jeu>\` • \`${p}indice\` • \`${p}skip\` • \`${p}stop\` • \`${p}partie\`\n` +
     `💬 *Avec ${config.botName}* : \`Yuri, <message>\` • \`${p}avis [@ami]\` • \`${p}stickers\`\n\n` +
     `💡 _Filtres rapides : \`aide hot\` • \`aide culture\` • \`aide bluff\` • \`aide profil\`_\n` +
-    `👑 _${config.botName} — 25 JEUX • Créée par *${config.ownerName}*_`;
+    `👑 _${config.botName} — 40 JEUX • Créée par *${config.ownerName}*_`;
 
   if (['1', 'hot', 'soiree', '18', '18+'].includes(key)) return [msgHot];
   if (['2', 'culture', 'quiz', 'mots', 'musique', 'maths'].includes(key)) return [msgCulture];
@@ -388,7 +406,7 @@ export async function handleIncomingMessage({
     if (yuriSticker) {
       await sendSticker(chatJid, yuriSticker);
     } else {
-      await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 25 jeux !`);
+      await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 40 jeux !`);
     }
     return;
   }
@@ -508,6 +526,21 @@ export async function handleIncomingMessage({
       23: 'qpc',
       24: 'motus',
       25: 'bluff',
+      26: 'motsinterdits',
+      27: 'emojimystere',
+      28: 'cadavre',
+      29: 'memoire',
+      30: '2verites',
+      31: 'proces',
+      32: 'thermo',
+      33: 'match',
+      34: 'bac',
+      35: 'chaine',
+      36: 'bombe',
+      37: 'paroles',
+      38: 'des',
+      39: 'pfc',
+      40: 'quitte',
     };
     const cmd = numShortcuts[rawCmd] || rawCmd.toLowerCase();
 
@@ -687,6 +720,21 @@ export async function handleIncomingMessage({
       qpc: 'qpc', champion: 'qpc',
       motus: 'motus', wordle: 'motus',
       bluff: 'bluff', vraifaux: 'bluff',
+      motsinterdits: 'motsinterdits', mots: 'motsinterdits', taboo: 'motsinterdits',
+      emojimystere: 'emojimystere', emojimystère: 'emojimystere', emoji: 'emojimystere',
+      cadavre: 'cadavre', cadavreexquis: 'cadavre',
+      memoire: 'memoire', mémoire: 'memoire', memory: 'memoire',
+      '2verites': '2verites', deuxverites: '2verites', mensonge: '2verites',
+      proces: 'proces', procès: 'proces',
+      thermo: 'thermo', thermometre: 'thermo', thermomètre: 'thermo',
+      match: 'match', matchsecret: 'match',
+      bac: 'bac', baccalaureat: 'bac', baccalauréat: 'bac',
+      chaine: 'chaine', chainedemots: 'chaine',
+      bombe: 'bombe', labombe: 'bombe',
+      paroles: 'paroles', finilesparoles: 'paroles',
+      des: 'des', dés: 'des', liarsdice: 'des', desmenteurs: 'des',
+      pfc: 'pfc', chifoumi: 'pfc',
+      quitte: 'quitte', pileouface: 'quitte', quitteoudouble: 'quitte',
     };
     const requestedGame = CMD_TO_GAME[cmd];
     const tournoiSub = normalizeText(args[0] || '');
@@ -1213,6 +1261,12 @@ export async function handleIncomingMessage({
       'chrono', 'top3hot',
       'tournoi', 'tournois', 'tournament', 'bracket',
       'blindtest', 'bt', 'justeprix', 'jp', 'qpc', 'champion', 'motus', 'wordle', 'bluff', 'vraifaux',
+      'motsinterdits', 'mots', 'taboo', 'emojimystere', 'emoji', 'cadavre', 'cadavreexquis',
+      'memoire', 'mémoire', 'memory', '2verites', 'deuxverites', 'mensonge',
+      'proces', 'procès', 'thermo', 'thermometre', 'thermomètre', 'match', 'matchsecret',
+      'bac', 'baccalaureat', 'baccalauréat', 'chaine', 'chainedemots', 'bombe', 'labombe',
+      'paroles', 'finilesparoles', 'des', 'dés', 'liarsdice', 'desmenteurs',
+      'pfc', 'chifoumi', 'quitte', 'pileouface', 'quitteoudouble',
       'defi', 'défi', 'quotidien', 'daily',
       'rejoindre', 'join', 'moi',
       'indice', 'hint', 'skip', 'passer', 'stop', 'arreter',
@@ -1297,7 +1351,7 @@ export async function handleIncomingMessage({
         if (yuriSticker) {
           await sendSticker(chatJid, yuriSticker);
         } else {
-          await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 25 jeux !`);
+          await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 40 jeux !`);
         }
         return;
       }
@@ -1358,6 +1412,36 @@ export async function handleIncomingMessage({
           wordle: 'motus',
           bluff: 'bluff',
           vraifaux: 'bluff',
+          motsinterdits: 'motsinterdits',
+          mots: 'motsinterdits',
+          taboo: 'motsinterdits',
+          emojimystere: 'emojimystere',
+          emoji: 'emojimystere',
+          cadavre: 'cadavre',
+          cadavreexquis: 'cadavre',
+          memoire: 'memoire',
+          mémoire: 'memoire',
+          memory: 'memoire',
+          '2verites': '2verites',
+          deuxverites: '2verites',
+          mensonge: '2verites',
+          proces: 'proces',
+          procès: 'proces',
+          thermo: 'thermo',
+          thermometre: 'thermo',
+          match: 'match',
+          matchsecret: 'match',
+          bac: 'bac',
+          baccalaureat: 'bac',
+          chaine: 'chaine',
+          bombe: 'bombe',
+          paroles: 'paroles',
+          des: 'des',
+          desmenteurs: 'des',
+          pfc: 'pfc',
+          chifoumi: 'pfc',
+          quitte: 'quitte',
+          quitteoudouble: 'quitte',
         };
         const resolved = aliasMap[key];
         if (!resolved) {
@@ -1768,6 +1852,100 @@ export async function handleIncomingMessage({
       case 'bluff':
       case 'vraifaux':
         await gameManager.newGames.startBluff(chatJid, groupName, senderJid, senderName, senderAltJid);
+        return;
+
+      case 'motsinterdits':
+      case 'mots':
+      case 'taboo':
+        await gameManager.newGames.startTaboo(chatJid, groupName);
+        return;
+
+      case 'emojimystere':
+      case 'emojimystère':
+      case 'emoji':
+        await gameManager.newGames.startEmojiMystery(chatJid, groupName);
+        return;
+
+      case 'cadavre':
+      case 'cadavreexquis':
+        await gameManager.newGames.startCadavre(chatJid, groupName, senderJid, senderName, senderAltJid);
+        return;
+
+      case 'memoire':
+      case 'mémoire':
+      case 'memory':
+        await gameManager.newGames.startMemory(chatJid, groupName);
+        return;
+
+      case '2verites':
+      case 'deuxverites':
+      case 'mensonge':
+        await gameManager.newGames.startTwoTruths(chatJid, groupName);
+        return;
+
+      case 'proces':
+      case 'procès': {
+        const rounds = Number.parseInt(args[0], 10) || 3;
+        await gameManager.extraGames.startProces(chatJid, groupName, senderJid, senderName, senderAltJid, rounds);
+        return;
+      }
+
+      case 'thermo':
+      case 'thermometre':
+      case 'thermomètre': {
+        const rounds = Number.parseInt(args[0], 10) || 3;
+        await gameManager.extraGames.startThermo(chatJid, groupName, senderJid, senderName, senderAltJid, rounds);
+        return;
+      }
+
+      case 'match':
+      case 'matchsecret':
+        await gameManager.extraGames.startMatch(chatJid, groupName, senderJid, senderName, senderAltJid);
+        return;
+
+      case 'bac':
+      case 'baccalaureat':
+      case 'baccalauréat': {
+        const rounds = Number.parseInt(args[0], 10) || 3;
+        await gameManager.extraGames.startBac(chatJid, groupName, rounds);
+        return;
+      }
+
+      case 'chaine':
+      case 'chainedemots':
+        await gameManager.extraGames.startChaine(chatJid, groupName, senderJid, senderName, senderAltJid);
+        return;
+
+      case 'bombe':
+      case 'labombe':
+        await gameManager.extraGames.startBombe(chatJid, groupName, senderJid, senderName, senderAltJid);
+        return;
+
+      case 'paroles':
+      case 'finilesparoles': {
+        const rounds = Number.parseInt(args[0], 10) || 5;
+        await gameManager.extraGames.startParoles(chatJid, groupName, rounds);
+        return;
+      }
+
+      case 'des':
+      case 'dés':
+      case 'liarsdice':
+      case 'desmenteurs':
+        await gameManager.extraGames.startDes(chatJid, groupName, senderJid, senderName, senderAltJid);
+        return;
+
+      case 'pfc':
+      case 'chifoumi': {
+        const oppJid = mentionedJids[0] || null;
+        await gameManager.extraGames.startPfc(chatJid, groupName, senderJid, senderName, senderAltJid, oppJid, null);
+        return;
+      }
+
+      case 'quitte':
+      case 'pileouface':
+      case 'quitteoudouble':
+        await gameManager.extraGames.startQuitte(chatJid, groupName, senderJid, senderName);
         return;
 
       case 'succes':
@@ -2455,6 +2633,21 @@ export async function handleIncomingMessage({
           qpc: '🏆 Questions pour un Champion',
           motus: '🟩 Motus Express',
           bluff: '🎭 Duel de Bluff',
+          motsinterdits: '🚫 Mots Interdits',
+          emojimystere: '🧩 Emoji Mystère',
+          cadavre: '📖 Cadavre Exquis',
+          memoire: '🧠 Mémoire Express',
+          '2verites': '🎭 Deux Vérités, un Mensonge',
+          proces: '⚖️🔥 Le Procès Hot',
+          thermo: '🌡️🔥 Thermomètre du Désir',
+          match: '💌🔥 Match Secret',
+          bac: '🗺️ Baccalauréat Express',
+          chaine: '🔗 Chaîne de Mots',
+          bombe: '💣 La Bombe',
+          paroles: '🎤 Finis les Paroles',
+          des: '🎲 Dés Menteurs',
+          pfc: '🥊 Pierre-Feuille-Ciseaux',
+          quitte: '🪙 Quitte ou Double',
         };
 
         // Niveau progressif basé sur l'XP PERMANENT (jamais remis à zéro par les saisons)

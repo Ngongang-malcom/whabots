@@ -611,7 +611,7 @@ test('Commandes créateur : bloquées pour les autres, autorisées pour 23769304
   const beforeHelpCount = sent.length;
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: 'aide', gameManager, sendMessage });
   assert.equal(sent.length - beforeHelpCount, 4);
-  assert.ok(sent.at(-1).text.includes('30 JEUX'));
+  assert.ok(sent.at(-1).text.includes('40 JEUX'));
 
   const beforeFilterCount = sent.length;
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: 'aide hot', gameManager, sendMessage });
@@ -1793,4 +1793,84 @@ test('Banques XXL enrichies + moteur anti-répétition façon paquet de cartes (
   // Et les cartes de deckB n'ont PAS été effacées lors du renouvellement de deckA !
   const remainingB = [...gm.getRecentIds(gJid)].filter((id) => id.startsWith('B-')).length;
   assert.equal(remainingB, 3);
+});
+
+test('Dix nouveaux jeux (#31-#40) démarrent, jouent et se terminent proprement', async () => {
+  scoreRepository.memoryScores.clear();
+  scoreRepository.memoryPlayers.clear();
+  const sent = [];
+  const sendMessage = async (jid, text) => sent.push({ jid, text });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'extra-ten-group@g.us';
+
+  const p1 = '237610000001@s.whatsapp.net';
+  const p2 = '237610000002@s.whatsapp.net';
+  const p3 = '237610000003@s.whatsapp.net';
+
+  // 1. Démarrage via commandes texte et raccourcis #31-#40
+  const soloLobbyCmds = [
+    ['!bac 1', 'bac'],
+    ['!paroles 1', 'paroles'],
+    ['!31', 'proces'],
+    ['!32', 'thermo'],
+    ['!33', 'match'],
+    ['!35', 'chaine'],
+    ['!36', 'bombe'],
+    ['!38', 'des'],
+  ];
+
+  for (const [cmd, expectedType] of soloLobbyCmds) {
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: cmd, gameManager, sendMessage });
+    assert.equal(gameManager.sessions.get(groupJid)?.type, expectedType);
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!stop', gameManager, sendMessage });
+  }
+
+  // 2. Test complet Bac Express (!bac 1)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!bac 1', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: 'pret', gameManager, sendMessage });
+  const bacSession = gameManager.sessions.get(groupJid);
+  const L = bacSession.letter;
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'Test40',
+    senderJid: p1,
+    senderName: 'Alice',
+    text: `${L}alpha, ${L}bravo, ${L}charlie`,
+    gameManager,
+    sendMessage,
+  });
+  assert.ok(sent.at(-1).text.includes('BACCALAURÉAT VALIDÉ'));
+  await gameManager.stopGame(groupJid);
+
+  // 3. Test complet Quitte ou Double (!quitte -> encaisser)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!quitte', gameManager, sendMessage });
+  assert.equal(gameManager.sessions.get(groupJid)?.type, 'quitte');
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: 'encaisser', gameManager, sendMessage });
+  assert.equal(gameManager.sessions.get(groupJid), undefined);
+
+  // 4. Test complet PFC vs Yuri (!pfc)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!pfc', gameManager, sendMessage });
+  assert.equal(gameManager.sessions.get(groupJid)?.type, 'pfc');
+  for (let i = 0; i < 20 && gameManager.sessions.get(groupJid); i++) {
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: 'pierre', gameManager, sendMessage });
+  }
+  if (gameManager.sessions.get(groupJid)) await gameManager.stopGame(groupJid);
+
+  // 5. Test Match Secret en MP (!match avec 3 joueurs)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!match', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p2, senderName: 'Bob', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p3, senderName: 'Chloé', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: 'pret', gameManager, sendMessage });
+  const matchSession = gameManager.sessions.get(groupJid);
+  assert.equal(matchSession?.phase, 'collecting');
+  // Alice choisit 1 (Bob), Bob choisit 1 (Alice), Chloé choisit 0 -> Match Alice x Bob !
+  await gameManager.handlePrivateGameMessage({ senderJid: p1, text: '1' });
+  await gameManager.handlePrivateGameMessage({ senderJid: p2, text: '1' });
+  await gameManager.handlePrivateGameMessage({ senderJid: p3, text: '0' });
+  assert.ok(sent.some((m) => m.jid === groupJid && m.text.includes('MATCHS SECRETS RÉVÉLÉS')));
+  assert.equal(gameManager.sessions.get(groupJid), undefined);
+
+  // 6. Vérifie que !regles fonctionne pour les nouveaux jeux
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!regles des', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('DÉS MENTEURS'));
 });

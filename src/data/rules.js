@@ -275,6 +275,85 @@ export const GAME_RULES = {
       'Le premier joueur qui trouve le mensonge gagne *+2 pts*.',
     ],
   },
+  proces: {
+    title: '⚖️🔥 LE PROCÈS HOT',
+    rules: [
+      'Inscris-toi avec *moi* (min 2 joueurs) puis lance avec *prêt*.',
+      'À chaque manche, un accusé reçoit un dossier compromettant.',
+      'Le groupe vote *coupable* 🔥 ou *innocent* 😇 en 25 secondes.',
+      'Si coupable : gage hot pour l’accusé (+1 pt aux accusateurs). Sinon : +2 pts à l’accusé !',
+    ],
+  },
+  thermo: {
+    title: '🌡️🔥 THERMOMÈTRE DU DÉSIR',
+    rules: [
+      'Inscris-toi avec *moi* (min 2 joueurs) puis lance avec *prêt*.',
+      'Le Maître du Thermo choisit secrètement un niveau de *1 à 10* en MP.',
+      'Les autres devinent le chiffre dans le groupe (+3 pts si exact, +2 pts au plus proche).',
+    ],
+  },
+  match: {
+    title: '💌🔥 MATCH SECRET',
+    rules: [
+      'Inscris-toi avec *moi* (min 3 joueurs) puis lance avec *prêt*.',
+      'Chacun choisit secrètement un crush du groupe en MP.',
+      'Seuls les *matchs mutuels* sont révélés publiquement (*+3 pts* chacun) !',
+    ],
+  },
+  bac: {
+    title: '🗺️ BACCALAURÉAT EXPRESS',
+    rules: [
+      'Yuri tire une lettre et 3 catégories.',
+      'Le premier qui envoie 3 mots commençant par cette lettre (séparés par des virgules ou espaces) gagne *+2 pts*.',
+    ],
+  },
+  chaine: {
+    title: '🔗 CHAÎNE DE MOTS',
+    rules: [
+      'Inscris-toi avec *moi* (min 2 joueurs) puis lance avec *prêt*.',
+      'Donne un mot valide commençant par la *dernière lettre* du mot précédent en moins de 20s.',
+      'Pas de répétition ! Le dernier survivant gagne *+4 pts*.',
+    ],
+  },
+  bombe: {
+    title: '💣 LA BOMBE',
+    rules: [
+      'Inscris-toi avec *moi* (min 2 joueurs) puis lance avec *prêt*.',
+      'Écris un mot d’au moins 4 lettres contenant la syllabe imposée en moins de 15s.',
+      'Si le chrono explose, tu es éliminé ! Le dernier survivant gagne *+4 pts*.',
+    ],
+  },
+  paroles: {
+    title: '🎤 FINIS LES PAROLES',
+    rules: [
+      'Yuri affiche le début d’un refrain connu avec un blanc *___*.',
+      'Le premier qui complète les paroles manquantes gagne *+2 pts*.',
+    ],
+  },
+  des: {
+    title: '🎲 DÉS MENTEURS',
+    rules: [
+      'Inscris-toi avec *moi* (min 2 joueurs) puis lance avec *prêt*.',
+      'Chaque joueur reçoit 3 dés secrets en MP.',
+      'Annonce une enchère (`<quantité> <face>`, ex: `3 5`) ou crie *menteur* !',
+      'Le perdant de la confrontation perd 1 dé. Le dernier joueur en jeu gagne *+5 pts*.',
+    ],
+  },
+  pfc: {
+    title: '🥊 PIERRE-FEUILLE-CISEAUX',
+    rules: [
+      'Tape *!pfc* pour affronter Yuri en Bo3 dans le groupe.',
+      'Ou *!pfc @ami* pour un duel en Bo3 (coups envoyés en MP à Yuri).',
+    ],
+  },
+  quitte: {
+    title: '🪙 QUITTE OU DOUBLE',
+    rules: [
+      'Jeu solo rapide en 5 paliers Vrai/Faux.',
+      'À chaque bonne réponse, ta cagnotte double : 1 → 2 → 4 → 8 → 16 pts !',
+      'Écris *encaisser* pour sécuriser tes points avant une erreur fatale.',
+    ],
+  },
 };
 
 export function formatRulesMessage(gameKey) {

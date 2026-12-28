@@ -116,11 +116,26 @@ export class SessionManager {
     this.useRemoteAuth = Boolean(config.supabaseUrl && config.supabaseServiceRoleKey);
     this.recentEvents = [];
 
-    // Watchdog 60s : relance automatiquement toute session APPAIRÉE tombée suite à une coupure réseau temporaire
+    // Watchdog 60s : relance toute session tombée OU socket WebSocket zombie (semi-ouvert)
     this.watchdogTimer = setInterval(() => {
       for (const runtime of this.sessions.values()) {
-        if (runtime.stopped || runtime.qrPaused || runtime.connected || runtime.starting || runtime.reconnectTimer) continue;
+        if (runtime.stopped || runtime.qrPaused || runtime.starting || runtime.reconnectTimer) continue;
         if (runtime.qr || runtime.pairingCode) continue;
+
+        if (runtime.connected && runtime.sock) {
+          const wsState = runtime.sock.ws?.readyState;
+          if (wsState !== undefined && wsState !== 1) {
+            runtime.connected = false;
+            this.logEvent(`[${runtime.label}] watchdog: socket zombie détecté (wsState=${wsState}) -> reconnexion…`);
+            this.scheduleReconnect(runtime, 1000);
+            continue;
+          }
+          try {
+            runtime.sock.ws?.ping?.();
+          } catch {}
+          continue;
+        }
+
         const idleMs = Date.now() - (runtime.lastAttemptAt || 0);
         if (idleMs > 90 * 1000) {
           this.logEvent(`[${runtime.label}] watchdog: relance automatique de la session…`);
@@ -273,7 +288,7 @@ export class SessionManager {
     runtime.pairingPhone = pairingPhone || '';
     this.sessions.set(id, runtime);
 
-    const baileyLogger = pino({ level: 'silent' });
+    const baileyLogger = pino({ level: 'error' });
     let authBundle = runtime.authBundle;
     let version;
     try {
@@ -587,8 +602,20 @@ export class SessionManager {
 
     const enqueueForChat = (targetChat, fn) => {
       const prev = runtime.chatQueues.get(targetChat) || Promise.resolve();
+      const runWithTimeout = () => {
+        let timer = null;
+        return Promise.race([
+          fn(),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`Timeout traitement groupe (${targetChat})`)), 25_000);
+            timer.unref?.();
+          }),
+        ]).finally(() => {
+          if (timer) clearTimeout(timer);
+        });
+      };
       const next = prev
-        .then(fn)
+        .then(runWithTimeout)
         .catch((err) => {
           this.logEvent(`[${runtime.label}] ERR: ${err?.message || err}`);
           console.error(`[${runtime.label}] Erreur traitement message :`, err);
@@ -797,11 +824,12 @@ export class SessionManager {
     }
   }
 
-  shutdownAll() {
+  async shutdownAll() {
     if (this.watchdogTimer) {
       clearInterval(this.watchdogTimer);
       this.watchdogTimer = null;
     }
+    const flushPromises = [];
     for (const runtime of this.sessions.values()) {
       runtime.stopped = true;
       runtime.connected = false;
@@ -809,6 +837,17 @@ export class SessionManager {
         clearTimeout(runtime.reconnectTimer);
         runtime.reconnectTimer = null;
       }
+      if (typeof runtime.authBundle?.flushPendingWrites === 'function') {
+        flushPromises.push(runtime.authBundle.flushPendingWrites().catch(() => {}));
+      }
+    }
+    if (flushPromises.length > 0) {
+      await Promise.race([
+        Promise.all(flushPromises),
+        new Promise((resolve) => setTimeout(resolve, 3000)),
+      ]);
+    }
+    for (const runtime of this.sessions.values()) {
       try {
         runtime.sock?.ev?.removeAllListeners();
         runtime.sock?.ws?.close?.();

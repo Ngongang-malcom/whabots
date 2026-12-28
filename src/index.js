@@ -109,10 +109,16 @@ process.on('unhandledRejection', (reason) => {
   console.error('⚠️ Rejet de promesse non géré (intercepté) :', reason);
 });
 
+let shuttingDown = false;
 for (const signal of ['SIGTERM', 'SIGINT']) {
-  process.on(signal, () => {
-    console.log(`🛑 Signal ${signal} reçu — fermeture propre des sessions WhatsApp…`);
-    sessionManager.shutdownAll();
+  process.on(signal, async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`🛑 Signal ${signal} reçu — sauvegarde des clés Signal & fermeture propre…`);
+    await Promise.race([
+      sessionManager.shutdownAll().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 3500)),
+    ]);
     process.exit(0);
   });
 }

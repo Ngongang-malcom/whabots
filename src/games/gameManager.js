@@ -8,6 +8,8 @@ import { PENDU_WORDS } from '../data/penduWords.js';
 import { ANAGRAM_WORDS } from '../data/anagramWords.js';
 import {
   KMK_CELEBRITIES,
+  KMK_FEMALE_CELEBRITIES,
+  KMK_MALE_CELEBRITIES,
   MOST_LIKELY_TO,
   NEVER_HAVE_I_EVER,
   WOULD_YOU_RATHER,
@@ -207,7 +209,7 @@ export function personalizeVoaPrompt(rawPrompt, currentPlayer, participants = []
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 const MEDALS = ['🥇', '🥈', '🥉'];
-const MAX_RECENT_IDS = 600;
+const MAX_RECENT_IDS = 5000;
 const NUMBER_EMOJIS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣'];
 const TTT_WIN_LINES = [
   [0, 1, 2],
@@ -427,6 +429,9 @@ export class GameManager {
     this.sessions = new Map();
     this.dailyChallengeSessions = new Map();
     this.recentIdsByGroup = new Map();
+    this.recentQuestionsLoaded = false;
+    this.recentQuestionsLoading = null;
+    this.recentSaveTimer = null;
     this.animatorDisabledGroups = new Set();
     this.lastStickerSentAt = new Map(); // Anti-spam : max 1 sticker auto toutes les 45s par groupe
     this.playerGenders = new Map(); // cleanJid -> 'H' | 'F'
@@ -527,6 +532,48 @@ export class GameManager {
     else this.animatorDisabledGroups.add(groupJid);
   }
 
+  async ensureRecentQuestionsLoaded() {
+    if (!scoreRepository.useSupabase || this.recentQuestionsLoaded) return;
+    if (this.recentQuestionsLoading) return this.recentQuestionsLoading;
+
+    this.recentQuestionsLoading = (async () => {
+      try {
+        const persisted = await scoreRepository.loadRecentQuestionsMap();
+        for (const [gJid, list] of Object.entries(persisted || {})) {
+          if (!Array.isArray(list)) continue;
+          const cur = this.getRecentIds(gJid);
+          for (const id of list) {
+            if (id) cur.add(id);
+          }
+        }
+        this.recentQuestionsLoaded = true;
+      } catch (err) {
+        console.warn('⚠️ Chargement historique anti-répétition différé :', err?.message || err);
+      } finally {
+        this.recentQuestionsLoading = null;
+      }
+    })();
+
+    return this.recentQuestionsLoading;
+  }
+
+  scheduleSaveRecentQuestions() {
+    if (!scoreRepository.useSupabase) return;
+    if (this.recentSaveTimer) return;
+    this.recentSaveTimer = setTimeout(() => {
+      this.recentSaveTimer = null;
+      if (!scoreRepository.useSupabase) return;
+      const payload = {};
+      for (const [gJid, set] of this.recentIdsByGroup.entries()) {
+        if (set.size > 0) {
+          payload[gJid] = [...set].slice(-MAX_RECENT_IDS);
+        }
+      }
+      scoreRepository.saveRecentQuestionsMap(payload).catch(() => {});
+    }, 3500);
+    this.recentSaveTimer.unref?.();
+  }
+
   getRecentIds(groupJid) {
     if (!this.recentIdsByGroup.has(groupJid)) {
       this.recentIdsByGroup.set(groupJid, new Set());
@@ -537,11 +584,49 @@ export class GameManager {
   rememberQuestionId(groupJid, id) {
     if (!id) return;
     const recent = this.getRecentIds(groupJid);
+    // Déplace l'ID en fin de Set pour un vrai ordre LRU
+    if (recent.has(id)) recent.delete(id);
     recent.add(id);
     if (recent.size > MAX_RECENT_IDS) {
       const oldest = recent.values().next().value;
       recent.delete(oldest);
     }
+    this.scheduleSaveRecentQuestions();
+  }
+
+  /**
+   * Tire `count` éléments inédits dans `pool` pour un groupe donné (façon paquet de cartes mélangé) :
+   * - Zéro répétition tant que 100 % du paquet de CE jeu n'a pas été joué !
+   * - En fin de paquet, prend d'abord toutes les dernières cartes inédites restantes, réinitialise
+   *   uniquement les cartes de CE jeu (sans toucher aux autres jeux), et complète sans doublon.
+   */
+  pickFreshItems(groupJid, pool, count = 1, getId = (x) => x.id) {
+    if (!Array.isArray(pool) || pool.length === 0 || count <= 0) return [];
+    const target = Math.min(count, pool.length);
+    const recent = this.getRecentIds(groupJid);
+    const unseen = shuffle(pool.filter((item) => !recent.has(getId(item))));
+
+    if (unseen.length >= target) {
+      const picked = unseen.slice(0, target);
+      for (const item of picked) this.rememberQuestionId(groupJid, getId(item));
+      return picked;
+    }
+
+    const pickedIds = new Set(unseen.map((item) => getId(item)));
+    for (const item of pool) {
+      const id = getId(item);
+      if (!pickedIds.has(id)) {
+        recent.delete(id);
+      }
+    }
+
+    const refillPool = shuffle(pool.filter((item) => !pickedIds.has(getId(item))));
+    const extra = refillPool.slice(0, target - unseen.length);
+    const combined = [...unseen, ...extra];
+    for (const item of combined) {
+      this.rememberQuestionId(groupJid, getId(item));
+    }
+    return combined;
   }
 
   hasActiveGame(groupJid) {
@@ -718,6 +803,7 @@ export class GameManager {
       );
       return false;
     }
+    await this.ensureRecentQuestionsLoaded();
     return true;
   }
 
@@ -1108,14 +1194,9 @@ export class GameManager {
     }
 
     if (riddles.length === 0) {
-      const recentIds = this.getRecentIds(groupJid);
-      const unseen = shuffle(RIDDLES.filter((r) => !recentIds.has(r.id)));
-      const fallback = shuffle(RIDDLES.filter((r) => recentIds.has(r.id)));
-      riddles = [...unseen, ...fallback].slice(0, Math.min(roundCount, RIDDLES.length));
-    }
-
-    for (const r of riddles) {
-      this.rememberQuestionId(groupJid, r.id);
+      riddles = this.pickFreshItems(groupJid, RIDDLES, roundCount, (r) => r.id);
+    } else {
+      for (const r of riddles) this.rememberQuestionId(groupJid, r.id);
     }
 
     const session = {
@@ -1154,20 +1235,13 @@ export class GameManager {
       roundCount = Math.min(15, Math.max(1, Number(args[0])));
     }
 
-    const recentIds = this.getRecentIds(groupJid);
-    const unseen = shuffle(ANAGRAM_WORDS.filter((w) => !recentIds.has(`ana-${w.word}`)));
-    const fallback = shuffle(ANAGRAM_WORDS.filter((w) => recentIds.has(`ana-${w.word}`)));
-    const words = [...unseen, ...fallback].slice(0, Math.min(roundCount, ANAGRAM_WORDS.length));
-
-    const items = words.map((entry) => {
-      this.rememberQuestionId(groupJid, `ana-${entry.word}`);
-      return {
-        word: entry.word,
-        theme: entry.theme,
-        scrambled: scrambleWord(entry.word),
-        answers: [entry.word],
-      };
-    });
+    const words = this.pickFreshItems(groupJid, ANAGRAM_WORDS, roundCount, (w) => `ana-${w.word}`);
+    const items = words.map((entry) => ({
+      word: entry.word,
+      theme: entry.theme,
+      scrambled: scrambleWord(entry.word),
+      answers: [entry.word],
+    }));
 
     const session = {
       type: 'anagramme',
@@ -1251,11 +1325,7 @@ export class GameManager {
   async startHangman(groupJid, groupName) {
     if (!(await this.ensureNoActiveGame(groupJid))) return;
 
-    const recentIds = this.getRecentIds(groupJid);
-    const unseen = shuffle(PENDU_WORDS.filter((w) => !recentIds.has(`pen-${w.word}`)));
-    const fallback = shuffle(PENDU_WORDS.filter((w) => recentIds.has(`pen-${w.word}`)));
-    const chosen = (unseen[0] || fallback[0]);
-    this.rememberQuestionId(groupJid, `pen-${chosen.word}`);
+    const [chosen] = this.pickFreshItems(groupJid, PENDU_WORDS, 1, (w) => `pen-${w.word}`);
 
     const cleanTarget = normalizeText(chosen.word).toUpperCase().replace(/\s+/g, '');
 
@@ -1399,12 +1469,8 @@ export class GameManager {
       roundCount = Math.min(20, Math.max(2, Number(args[0])));
     }
 
-    const recentIds = this.getRecentIds(groupJid);
     const pool = NEVER_HAVE_I_EVER.map((text, idx) => ({ id: `jnj-${idx}`, text }));
-    const unseen = shuffle(pool.filter((x) => !recentIds.has(x.id)));
-    const fallback = shuffle(pool.filter((x) => recentIds.has(x.id)));
-    const items = [...unseen, ...fallback].slice(0, Math.min(roundCount, pool.length));
-    items.forEach((it) => this.rememberQuestionId(groupJid, it.id));
+    const items = this.pickFreshItems(groupJid, pool, roundCount, (x) => x.id);
 
     const session = {
       type: 'jenaijamais',
@@ -1442,12 +1508,8 @@ export class GameManager {
       roundCount = Math.min(15, Math.max(2, Number(args[0])));
     }
 
-    const recentIds = this.getRecentIds(groupJid);
     const pool = MOST_LIKELY_TO.map((text, idx) => ({ id: `qui-${idx}`, text }));
-    const unseen = shuffle(pool.filter((x) => !recentIds.has(x.id)));
-    const fallback = shuffle(pool.filter((x) => recentIds.has(x.id)));
-    const items = [...unseen, ...fallback].slice(0, Math.min(roundCount, pool.length));
-    items.forEach((it) => this.rememberQuestionId(groupJid, it.id));
+    const items = this.pickFreshItems(groupJid, pool, roundCount, (x) => x.id);
 
     const session = {
       type: 'quiest',
@@ -1514,12 +1576,8 @@ export class GameManager {
       roundCount = Math.min(15, Math.max(1, Number(args[0])));
     }
 
-    const recentIds = this.getRecentIds(groupJid);
     const pool = WOULD_YOU_RATHER.map((item, idx) => ({ id: `tp-${idx}`, ...item }));
-    const unseen = shuffle(pool.filter((x) => !recentIds.has(x.id)));
-    const fallback = shuffle(pool.filter((x) => recentIds.has(x.id)));
-    const items = [...unseen, ...fallback].slice(0, Math.min(roundCount, pool.length));
-    items.forEach((it) => this.rememberQuestionId(groupJid, it.id));
+    const items = this.pickFreshItems(groupJid, pool, roundCount, (x) => x.id);
 
     const session = {
       type: 'tupreferes',
@@ -1601,10 +1659,18 @@ export class GameManager {
     }
 
     if (picks.length < 3) {
-      const maleCelebs = ['Samuel Eto’o', 'Francis Ngannou', 'Tayc', 'Dadju', 'Burna Boy', 'Kylian Mbappé', 'Michael B. Jordan', 'Idris Elba'];
-      const femaleCelebs = ['Rihanna', 'Beyoncé', 'Aya Nakamura', 'Charlotte Dipanda', 'Yemi Alade', 'Tems', 'Zendaya', 'Shakira'];
-      const celebPool = oppGender === 'F' ? femaleCelebs : oppGender === 'H' ? maleCelebs : KMK_CELEBRITIES;
-      const extras = shuffle(celebPool).slice(0, 3 - picks.length);
+      const celebPool =
+        oppGender === 'F'
+          ? KMK_FEMALE_CELEBRITIES
+          : oppGender === 'H'
+            ? KMK_MALE_CELEBRITIES
+            : KMK_CELEBRITIES;
+      const extras = this.pickFreshItems(
+        session.groupJid,
+        celebPool,
+        3 - picks.length,
+        (c) => `kmk-${oppGender || 'X'}-${c}`
+      );
       for (const celeb of extras) picks.push(`⭐ ${celeb}`);
     }
 
@@ -1887,7 +1953,9 @@ export class GameManager {
     }
     const countArg = args.find((a) => /^\d+$/.test(a));
     const count = Math.min(15, Math.max(3, Number(countArg) || 6));
-    const items = shuffle(FLAG_PROMPTS).slice(0, count);
+    await this.ensureRecentQuestionsLoaded();
+    const flagPool = FLAG_PROMPTS.map((text, idx) => ({ id: `flag-${idx}`, text }));
+    const items = this.pickFreshItems(groupJid, flagPool, count, (x) => x.id).map((x) => x.text);
     const session = {
       type: 'flag',
       status: 'waiting_ready',
@@ -2524,7 +2592,10 @@ export class GameManager {
     }
 
     if (isSelfRefuse || (isGroupReject && (session.currentRejections?.size || 0) >= (session.participants.length >= 3 ? 2 : 1))) {
-      const penalty = VOA_PENALTY_GAGES[Math.floor(Math.random() * VOA_PENALTY_GAGES.length)];
+      const gagePool = VOA_PENALTY_GAGES.map((text, idx) => ({ id: `gage-${idx}`, text }));
+      const penalty =
+        this.pickFreshItems(session.groupJid, gagePool, 1, (g) => g.id)[0]?.text ||
+        VOA_PENALTY_GAGES[0];
       await this.reactMessage(session.groupJid, messageKey, '🐔');
       await this.sendMessage(
         session.groupJid,

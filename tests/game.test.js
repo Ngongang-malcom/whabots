@@ -1702,3 +1702,65 @@ test('5 nouveaux jeux (#21-#25) + Quiz Mort Subite + Vote Groupe VoA + Nouveaux 
   assert.ok(sent.at(-1).text.includes('remporte le match'));
   await gameManager.stopGame(groupJid);
 });
+
+test('Banques XXL enrichies + moteur anti-répétition façon paquet de cartes (zéro répétition avant fin de cycle)', async () => {
+  const [qz, rd, tod, pg, sg, inf, ana, pen, ng] = await Promise.all([
+    import('../src/data/quiz.js'),
+    import('../src/data/riddles.js'),
+    import('../src/data/truthOrDare.js'),
+    import('../src/data/partyGames.js'),
+    import('../src/data/spicyGames.js'),
+    import('../src/data/infiltreWords.js'),
+    import('../src/data/anagramWords.js'),
+    import('../src/data/penduWords.js'),
+    import('../src/data/newGamesData.js'),
+  ]);
+
+  assert.ok(qz.QUIZ_QUESTIONS.length >= 240, `Quiz local doit avoir >= 240 questions (${qz.QUIZ_QUESTIONS.length})`);
+  assert.ok(rd.RIDDLES.length >= 260, `Devinettes doit avoir >= 260 énigmes (${rd.RIDDLES.length})`);
+  assert.ok(tod.TRUTHS.length >= 110 && tod.DARES.length >= 100);
+  assert.ok(pg.NEVER_HAVE_I_EVER.length >= 120);
+  assert.ok(pg.MOST_LIKELY_TO.length >= 110);
+  assert.ok(pg.WOULD_YOU_RATHER.length >= 90);
+  assert.ok(pg.KMK_CELEBRITIES.length >= 80);
+  assert.ok(sg.BOTTLE_DUO_PROMPTS.length >= 90);
+  assert.ok(sg.COMPATIBILITY_QUESTIONS.length >= 55);
+  assert.ok(sg.FLAG_PROMPTS.length >= 100);
+  assert.ok(sg.CHRONO_PROMPTS.length >= 90);
+  assert.ok(inf.INFILTRE_WORD_PAIRS.length >= 210);
+  assert.ok(ana.ANAGRAM_WORDS.length >= 290);
+  assert.ok(pen.PENDU_WORDS.length >= 290);
+  assert.ok(ng.BLIND_TEST_SONGS.length >= 95);
+  assert.ok(ng.JUSTE_PRIX_ITEMS.length >= 90);
+  assert.ok(ng.MOTUS_WORDS.length >= 145);
+  assert.ok(ng.VOA_PENALTY_GAGES.length >= 30);
+  for (const m of ng.MOTUS_WORDS) {
+    assert.match(m.word, /^[A-Z]{5,7}$/, `Mot Motus invalide: ${m.word}`);
+  }
+
+  // Vérifie le moteur pickFreshItems : 0 doublon sur tout le cycle + pas d'impact sur un autre jeu + transition propre au cycle suivant
+  const gm = new GameManager(async () => {});
+  const gJid = 'deck-cycle-test@g.us';
+  const deckA = Array.from({ length: 12 }, (_, i) => ({ id: `A-${i + 1}` }));
+  const deckB = Array.from({ length: 5 }, (_, i) => ({ id: `B-${i + 1}` }));
+
+  gm.pickFreshItems(gJid, deckB, 3);
+  const seenBCount = [...gm.getRecentIds(gJid)].filter((id) => id.startsWith('B-')).length;
+  assert.equal(seenBCount, 3);
+
+  const drawnFirstCycle = [];
+  for (let round = 0; round < 2; round++) {
+    drawnFirstCycle.push(...gm.pickFreshItems(gJid, deckA, 5).map((x) => x.id));
+  }
+  assert.equal(new Set(drawnFirstCycle).size, 10, 'Les 10 premières cartes tirées doivent toutes être uniques');
+
+  // Il ne reste que 2 cartes inédites dans deckA : en demandant 5 cartes, on doit recevoir ces 2 inédites + 3 nouvelles sans doublon dans la manche !
+  const boundaryBatch = gm.pickFreshItems(gJid, deckA, 5).map((x) => x.id);
+  assert.equal(new Set(boundaryBatch).size, 5, 'Aucun doublon lors du renouvellement du paquet');
+  const fullSet = new Set([...drawnFirstCycle, ...boundaryBatch]);
+  assert.equal(fullSet.size, 12, '100 % des 12 cartes de deckA doivent avoir été vues avant toute répétition');
+
+  // Et les cartes de deckB n'ont PAS été effacées lors du renouvellement de deckA !
+  const remainingB = [...gm.getRecentIds(gJid)].filter((id) => id.startsWith('B-')).length;
+  assert.equal(remainingB, 3);
+});

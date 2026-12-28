@@ -88,11 +88,7 @@ export class NewGamesController {
     const countArg = args.find((a) => /^\d+$/.test(a));
     const count = Math.min(15, Math.max(1, Number(countArg) || 5));
 
-    const recent = this.gm.getRecentIds(groupJid);
-    const pool = BLIND_TEST_SONGS.filter((s) => !recent.has(s.id));
-    const source = pool.length >= count ? pool : BLIND_TEST_SONGS;
-    const items = shuffle([...source]).slice(0, count);
-    for (const s of items) this.gm.rememberQuestionId(groupJid, s.id);
+    const items = this.gm.pickFreshItems(groupJid, BLIND_TEST_SONGS, count, (s) => s.id);
 
     const session = {
       type: 'blindtest',
@@ -212,11 +208,7 @@ export class NewGamesController {
     const countArg = args.find((a) => /^\d+$/.test(a));
     const count = Math.min(10, Math.max(1, Number(countArg) || 5));
 
-    const recent = this.gm.getRecentIds(groupJid);
-    const pool = JUSTE_PRIX_ITEMS.filter((i) => !recent.has(i.id));
-    const source = pool.length >= count ? pool : JUSTE_PRIX_ITEMS;
-    const items = shuffle([...source]).slice(0, count);
-    for (const i of items) this.gm.rememberQuestionId(groupJid, i.id);
+    const items = this.gm.pickFreshItems(groupJid, JUSTE_PRIX_ITEMS, count, (i) => i.id);
 
     const session = {
       type: 'justeprix',
@@ -604,11 +596,7 @@ export class NewGamesController {
     if (!(await this.gm.ensureGameAllowed(groupJid, 'motus'))) return;
     if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
 
-    const recent = this.gm.getRecentIds(groupJid);
-    const pool = MOTUS_WORDS.filter((w) => !recent.has(`motus-${w.word}`));
-    const source = pool.length > 0 ? pool : MOTUS_WORDS;
-    const chosen = source[Math.floor(Math.random() * source.length)];
-    this.gm.rememberQuestionId(groupJid, `motus-${chosen.word}`);
+    const [chosen] = this.gm.pickFreshItems(groupJid, MOTUS_WORDS, 1, (w) => `motus-${w.word}`);
 
     const session = {
       type: 'motus',

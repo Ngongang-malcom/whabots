@@ -1,3 +1,5 @@
+import { EXTRA_VOA_DARES, EXTRA_VOA_TRUTHS } from './extraQuizAndVoa.js';
+
 export const TRUTHS = [
   'Quelle est la chose la plus embarrassante que tu aies faite en public ?',
   'Si tu devais supprimer toutes tes applis sauf 3, lesquelles garderais-tu ?',
@@ -17,6 +19,7 @@ export const TRUTHS = [
   'Quel plat adores-tu alors que tout le monde autour de toi le déteste ?',
   'As-tu déjà envoyé un message à la mauvaise personne ? Raconte !',
   'Quelle est la mauvaise habitude que tu n’arrives vraiment pas à arrêter ?',
+  ...EXTRA_VOA_TRUTHS,
 ];
 
 export const DARES = [
@@ -36,4 +39,5 @@ export const DARES = [
   'Pendant 2 minutes, tu dois commencer chaque message par "Ô grand maître,".',
   'Envoie le dernier meme ou image drôle que tu as dans ta galerie (tout public !).',
   'Invente un slogan publicitaire pour vendre une chaussette trouée.',
+  ...EXTRA_VOA_DARES,
 ];

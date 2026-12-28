@@ -109,6 +109,7 @@ class ScoreRepository {
     this.playerAchievementsLoaded = false;
     this.memoryDailyBroadcast = { date: null, sentGroups: [] };
     this.dailyBroadcastLoaded = false;
+    this.voaCache = { verite: null, action: null, fetchedAt: 0 };
 
     if (this.useSupabase) {
       this.supabase = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
@@ -1009,26 +1010,70 @@ class ScoreRepository {
   }
 
   /**
+   * Charge et sauvegarde l'historique persistant des questions déjà posées par groupe (bot::recent_questions)
+   * afin qu'un redémarrage serveur ne fasse JAMAIS retomber les mêmes questions.
+   */
+  async loadRecentQuestionsMap() {
+    if (!this.useSupabase) return {};
+    const { data, error } = await this.supabase
+      .from('whatsapp_auth')
+      .select('value')
+      .eq('key', 'bot::recent_questions')
+      .maybeSingle();
+
+    if (error || !data?.value || typeof data.value !== 'object' || Array.isArray(data.value)) {
+      return {};
+    }
+    return data.value;
+  }
+
+  async saveRecentQuestionsMap(mapObj) {
+    if (!this.useSupabase || !mapObj || typeof mapObj !== 'object') return;
+    await this.supabase
+      .from('whatsapp_auth')
+      .upsert({ key: 'bot::recent_questions', value: mapObj }, { onConflict: 'key' });
+  }
+
+  /**
    * Tire une question Action ou Vérité (hot) depuis la table Supabase `voa_prompts`
-   * en évitant les questions déjà posées dans ce groupe.
+   * en évitant 100 % des questions déjà posées jusqu'à épuisement complet du paquet (puis nouveau cycle mélangé !).
    */
   async getVoaPrompt(type, excludeIds = new Set()) {
     const safeType = type === 'action' ? 'action' : 'verite';
 
     if (this.useSupabase) {
-      const { data, error } = await this.supabase
-        .from('voa_prompts')
-        .select('id, type, prompt')
-        .eq('type', safeType);
+      const now = Date.now();
+      let rows =
+        this.voaCache[safeType] && now - this.voaCache.fetchedAt < 10 * 60 * 1000
+          ? this.voaCache[safeType]
+          : null;
 
-      if (!error && Array.isArray(data) && data.length > 0) {
-        const unseen = data.filter((row) => !excludeIds.has(`voa-${row.id}`));
-        const pool = unseen.length > 0 ? unseen : data;
-        const chosen = pool[Math.floor(Math.random() * pool.length)];
-        return { id: `voa-${chosen.id}`, type: chosen.type, prompt: chosen.prompt };
+      if (!rows) {
+        const { data, error } = await this.supabase
+          .from('voa_prompts')
+          .select('id, type, prompt')
+          .eq('type', safeType);
+
+        if (!error && Array.isArray(data) && data.length > 0) {
+          rows = data;
+          this.voaCache[safeType] = data;
+          this.voaCache.fetchedAt = now;
+        } else if (error) {
+          console.error('Erreur Supabase (getVoaPrompt):', error.message);
+        }
       }
-      if (error) {
-        console.error('Erreur Supabase (getVoaPrompt):', error.message);
+
+      if (Array.isArray(rows) && rows.length > 0) {
+        let unseen = rows.filter((row) => !excludeIds.has(`voa-${row.id}`));
+        // Fin complète du paquet pour ce type : réinitialise uniquement les IDs de ce paquet !
+        if (unseen.length === 0) {
+          if (excludeIds instanceof Set) {
+            for (const row of rows) excludeIds.delete(`voa-${row.id}`);
+          }
+          unseen = rows;
+        }
+        const chosen = unseen[Math.floor(Math.random() * unseen.length)];
+        return { id: `voa-${chosen.id}`, type: chosen.type, prompt: chosen.prompt };
       }
     }
 
@@ -1039,9 +1084,14 @@ class ScoreRepository {
       type: safeType,
       prompt,
     }));
-    const unseen = mapped.filter((row) => !excludeIds.has(row.id));
-    const pool = unseen.length > 0 ? unseen : mapped;
-    return pool[Math.floor(Math.random() * pool.length)];
+    let unseen = mapped.filter((row) => !excludeIds.has(row.id));
+    if (unseen.length === 0) {
+      if (excludeIds instanceof Set) {
+        for (const row of mapped) excludeIds.delete(row.id);
+      }
+      unseen = mapped;
+    }
+    return unseen[Math.floor(Math.random() * unseen.length)];
   }
 
   /**
@@ -1051,6 +1101,8 @@ class ScoreRepository {
     const safeType = type === 'action' ? 'action' : 'verite';
     const cleanPrompt = (prompt || '').trim();
     if (!cleanPrompt) return { ok: false, error: 'Texte vide.' };
+
+    this.voaCache[safeType] = null;
 
     if (!this.useSupabase) {
       if (safeType === 'action') DARES.push(cleanPrompt);

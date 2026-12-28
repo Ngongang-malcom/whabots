@@ -479,10 +479,7 @@ export class TournamentController {
     const recentIds = this.gm.getRecentIds(session.groupJid);
 
     if (discipline === 'justeprix_tiebreak') {
-      const unseen = JUSTE_PRIX_ITEMS.filter((i) => !recentIds.has(i.id));
-      const pool = unseen.length > 0 ? unseen : JUSTE_PRIX_ITEMS;
-      const item = pool[Math.floor(Math.random() * pool.length)];
-      this.gm.rememberQuestionId(session.groupJid, item.id);
+      const [item] = this.gm.pickFreshItems(session.groupJid, JUSTE_PRIX_ITEMS, 1, (i) => i.id);
       return {
         type: 'justeprix_tiebreak',
         badge: '💰⚡ *ÉPREUVE DE DÉPARTAGE — LE PLUS PROCHE GAGNE (en FCFA)*',
@@ -510,10 +507,12 @@ export class TournamentController {
     }
 
     if (discipline === 'anagramme') {
-      const unseen = ANAGRAM_WORDS.filter((w) => !recentIds.has(`ana-${w.word}`));
-      const pool = unseen.length > 0 ? unseen : ANAGRAM_WORDS;
-      const item = pool[Math.floor(Math.random() * pool.length)];
-      this.gm.rememberQuestionId(session.groupJid, `ana-${item.word}`);
+      const [item] = this.gm.pickFreshItems(
+        session.groupJid,
+        ANAGRAM_WORDS,
+        1,
+        (w) => `ana-${w.word}`
+      );
       const cleanWord = normalizeText(item.word).toUpperCase().replace(/\s+/g, '');
       const scrambled = scrambleWord(cleanWord);
       return {
@@ -528,10 +527,7 @@ export class TournamentController {
     }
 
     if (discipline === 'blindtest') {
-      const unseen = BLIND_TEST_SONGS.filter((s) => !recentIds.has(s.id));
-      const pool = unseen.length > 0 ? unseen : BLIND_TEST_SONGS;
-      const song = pool[Math.floor(Math.random() * pool.length)];
-      this.gm.rememberQuestionId(session.groupJid, song.id);
+      const [song] = this.gm.pickFreshItems(session.groupJid, BLIND_TEST_SONGS, 1, (s) => s.id);
       const accepted = [song.artist.trim(), song.title.trim(), ...(song.answers || [])];
       return {
         type: 'blindtest',
@@ -545,10 +541,7 @@ export class TournamentController {
     }
 
     if (discipline === 'devinette') {
-      const unseen = RIDDLES.filter((r) => !recentIds.has(r.id));
-      const pool = unseen.length > 0 ? unseen : RIDDLES;
-      const rid = pool[Math.floor(Math.random() * pool.length)];
-      this.gm.rememberQuestionId(session.groupJid, rid.id);
+      const [rid] = this.gm.pickFreshItems(session.groupJid, RIDDLES, 1, (r) => r.id);
       const hintLine = rid.hints?.[0] ? `\n💡 Indice : _${rid.hints[0]}_` : '';
       return {
         type: 'devinette',

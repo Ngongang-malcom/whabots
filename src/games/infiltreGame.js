@@ -50,14 +50,11 @@ export class InfiltreController {
   }
 
   pickWordPair(groupJid) {
-    const recent = this.gm.getRecentIds(groupJid);
     const pool = INFILTRE_WORD_PAIRS.map((pair, idx) => ({
       id: `inf-${idx}`,
       pair,
     }));
-    const fresh = pool.filter((p) => !recent.has(p.id));
-    const chosen = shuffle(fresh.length > 0 ? fresh : pool)[0];
-    this.gm.rememberQuestionId(groupJid, chosen.id);
+    const [chosen] = this.gm.pickFreshItems(groupJid, pool, 1, (p) => p.id);
 
     // Randomise quel mot va aux Civils vs à l'Infiltré
     const flip = Math.random() < 0.5;

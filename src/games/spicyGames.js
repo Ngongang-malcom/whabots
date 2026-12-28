@@ -236,13 +236,8 @@ export class SpicyGamesController {
       p2 = picked[1] || picked[0];
     }
 
-    const fresh = BOTTLE_DUO_PROMPTS.filter((_, i) => !session.usedPrompts.has(i));
-    if (fresh.length === 0) session.usedPrompts.clear();
-    const candidates = BOTTLE_DUO_PROMPTS.map((text, idx) => ({ idx, text })).filter(
-      (c) => !session.usedPrompts.has(c.idx)
-    );
-    const chosen = shuffle(candidates)[0];
-    session.usedPrompts.add(chosen.idx);
+    const pool = BOTTLE_DUO_PROMPTS.map((text, idx) => ({ id: `bot-${idx}`, text }));
+    const [chosen] = this.gm.pickFreshItems(session.groupJid, pool, 1, (c) => c.id);
 
     await this.gm.sendMessage(
       session.groupJid,
@@ -267,7 +262,8 @@ export class SpicyGamesController {
       gender: p.gender || null,
       answers: [],
     }));
-    session.questions = shuffle(COMPATIBILITY_QUESTIONS).slice(0, 5);
+    const qPool = COMPATIBILITY_QUESTIONS.map((item, idx) => ({ id: `cmp-${idx}`, ...item }));
+    session.questions = this.gm.pickFreshItems(session.groupJid, qPool, 5, (q) => q.id);
     session.phase = 'answering';
 
     const menCount = session.players.filter((p) => p.gender === 'H').length;
@@ -463,11 +459,8 @@ export class SpicyGamesController {
     this.gm.clearTimers(session);
 
     const player = session.participants[session.turnIndex % session.participants.length];
-    const candidates = CHRONO_PROMPTS.map((text, idx) => ({ idx, text })).filter(
-      (c) => !session.usedPrompts.has(c.idx)
-    );
-    const chosen = shuffle(candidates.length > 0 ? candidates : CHRONO_PROMPTS.map((text, idx) => ({ idx, text })))[0];
-    session.usedPrompts.add(chosen.idx);
+    const chronoPool = CHRONO_PROMPTS.map((text, idx) => ({ id: `chr-${idx}`, text }));
+    const [chosen] = this.gm.pickFreshItems(session.groupJid, chronoPool, 1, (c) => c.id);
     session.currentTarget = player;
     session.awaitingValidation = true;
 

@@ -1,3 +1,5 @@
+import { EXTRA_QUIZ_QUESTIONS } from './extraQuizAndVoa.js';
+
 export const QUIZ_CATEGORIES = {
   cameroun: '🇨🇲 Spécial Cameroun',
   geo: '🌍 Géographie d’Afrique',
@@ -116,4 +118,5 @@ export const QUIZ_QUESTIONS = [
     answers: ['Arthur Zang'],
     hint: 'Ingénieur camerounais primé pour les examens cardiaques à distance.',
   },
+  ...EXTRA_QUIZ_QUESTIONS,
 ];

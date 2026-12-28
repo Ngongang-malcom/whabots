@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { BLIND_TEST_SONGS, JUSTE_PRIX_ITEMS, MOTUS_WORDS } from '../data/newGamesData.js';
+import { BLUFF_THEMES } from '../data/megaPackQuizAndVoa.js';
 import { fetchQuizQuestions } from '../data/triviaApi.js';
 import { scoreRepository } from '../db/repository.js';
 import { isAnswerMatch, normalizeText, shuffle } from '../utils/normalize.js';
@@ -775,12 +776,15 @@ export class NewGamesController {
       [speaker.jid]
     );
 
+    const bluffThemePool = BLUFF_THEMES.map((text, idx) => ({ id: `blt-${idx}`, text }));
+    const [bluffIdea] = this.gm.pickFreshItems(session.groupJid, bluffThemePool, 1, (t) => t.id);
+    const ideaLine = bluffIdea?.text ? `\n💡 *Piste d’inspiration du tour :* _${bluffIdea.text}_\n` : '';
+
     await this.sendDM(
       speaker,
       `🎭 *DUEL DE BLUFF (${session.groupName}) — À TOI !*\n\n` +
-        `Envoie-moi ici une affirmation sur toi en commençant par *\`vrai\`* ou *\`faux\`* :\n` +
-        `• Exemple 1 : \`vrai J'ai déjà raté un avion en dormant à l'aéroport\`\n` +
-        `• Exemple 2 : \`faux J'ai déjà gagné 500 000 FCFA à un jeu\`\n\n` +
+        `Envoie-moi ici une affirmation sur toi en commençant par *\`vrai\`* ou *\`faux\`* :${ideaLine}\n` +
+        `• Exemple : \`vrai ...\` ou \`faux ...\`\n` +
         `😈 _Si tu pièges la majorité du groupe, tu gagnes *+2 pts* !_ (⏳ 75s)`
     );
 

@@ -2,6 +2,8 @@
  * Paires de mots proches pour le jeu "L'Infiltré" (Civils vs Infiltré).
  * Mélange équilibré : Cameroun/Afrique + quotidien + sport + tech + pop culture.
  */
+import { MEGA_INFILTRE_PAIRS } from './megaPackWordsAndRiddles.js';
+
 export const INFILTRE_WORD_PAIRS = [
   // --- Cameroun & Afrique ---
   ['Ndolè', 'Eru'],
@@ -234,4 +236,5 @@ export const INFILTRE_WORD_PAIRS = [
   ['Gorille', 'Chimpanzé'],
   ['Crocodile', 'Serpent'],
   ['Perroquet', 'Hibou'],
+  ...MEGA_INFILTRE_PAIRS,
 ].map(([a, b]) => [a.trim(), b.trim()]);

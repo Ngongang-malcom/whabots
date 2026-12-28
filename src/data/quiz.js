@@ -1,4 +1,5 @@
 import { EXTRA_QUIZ_QUESTIONS } from './extraQuizAndVoa.js';
+import { MEGA_QUIZ_QUESTIONS } from './megaPackQuizAndVoa.js';
 
 export const QUIZ_CATEGORIES = {
   cameroun: '🇨🇲 Spécial Cameroun',
@@ -119,4 +120,5 @@ export const QUIZ_QUESTIONS = [
     hint: 'Ingénieur camerounais primé pour les examens cardiaques à distance.',
   },
   ...EXTRA_QUIZ_QUESTIONS,
+  ...MEGA_QUIZ_QUESTIONS,
 ];

@@ -1,6 +1,8 @@
 /**
  * Banque dédiée au jeu du PENDU : 175 mots variés (Cameroun, Afrique & culture générale).
  */
+import { MEGA_WORD_ENTRIES } from './megaPackWordsAndRiddles.js';
+
 export const PENDU_WORDS = [
   // 🇨🇲 Villes & Lieux du Cameroun (30)
   { word: 'YAOUNDÉ', theme: 'Ville du Cameroun' },
@@ -320,4 +322,5 @@ export const PENDU_WORDS = [
   { word: 'ÉNIGME', theme: 'Mystère à élucider' },
   { word: 'LÉGENDE', theme: 'Récit ou champion immortel' },
   { word: 'DESTINÉE', theme: 'Chemin tracé d’une vie' },
-].filter((e) => e.theme !== 'filtré');
+  ...MEGA_WORD_ENTRIES,
+].filter((e, idx, arr) => e.theme !== 'filtré' && arr.findIndex((x) => x.word === e.word) === idx);

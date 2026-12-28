@@ -6,7 +6,14 @@
  * - Chrono Express Hot (!chrono) : 95 défis « Cite 3… » en 25 secondes
  */
 
-export const BOTTLE_DUO_PROMPTS = [
+import {
+  MEGA_BOTTLE_DUO_PROMPTS,
+  MEGA_CHRONO_PROMPTS,
+  MEGA_COMPATIBILITY_QUESTIONS,
+  MEGA_FLAG_PROMPTS,
+} from './megaPackSpicy.js';
+
+export const BOTTLE_DUO_PROMPTS = [...new Set([
   'Duel de séduction en *note vocale* (15s chacun) : qui arrive à faire craquer l’autre avec la voix la plus chaude ? Le groupe vote !',
   'Chacun doit avouer à l’autre ce qui l’attire le plus physiquement chez lui/elle, sans détour.',
   'Envoyez-vous chacun une *note vidéo* (5s) où vous lancez votre regard le plus charmeur droit dans la caméra !',
@@ -102,7 +109,8 @@ export const BOTTLE_DUO_PROMPTS = [
   'Le Joueur 1 avoue ce qui pourrait le/la rendre jaloux(se) s’il/elle sortait avec le Joueur 2.',
   'Chacun dit un mot doux dans sa langue ou en argot 237 en *note vocale* pour charmer l’autre !',
   'Verdict final du duo : envoyez chacun 🔥 (je valide le duo à 100 %), 👀 (curieux de voir en vrai) ou 😇 (trop dangereux pour moi) !',
-];
+  ...MEGA_BOTTLE_DUO_PROMPTS,
+])];
 
 export const COMPATIBILITY_QUESTIONS = [
   {
@@ -345,9 +353,10 @@ export const COMPATIBILITY_QUESTIONS = [
     q: 'Ton mot de la fin sur l’amour et le plaisir en couple :',
     options: ['La passion avant tout, jamais d’ennui 🔥', 'La complicité émotionnelle rend tout 10 fois meilleur ❤️', 'L’audace et la communication font les couples légendaires 👑', 'Un équilibre parfait entre douceur le jour et feu la nuit 🌙'],
   },
+  ...MEGA_COMPATIBILITY_QUESTIONS,
 ];
 
-export const FLAG_PROMPTS = [
+export const FLAG_PROMPTS = [...new Set([
   'Aimer les mots très audacieux à l’oreille pendant un moment intime.',
   'Proposer de garder une vidéo souvenir dès le premier mois de relation.',
   'Rester meilleur(e) ami(e) avec un(e) ex ou une ancienne conquête.',
@@ -453,9 +462,10 @@ export const FLAG_PROMPTS = [
   'Prendre l’avion ou le bus VIP sur un coup de tête pour venir surprendre l’autre.',
   'Dire tout de suite ses limites ET ses envies sans tourner autour du pot.',
   'Transformer chaque retrouvaille en lune de miel même après 2 ans ensemble.',
-];
+  ...MEGA_FLAG_PROMPTS,
+])];
 
-export const CHRONO_PROMPTS = [
+export const CHRONO_PROMPTS = [...new Set([
   'Cite 3 endroits insolites où tu rêverais d’un moment très chaud à deux !',
   'Cite 3 détails qui t’attirent instantanément chez le sexe opposé !',
   'Cite 3 tue-l’amour absolus qui cassent toute ton envie en 2 secondes !',
@@ -551,4 +561,5 @@ export const CHRONO_PROMPTS = [
   'Cite 3 défis d’Action ou Vérité que tu redoutes qu’on te pose ce soir !',
   'Cite 3 raisons qui font que personne ne s’ennuie jamais en soirée avec toi !',
   'Cite 3 envies d’escapade ou d’expérience à deux sur ta liste secrète cette année !',
-];
+  ...MEGA_CHRONO_PROMPTS,
+])];

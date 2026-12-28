@@ -6,7 +6,15 @@
  * - Kiss / Marry / Kill (84 célébrités H & F Afrique, Cameroun & Monde)
  */
 
-export const NEVER_HAVE_I_EVER = [
+import {
+  MEGA_KMK_FEMALE,
+  MEGA_KMK_MALE,
+  MEGA_MOST_LIKELY_TO,
+  MEGA_NEVER_HAVE_I_EVER,
+  MEGA_WOULD_YOU_RATHER,
+} from './megaPackParty.js';
+
+export const NEVER_HAVE_I_EVER = [...new Set([
   'Je n’ai jamais embrassé quelqu’un le tout premier soir.',
   'Je n’ai jamais envoyé une photo très osée en message privé.',
   'Je n’ai jamais eu un crush secret sur quelqu’un de ce groupe.',
@@ -132,9 +140,10 @@ export const NEVER_HAVE_I_EVER = [
   'Je n’ai jamais ressenti une tension électrique avec quelqu’un sans qu’aucun des deux n’ose faire le premier pas.',
   'Je n’ai jamais fait un premier pas ultra audacieux dont je suis encore fier/fière aujourd’hui.',
   'Je n’ai jamais eu honte en relisant mes propres messages de drague le lendemain matin.',
-];
+  ...MEGA_NEVER_HAVE_I_EVER,
+])];
 
-export const MOST_LIKELY_TO = [
+export const MOST_LIKELY_TO = [...new Set([
   'Qui dans ce groupe est le plus susceptible de retomber dans les bras de son ex ce week-end ?',
   'Qui est le plus susceptible d’envoyer un message très chaud à 3h du matin ?',
   'Qui est le plus susceptible de tomber amoureux(se) en moins de 48 heures ?',
@@ -250,7 +259,8 @@ export const MOST_LIKELY_TO = [
   'Qui est le plus susceptible de réclamer un deuxième round alors que l’autre est déjà épuisé(e) ?',
   'Qui est le plus susceptible de transformer une amitié en histoire ultra passionnée ?',
   'Qui est le plus susceptible de marquer à vie tous ses ex sans exception ?',
-];
+  ...MEGA_MOST_LIKELY_TO,
+])];
 
 export const WOULD_YOU_RATHER = [
   {
@@ -633,9 +643,10 @@ export const WOULD_YOU_RATHER = [
     a: 'Terminer cette soirée avec un nouveau secret partagé à deux',
     b: 'Terminer cette soirée en remportant la couronne du classement général',
   },
+  ...MEGA_WOULD_YOU_RATHER,
 ];
 
-export const KMK_MALE_CELEBRITIES = [
+export const KMK_MALE_CELEBRITIES = [...new Set([
   'Samuel Eto’o',
   'Francis Ngannou',
   'Tayc',
@@ -678,9 +689,10 @@ export const KMK_MALE_CELEBRITIES = [
   'SDM',
   'Asake',
   'Omah Lay',
-];
+  ...MEGA_KMK_MALE,
+])];
 
-export const KMK_FEMALE_CELEBRITIES = [
+export const KMK_FEMALE_CELEBRITIES = [...new Set([
   'Rihanna',
   'Beyoncé',
   'Tems',
@@ -723,7 +735,8 @@ export const KMK_FEMALE_CELEBRITIES = [
   'Ana de Armas',
   'Jenna Ortega',
   'Nomzamo Mbatha',
-];
+  ...MEGA_KMK_FEMALE,
+])];
 
 export const KMK_CELEBRITIES = [
   ...KMK_MALE_CELEBRITIES,

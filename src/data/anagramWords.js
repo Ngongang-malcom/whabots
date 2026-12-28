@@ -1,6 +1,8 @@
 /**
  * Banque dédiée aux ANAGRAMMES EXPRESS : 170 mots dynamiques (Cameroun, Afrique & quotidien).
  */
+import { MEGA_WORD_ENTRIES } from './megaPackWordsAndRiddles.js';
+
 export const ANAGRAM_WORDS = [
   // 🇨🇲 Univers Camerounais (45)
   { word: 'CAMEROUN', theme: 'Pays' },
@@ -311,4 +313,5 @@ export const ANAGRAM_WORDS = [
   { word: 'PARAPLUIE', theme: 'Allié sous l’averse' },
   { word: 'LUNETTES', theme: 'Accessoire de vue ou de style' },
   { word: 'MONTRE', theme: 'Indique les heures au poignet' },
-].filter((e) => e.theme !== 'filtré');
+  ...MEGA_WORD_ENTRIES,
+].filter((e, idx, arr) => e.theme !== 'filtré' && arr.findIndex((x) => x.word === e.word) === idx);

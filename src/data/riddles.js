@@ -2,6 +2,8 @@
  * Banque élargie de 160 devinettes variées (Classiques + Spécial Cameroun & Afrique)
  * avec indices progressifs.
  */
+import { MEGA_RIDDLES } from './megaPackWordsAndRiddles.js';
+
 export const RIDDLES = [
   // === CLASSIQUES & ÉNIGMES MALINES (1-60) ===
   { id: 'rid-1', riddle: 'Je commence la nuit, je finis le matin, et je suis au milieu du monde. Qui suis-je ?', answers: ['N', 'La lettre N', 'Lettre N'], hints: ['Regarde les lettres des mots plutôt que leur sens.', 'Première lettre de "Nuit", dernière de "MatiN"...'] },
@@ -282,4 +284,5 @@ export const RIDDLES = [
   { id: 'rid-268', riddle: 'Je suis invisible, on ne peut ni m’acheter ni me forcer, je mets des années à se construire mais une seule trahison suffit à me détruire. Qui suis-je ?', answers: ['Confiance', 'La confiance'], hints: ['La base de tout couple et de toute amitié.', '9 lettres, commence par C.'] },
   { id: 'rid-269', riddle: 'Plus une soirée avec mes 25 jeux dure longtemps dans ce groupe WhatsApp, plus j’anime vos nuits et distribue des couronnes : comment je m’appelle ?', answers: ['Yuri'], hints: ['4 lettres, commence par Y 😏✨', 'La maîtresse de cérémonie de ce groupe !'] },
   { id: 'rid-270', riddle: 'Qu’est-ce qui a un début mais pas de fin… non : quel mot français de 3 lettres désigne la dernière manche mais recommence toujours une nouvelle partie après ?', answers: ['Fin', 'Jeu'], hints: ['3 lettres : F-I-N !', 'Le mot qui conclut un film.'] },
+  ...MEGA_RIDDLES,
 ];

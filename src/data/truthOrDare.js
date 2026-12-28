@@ -1,6 +1,7 @@
 import { EXTRA_VOA_DARES, EXTRA_VOA_TRUTHS } from './extraQuizAndVoa.js';
+import { MEGA_VOA_DARES, MEGA_VOA_TRUTHS } from './megaPackQuizAndVoa.js';
 
-export const TRUTHS = [
+export const TRUTHS = [...new Set([
   'Quelle est la chose la plus embarrassante que tu aies faite en public ?',
   'Si tu devais supprimer toutes tes applis sauf 3, lesquelles garderais-tu ?',
   'Quel est le plus gros mensonge que tu aies raconté pour éviter une sortie ?',
@@ -20,9 +21,10 @@ export const TRUTHS = [
   'As-tu déjà envoyé un message à la mauvaise personne ? Raconte !',
   'Quelle est la mauvaise habitude que tu n’arrives vraiment pas à arrêter ?',
   ...EXTRA_VOA_TRUTHS,
-];
+  ...MEGA_VOA_TRUTHS,
+])];
 
-export const DARES = [
+export const DARES = [...new Set([
   'Envoie un message vocal de 5 secondes en chantant le refrain de ta chanson préférée !',
   'Change ta bio/statut pendant 10 minutes en : "J’ai perdu à Vérité ou Action 😂".',
   'Écris un compliment sincère et poétique à la dernière personne qui a parlé dans le groupe.',
@@ -40,4 +42,5 @@ export const DARES = [
   'Envoie le dernier meme ou image drôle que tu as dans ta galerie (tout public !).',
   'Invente un slogan publicitaire pour vendre une chaussette trouée.',
   ...EXTRA_VOA_DARES,
-];
+  ...MEGA_VOA_DARES,
+])];

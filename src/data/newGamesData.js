@@ -6,7 +6,14 @@
  * - MOTUS_WORDS (#24) : 165 mots de 5 à 7 lettres avec indices
  */
 
-export const VOA_PENALTY_GAGES = [
+import {
+  MEGA_BLIND_TEST_SONGS,
+  MEGA_JUSTE_PRIX_ITEMS,
+  MEGA_MOTUS_WORDS,
+  MEGA_VOA_PENALTY_GAGES,
+} from './megaPackNewGames.js';
+
+export const VOA_PENALTY_GAGES = [...new Set([
   '😈 *GAGE DE PÉNALITÉ :* Envoie une note vocale de 10 secondes où tu chantes le refrain d’une chanson d’amour à pleins poumons !',
   '😈 *GAGE DE PÉNALITÉ :* Change ton statut/actu WhatsApp pendant 30 minutes par « J’ai eu peur du défi de Yuri 🐔 » !',
   '😈 *GAGE DE PÉNALITÉ :* Fais un compliment ultra romantique en vocal à la dernière personne qui a parlé dans le groupe !',
@@ -39,9 +46,10 @@ export const VOA_PENALTY_GAGES = [
   '😈 *GAGE DE PÉNALITÉ :* Chante « Joyeux anniversaire » version R&B sensuel en note vocale de 8 secondes !',
   '😈 *GAGE DE PÉNALITÉ :* Dis tout haut qui dans ce groupe gagnerait un concours de séduction en moins de 5 minutes !',
   '😈 *GAGE DE PÉNALITÉ :* Promets un jus ou du soya virtuel au leader de la partie et salue-le/la comme « Mon/Ma Boss » !',
-];
+  ...MEGA_VOA_PENALTY_GAGES,
+])];
 
-// 21. BLIND TEST AFRO, CAMEROUN & URBAIN (100 titres)
+// 21. BLIND TEST AFRO, CAMEROUN & URBAIN (220 titres)
 export const BLIND_TEST_SONGS = [
   { id: 'bt-1', style: '🇨🇲 Afro-Urbain / Cameroun', clue: '« Coller la petite, coller la petite… » — Le tube camerounais de 2015 qui a retourné tous les clubs d’Afrique et d’Europe !', artist: 'Franko', title: 'Coller la petite', answers: ['Franko', 'Coller la petite'], hint: 'Rappeur camerounais commençant par F.' },
   { id: 'bt-2', style: '🇨🇲 Légende Makossa / Afro-Jazz', clue: '« Mamako, mamasa, maka makossa ! » — Classique de 1972 samplé par Michael Jackson et Rihanna !', artist: 'Manu Dibango', title: 'Soul Makossa', answers: ['Manu Dibango', 'Soul Makossa', 'Dibango'], hint: 'Saxophoniste camerounais surnommé Papy Groove.' },
@@ -143,6 +151,7 @@ export const BLIND_TEST_SONGS = [
   { id: 'bt-98', style: '🇧🇧🇺🇸 Pop / Dancehall', clue: '« Work, work, work, work, work… » — La superstar de la Barbade sur un riddim caribéen.', artist: 'Rihanna', title: 'Work', answers: ['Rihanna', 'Work', 'Drake'], hint: 'Riri en duo avec Drake.' },
   { id: 'bt-99', style: '🇨🇴🌍 Afro-Pop Mondial', clue: '« Tsamina mina, eh eh, Waka Waka, eh eh… This time for Africa ! » — Basé sur le refrain camerounais « Zangalewa » des Golden Sounds !', artist: 'Shakira', title: 'Waka Waka (Zangalewa)', answers: ['Shakira', 'Waka Waka', 'Zangalewa', 'Golden Sounds'], hint: 'Hymne de la Coupe du Monde 2010 inspiré des Golden Sounds du Cameroun !' },
   { id: 'bt-100', style: '🇨🇲 Légende Militaire / Fanfare', clue: '« Zamina mina éh éh, Waka Waka éh éh, Zangalewa ! » — Le groupe original camerounais de 1986 avant la reprise mondiale de 2010 !', artist: 'Golden Sounds (Zangalewa)', title: 'Zangalewa', answers: ['Zangalewa', 'Golden Sounds'], hint: 'Le célèbre titre camerounais de 1986 repris pour le Mondial 2010.' },
+  ...MEGA_BLIND_TEST_SONGS,
 ];
 
 // 22. LE JUSTE PRIX 237 (95 articles en FCFA)
@@ -242,6 +251,7 @@ export const JUSTE_PRIX_ITEMS = [
   { id: 'jp-93', item: '🎒 Un sac à dos solide pour ordinateur portable au marché', price: 8500, category: 'Style' },
   { id: 'jp-94', item: '🛵 Une moto neuve standard 125cc (type Sanili / Haojue entrée de gamme) en concession', price: 450000, category: 'Transport' },
   { id: 'jp-95', item: '🏠 Le loyer mensuel moyen d’un studio moderne simple (chambre-salon-cuisine-douche) en quartier résidentiel moyen', price: 55000, category: 'Maison' },
+  ...MEGA_JUSTE_PRIX_ITEMS,
 ];
 
 // 24. MOTUS EXPRESS (165 mots de 5 à 7 lettres sans accents ni tirets)
@@ -420,6 +430,7 @@ export const MOTUS_WORDS = [
   { word: 'ENIGME', hint: 'Question mystérieuse à résoudre 🧩' },
   { word: 'INDICE', hint: 'Petit coup de pouce pour trouver la réponse' },
   { word: 'JOKER', hint: 'Carte spéciale qui te sauve au bon moment 🃏' },
+  ...MEGA_MOTUS_WORDS,
 ]
   .map((e) => ({ word: e.word.trim().toUpperCase(), hint: e.hint }))
-  .filter((e) => /^[A-Z]{5,7}$/.test(e.word) && e.hint !== 'filtré' && !e.hint.startsWith('filtré'));
+  .filter((e, idx, arr) => /^[A-Z]{5,7}$/.test(e.word) && e.hint !== 'filtré' && !e.hint.startsWith('filtré') && arr.findIndex((x) => x.word === e.word) === idx);

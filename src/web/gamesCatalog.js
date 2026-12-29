@@ -1,8 +1,8 @@
 export const GAME_CATEGORIES = [
-  { id: 'all', label: 'Tous', count: 40 },
+  { id: 'all', label: 'Tous', count: 41 },
   { id: 'hot', label: 'Hot & Soirée 18+', count: 13 },
   { id: 'culture', label: 'Culture & Mots', count: 17 },
-  { id: 'bluff', label: 'Bluff & Duels', count: 10 },
+  { id: 'bluff', label: 'Bluff & Duels', count: 11 },
 ];
 
 export const GAMES_CATALOG = [

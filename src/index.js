@@ -127,6 +127,7 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
 // recevoir SIGTERM et fermer son socket WhatsApp AVANT d'ouvrir le nouveau (évite tout conflit 440/500 !)
 const bootDelayMs = process.env.RENDER || process.env.RENDER_EXTERNAL_URL ? 8000 : 0;
 ensureRouterStateLoaded().catch(() => {});
+scoreRepository.preloadFastCaches?.().catch(() => {});
 setTimeout(() => {
   sessionManager.initAllSessions().catch((err) => {
     console.error('Erreur fatale au démarrage du bot :', err);

@@ -463,20 +463,25 @@ export async function handleIncomingMessage({
       if (ndem) await sendSticker(chatJid, ndem);
       return;
     }
-    const buf =
-      (await scoreRepository.getRandomSticker('amour')) ||
-      (await scoreRepository.getRandomSticker('bravo')) ||
-      (await scoreRepository.getRandomSticker());
-    if (buf) {
-      await sendSticker(chatJid, buf);
-    }
+    const stickerPromise = (async () => {
+      return (
+        (await scoreRepository.getRandomSticker('amour')) ||
+        (await scoreRepository.getRandomSticker('bravo')) ||
+        (await scoreRepository.getRandomSticker())
+      );
+    })();
+
     if (yuriBrain.isEnabled()) {
-      const [vip, playerStats] = !isOwner
-        ? await Promise.all([
-            scoreRepository.getPlayerVipStatus(chatJid, senderJid).catch(() => null),
-            scoreRepository.getPlayerProfile(chatJid, senderJid).catch(() => null),
-          ])
-        : [null, null];
+      const [buf, [vip, playerStats]] = await Promise.all([
+        stickerPromise,
+        !isOwner
+          ? Promise.all([
+              scoreRepository.getPlayerVipStatus(chatJid, senderJid).catch(() => null),
+              scoreRepository.getPlayerProfile(chatJid, senderJid).catch(() => null),
+            ])
+          : Promise.resolve([null, null]),
+      ]);
+      if (buf) sendSticker(chatJid, buf).catch(() => {});
       const isTop1 = Boolean(vip && (vip.groupRank === 1 || vip.globalRank === 1));
       const aiRes = await yuriBrain.ask({
         groupJid: chatJid,
@@ -490,6 +495,8 @@ export async function handleIncomingMessage({
       });
       await sendMessage(chatJid, aiRes.text);
     } else {
+      const buf = await stickerPromise;
+      if (buf) sendSticker(chatJid, buf).catch(() => {});
       await sendMessage(chatJid, `🥰 Merci beaucoup ${mentionTag(senderJid)} ! Tu gères aussi 🔥`, [senderJid]);
     }
     return;

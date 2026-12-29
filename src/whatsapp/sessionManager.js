@@ -116,10 +116,7 @@ export class SessionManager {
     this.useRemoteAuth = Boolean(config.supabaseUrl && config.supabaseServiceRoleKey);
     this.recentEvents = [];
 
-    // Garde anti-gel Baileys 6.7.16 (toutes les 2s) :
-    // Dans Baileys 6.7.16, `ev.createBufferedFunction` (utilisé par `upsertMessage` sur CB:call, PDO retry,
-    // newsletter, offlineNodeProcessor et `resyncAppState`) active `ev.buffer()` SANS appeler `ev.flush()` dans `finally`.
-    // Si `isBuffering()` reste bloqué à `true` > 2s, tous les `messages.upsert` sont avalés en silence alors que le socket est OPEN !
+    // Garde anti-gel Baileys 6.7.16 ultra-rapide (toutes les 200ms -> déblocage en <= 400ms max) :
     this.bufferUnstickTimer = setInterval(() => {
       for (const runtime of this.sessions.values()) {
         if (runtime.stopped || !runtime.connected || !runtime.sock?.ev) continue;
@@ -129,17 +126,14 @@ export class SessionManager {
           if (runtime.bufferingTicks >= 2) {
             runtime.bufferingTicks = 0;
             try {
-              const flushed = runtime.sock.ev.flush?.();
-              if (flushed) {
-                this.logEvent(`[${runtime.label}] buffer-guard: ev.flush() forcé (déblocage messages entrants)`);
-              }
+              runtime.sock.ev.flush?.();
             } catch {}
           }
         } else {
           runtime.bufferingTicks = 0;
         }
       }
-    }, 2000);
+    }, 200);
     this.bufferUnstickTimer.unref?.();
 
     // Watchdog 60s : relance toute session tombée OU socket WebSocket zombie + maintient les pre-keys Signal sur WhatsApp
@@ -380,7 +374,7 @@ export class SessionManager {
       keepAliveIntervalMs: 25_000,
       connectTimeoutMs: 60_000,
       defaultQueryTimeoutMs: 60_000,
-      retryRequestDelayMs: 350,
+      retryRequestDelayMs: 150,
       getMessage: async (key) => {
         if (!key?.id) return undefined;
         return runtime.sentMessageStore.get(key.id) || undefined;
@@ -430,15 +424,16 @@ export class SessionManager {
       }
     };
 
+    // Non-bloquant : envoie l'emoji de réaction en parallèle sans retarder le message texte de Yuri
     const reactMessage = async (jid, messageKey, emoji) => {
       if (!messageKey) return;
-      try {
-        await sock.sendMessage(jid, {
+      sock
+        .sendMessage(jid, {
           react: { text: emoji, key: messageKey },
+        })
+        .catch((err) => {
+          console.warn(`[${runtime.label}] Erreur réaction ${emoji}:`, err?.message || err);
         });
-      } catch (err) {
-        console.warn(`[${runtime.label}] Erreur réaction ${emoji}:`, err?.message || err);
-      }
     };
 
     const sendSticker = async (jid, webpBuffer) => {
@@ -481,21 +476,31 @@ export class SessionManager {
       return null;
     };
 
+    const refreshGroupMetadata = async (chatJid) => {
+      const metadata = await sock.groupMetadata(chatJid);
+      const info = {
+        name: metadata?.subject || 'Groupe WhatsApp',
+        participants: Array.isArray(metadata?.participants) ? metadata.participants : [],
+        ts: Date.now(),
+      };
+      runtime.groupNameCache.set(chatJid, info);
+      return info;
+    };
+
     const resolveGroupInfo = async (chatJid) => {
       if (!chatJid.endsWith('@g.us')) return { name: 'Discussion privée', participants: [] };
       const cached = runtime.groupNameCache.get(chatJid);
-      if (cached && Date.now() - (cached.ts || 0) < 30 * 60 * 1000) return cached;
+      if (cached) {
+        // Stale-while-revalidate : répond en 0ms et rafraîchit en arrière-plan après 30 min
+        if (Date.now() - (cached.ts || 0) >= 30 * 60 * 1000) {
+          refreshGroupMetadata(chatJid).catch(() => {});
+        }
+        return cached;
+      }
       try {
-        const metadata = await sock.groupMetadata(chatJid);
-        const info = {
-          name: metadata?.subject || 'Groupe WhatsApp',
-          participants: Array.isArray(metadata?.participants) ? metadata.participants : [],
-          ts: Date.now(),
-        };
-        runtime.groupNameCache.set(chatJid, info);
-        return info;
+        return await refreshGroupMetadata(chatJid);
       } catch {
-        return cached || { name: 'Groupe WhatsApp', participants: [] };
+        return { name: 'Groupe WhatsApp', participants: [] };
       }
     };
 
@@ -620,6 +625,23 @@ export class SessionManager {
         runtime.cipherFailStreak = 0;
         runtime.phoneNumber = sock.user?.id?.split(':')[0]?.split('@')[0] || null;
         this.logEvent(`[${runtime.label}] OPEN (${runtime.phoneNumber || 'OK'})`);
+
+        // Préchauffe en arrière-plan les métadonnées de tous les groupes pour 0ms de latence au 1er message
+        sock
+          .groupFetchAllParticipating()
+          .then((groups) => {
+            const nowTs = Date.now();
+            for (const [gJid, meta] of Object.entries(groups || {})) {
+              if (gJid.endsWith('@g.us') && meta) {
+                runtime.groupNameCache.set(gJid, {
+                  name: meta.subject || 'Groupe WhatsApp',
+                  participants: Array.isArray(meta.participants) ? meta.participants : [],
+                  ts: nowTs,
+                });
+              }
+            }
+          })
+          .catch(() => {});
 
         // Met automatiquement en veille tout autre appareil fantôme non appairé pour protéger la session active !
         for (const other of this.sessions.values()) {

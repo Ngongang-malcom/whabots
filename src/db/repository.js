@@ -110,6 +110,12 @@ class ScoreRepository {
     this.memoryDailyBroadcast = { date: null, sentGroups: [] };
     this.dailyBroadcastLoaded = false;
     this.voaCache = { verite: null, action: null, fetchedAt: 0 };
+    // Caches haute performance (mode Supabase uniquement) pour réduire le temps de réponse à ~0ms
+    this.knownGroupsCache = new Map(); // groupJid -> name
+    this.knownPlayersCache = new Map(); // playerJid -> displayName
+    this.profileCache = new Map(); // `${groupJid}::${playerJid}` -> { value, ts }
+    this.vipCache = new Map(); // `${groupJid}::${playerJid}` -> { value, ts }
+    this.stickerCache = { byCategory: null, all: null, fetchedAt: 0, loading: null };
 
     if (this.useSupabase) {
       this.supabase = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
@@ -128,6 +134,45 @@ class ScoreRepository {
 
   getMode() {
     return this.useSupabase ? 'supabase' : 'memory';
+  }
+
+  invalidateScoreCaches(groupJid = null, playerJid = null) {
+    if (!groupJid && !playerJid) {
+      this.profileCache.clear();
+      this.vipCache.clear();
+      return;
+    }
+    if (groupJid && playerJid) {
+      this.profileCache.delete(`${groupJid}::${playerJid}`);
+    } else if (groupJid) {
+      for (const k of this.profileCache.keys()) {
+        if (k.startsWith(`${groupJid}::`)) this.profileCache.delete(k);
+      }
+    }
+    // Un changement de score peut modifier le Top 3 du groupe : invalide le cache VIP de ce groupe
+    if (groupJid) {
+      for (const k of this.vipCache.keys()) {
+        if (k.startsWith(`${groupJid}::`)) this.vipCache.delete(k);
+      }
+    }
+    if (playerJid) {
+      for (const k of this.vipCache.keys()) {
+        if (k.endsWith(`::${playerJid}`)) this.vipCache.delete(k);
+      }
+    }
+  }
+
+  async preloadFastCaches() {
+    if (!this.useSupabase) return;
+    await Promise.allSettled([
+      this.loadPlayerXp(),
+      this.loadStickerCache(),
+      this.getVoaPrompt('verite'),
+      this.getVoaPrompt('action'),
+      this.getSeasonState(),
+      this.getWeeklyTournamentState(),
+      this.loadAllGroupSettings(),
+    ]);
   }
 
   setLevelUpHandler(handler) {
@@ -408,10 +453,12 @@ class ScoreRepository {
       this.memoryGroups.set(groupJid, { jid: groupJid, name: safeGroupName });
       return;
     }
+    if (this.knownGroupsCache.get(groupJid) === safeGroupName) return;
     const { error } = await this.supabase
       .from('groups')
       .upsert({ jid: groupJid, name: safeGroupName }, { onConflict: 'jid' });
     if (error) console.error('Erreur Supabase (ensureGroupName):', error.message);
+    else this.knownGroupsCache.set(groupJid, safeGroupName);
   }
 
   async getGroupNamesByJids(groupJids = []) {
@@ -528,33 +575,45 @@ class ScoreRepository {
       return;
     }
 
-    const [{ error: groupError }, { error: playerError }] = await Promise.all([
-      this.supabase
-        .from('groups')
-        .upsert({ jid: groupJid, name: safeGroupName }, { onConflict: 'jid' }),
-      this.supabase
-        .from('players')
-        .upsert({ jid: playerJid, display_name: safePlayerName }, { onConflict: 'jid' }),
-    ]);
-
-    if (groupError) console.error('Erreur Supabase (groups upsert):', groupError.message);
-    if (playerError) console.error('Erreur Supabase (players upsert):', playerError.message);
+    const tasks = [];
+    if (this.knownGroupsCache.get(groupJid) !== safeGroupName) {
+      tasks.push(
+        this.supabase
+          .from('groups')
+          .upsert({ jid: groupJid, name: safeGroupName }, { onConflict: 'jid' })
+          .then(({ error }) => {
+            if (error) console.error('Erreur Supabase (groups upsert):', error.message);
+            else this.knownGroupsCache.set(groupJid, safeGroupName);
+          })
+      );
+    }
+    if (this.knownPlayersCache.get(playerJid) !== safePlayerName) {
+      tasks.push(
+        this.supabase
+          .from('players')
+          .upsert({ jid: playerJid, display_name: safePlayerName }, { onConflict: 'jid' })
+          .then(({ error }) => {
+            if (error) console.error('Erreur Supabase (players upsert):', error.message);
+            else this.knownPlayersCache.set(playerJid, safePlayerName);
+          })
+      );
+    }
+    if (tasks.length > 0) {
+      await Promise.all(tasks);
+    }
   }
 
   /**
    * Enregistre une bonne réponse et met à jour les points + streak du joueur dans le groupe.
    */
   async recordCorrectAnswer({ groupJid, groupName, playerJid, playerName, gameType, points }) {
-    await this.ensureGroupAndPlayer(groupJid, groupName, playerJid, playerName);
-
     const isQuiz = gameType === 'quiz';
     const isRiddle = gameType === 'devinette';
 
-    // Les avantages de ligue dépendent de l'XP permanent (pas des points de saison)
-    const rankBefore = computePlayerLevel(await this.getPlayerXp(playerJid));
-    const winBonus = rankBefore.leagueBonuses.bonusPointsPerWin || 0;
-
     if (!this.useSupabase) {
+      await this.ensureGroupAndPlayer(groupJid, groupName, playerJid, playerName);
+      const rankBefore = computePlayerLevel(await this.getPlayerXp(playerJid));
+      const winBonus = rankBefore.leagueBonuses.bonusPointsPerWin || 0;
       const key = `${groupJid}::${playerJid}`;
       const existing = this.memoryScores.get(key) || {
         group_jid: groupJid,
@@ -588,18 +647,25 @@ class ScoreRepository {
       return updated;
     }
 
-    const { data: existing, error: fetchError } = await this.supabase
-      .from('group_scores')
-      .select('*')
-      .eq('group_jid', groupJid)
-      .eq('player_jid', playerJid)
-      .maybeSingle();
+    // Mode Supabase haute vitesse : parallélise ensureGroupAndPlayer + lecture XP + lecture score existant
+    const [, playerXp, { data: existing, error: fetchError }] = await Promise.all([
+      this.ensureGroupAndPlayer(groupJid, groupName, playerJid, playerName),
+      this.getPlayerXp(playerJid),
+      this.supabase
+        .from('group_scores')
+        .select('*')
+        .eq('group_jid', groupJid)
+        .eq('player_jid', playerJid)
+        .maybeSingle(),
+    ]);
 
     if (fetchError) {
       console.error('Erreur Supabase (fetch group_scores):', fetchError.message);
       return null;
     }
 
+    const rankBefore = computePlayerLevel(playerXp);
+    const winBonus = rankBefore.leagueBonuses.bonusPointsPerWin || 0;
     const prevPoints = existing?.points || 0;
     const currentStreak = (existing?.current_streak || 0) + 1;
     const streakBonus = rankBefore.leagueBonuses.hasStreakBonus && currentStreak % 3 === 0 ? 1 : 0;
@@ -627,10 +693,14 @@ class ScoreRepository {
       return null;
     }
 
-    await this.trackPlayerGameActivity(playerJid, gameType).catch(() => {});
-    this.recordWeeklyTournamentPoints({ groupJid, playerJid, playerName, gameType, points }).catch(() => {});
+    this.invalidateScoreCaches(groupJid, playerJid);
+    // XP mis à jour en mémoire immédiatement (0ms) ; activités, hebdo et succès tournent en arrière-plan sans bloquer la réponse WhatsApp !
     await this.awardGameXp({ groupJid, playerJid, playerName, gameType, earnedPoints });
-    await this.checkAndUnlockAchievements({ groupJid, playerJid, playerName, profileRow: data }).catch(() => {});
+    Promise.all([
+      this.trackPlayerGameActivity(playerJid, gameType),
+      this.recordWeeklyTournamentPoints({ groupJid, playerJid, playerName, gameType, points }),
+      this.checkAndUnlockAchievements({ groupJid, playerJid, playerName, profileRow: data }),
+    ]).catch(() => {});
     return data;
   }
 
@@ -693,6 +763,7 @@ class ScoreRepository {
     if (error) {
       console.error('Erreur Supabase (insert game_history):', error.message);
     }
+    this.invalidateScoreCaches(groupJid, winnerJid);
   }
 
   async getGroupLeaderboard(groupJid, limit = 10) {
@@ -990,9 +1061,15 @@ class ScoreRepository {
       };
     }
 
+    const cacheKey = `${groupJid}::${playerJid}`;
+    const cached = this.profileCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 30_000) {
+      return cached.value;
+    }
+
     const { data, error } = await this.supabase
       .from('group_scores')
-      .select('*, players(display_name)')
+      .select('*, players(display_name, custom_title)')
       .eq('group_jid', groupJid)
       .eq('player_jid', playerJid)
       .maybeSingle();
@@ -1002,11 +1079,17 @@ class ScoreRepository {
       return null;
     }
 
-    if (!data) return null;
-    return {
+    if (!data) {
+      this.profileCache.set(cacheKey, { value: null, ts: Date.now() });
+      return null;
+    }
+    const profile = {
       ...data,
       display_name: data.players?.display_name || playerJid.split('@')[0],
+      custom_title: data.players?.custom_title || null,
     };
+    this.profileCache.set(cacheKey, { value: profile, ts: Date.now() });
+    return profile;
   }
 
   /**
@@ -1144,6 +1227,7 @@ class ScoreRepository {
       console.error('Erreur Supabase (resetScores):', error.message);
       return false;
     }
+    this.invalidateScoreCaches(groupJid, null);
     return true;
   }
 
@@ -1189,6 +1273,7 @@ class ScoreRepository {
       console.error('Erreur Supabase (adjustPlayerPoints):', error.message);
       return null;
     }
+    this.invalidateScoreCaches(groupJid, playerJid);
     return nextPoints;
   }
 
@@ -2023,9 +2108,11 @@ class ScoreRepository {
       (this.memoryPlayerGameStats[clean][gameType] || 0) + 1;
 
     if (this.useSupabase) {
-      await this.supabase
+      this.supabase
         .from('whatsapp_auth')
-        .upsert({ key: 'bot::player_game_stats', value: this.memoryPlayerGameStats }, { onConflict: 'key' });
+        .upsert({ key: 'bot::player_game_stats', value: this.memoryPlayerGameStats }, { onConflict: 'key' })
+        .then(() => {})
+        .catch(() => {});
     }
   }
 
@@ -2529,13 +2616,24 @@ class ScoreRepository {
    * Calcule le statut VIP d'un joueur (Top 3 Groupe + Top 3 Global + titre personnalisé).
    */
   async getPlayerVipStatus(groupJid, playerJid) {
-    const [groupTop, globalTop, playerProfile] = await Promise.all([
+    const cacheKey = `${groupJid}::${playerJid}`;
+    if (this.useSupabase) {
+      const cached = this.vipCache.get(cacheKey);
+      if (cached && Date.now() - cached.ts < 45_000) {
+        return cached.value;
+      }
+    }
+
+    const [groupTop, globalTop, playerProfile, playerXp, weeklyState, seasonState] = await Promise.all([
       this.getGroupLeaderboard(groupJid, 3),
       this.getGlobalLeaderboard(3),
       this.getPlayerProfile(groupJid, playerJid).catch(() => null),
+      this.getPlayerXp(playerJid),
+      this.getWeeklyTournamentState().catch(() => null),
+      this.getSeasonState().catch(() => null),
     ]);
 
-    const league = computePlayerLevel(await this.getPlayerXp(playerJid));
+    const league = computePlayerLevel(playerXp);
     const lb = league.leagueBonuses;
 
     const groupIdx = groupTop.findIndex((r) => r.player_jid === playerJid && r.points > 0);
@@ -2550,6 +2648,8 @@ class ScoreRepository {
     let customTitle = null;
     if (!this.useSupabase) {
       customTitle = this.memoryPlayers.get(playerJid)?.custom_title || null;
+    } else if (playerProfile && 'custom_title' in playerProfile) {
+      customTitle = playerProfile.custom_title || null;
     } else {
       const { data } = await this.supabase
         .from('players')
@@ -2558,11 +2658,6 @@ class ScoreRepository {
         .maybeSingle();
       customTitle = data?.custom_title || null;
     }
-
-    const [weeklyState, seasonState] = await Promise.all([
-      this.getWeeklyTournamentState().catch(() => null),
-      this.getSeasonState().catch(() => null),
-    ]);
     const cleanPlayer = String(playerJid || '').replace(/:\d+@/, '@');
     const isWeeklyChampion = Boolean(
       weeklyState?.history?.[0]?.champion?.jid &&
@@ -2605,7 +2700,7 @@ class ScoreRepository {
       (isWeeklyChampion ? 1 : 0) +
       lb.bonusJokers;
 
-    return {
+    const result = {
       groupRank,
       globalRank,
       isGroupTop3: isGroupTop3 || isWeeklyChampion || isMonthlyChampion,
@@ -2622,6 +2717,10 @@ class ScoreRepository {
       hasHintProtection,
       maxJokers,
     };
+    if (this.useSupabase) {
+      this.vipCache.set(cacheKey, { value: result, ts: Date.now() });
+    }
+    return result;
   }
 
   async setPlayerCustomTitle(playerJid, playerName, title) {
@@ -2651,6 +2750,7 @@ class ScoreRepository {
       console.error('Erreur Supabase (setPlayerCustomTitle):', error.message);
       return false;
     }
+    this.invalidateScoreCaches(null, playerJid);
     return true;
   }
 
@@ -2676,11 +2776,55 @@ class ScoreRepository {
       console.error('Erreur Supabase (saveSticker):', error.message);
       return { ok: false, error: error.message };
     }
+    // Met immédiatement à jour le cache mémoire des stickers sans re-télécharger la table
+    if (this.stickerCache.byCategory) {
+      const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+      if (!this.stickerCache.byCategory.has(safeCat)) {
+        this.stickerCache.byCategory.set(safeCat, []);
+      }
+      this.stickerCache.byCategory.get(safeCat).push(buf);
+      this.stickerCache.all.push(buf);
+    }
     return { ok: true, category: safeCat };
   }
 
+  async loadStickerCache() {
+    if (!this.useSupabase) return null;
+    const now = Date.now();
+    if (this.stickerCache.byCategory && now - this.stickerCache.fetchedAt < 30 * 60 * 1000) {
+      return this.stickerCache;
+    }
+    if (this.stickerCache.loading) return this.stickerCache.loading;
+
+    this.stickerCache.loading = (async () => {
+      try {
+        const { data, error } = await this.supabase
+          .from('bot_stickers')
+          .select('category, webp_base64');
+        if (error || !Array.isArray(data)) return this.stickerCache;
+        const byCat = new Map();
+        const all = [];
+        for (const row of data) {
+          if (!row?.webp_base64) continue;
+          const buf = Buffer.from(row.webp_base64, 'base64');
+          const cat = row.category || 'general';
+          if (!byCat.has(cat)) byCat.set(cat, []);
+          byCat.get(cat).push(buf);
+          all.push(buf);
+        }
+        this.stickerCache.byCategory = byCat;
+        this.stickerCache.all = all;
+        this.stickerCache.fetchedAt = Date.now();
+        return this.stickerCache;
+      } finally {
+        this.stickerCache.loading = null;
+      }
+    })();
+    return this.stickerCache.loading;
+  }
+
   /**
-   * Récupère un sticker aléatoire d'une catégorie donnée (retourne un Buffer .webp ou null).
+   * Récupère un sticker aléatoire d'une catégorie donnée en < 1ms via le cache mémoire.
    */
   async getRandomSticker(category = null) {
     if (!this.useSupabase) {
@@ -2690,14 +2834,10 @@ class ScoreRepository {
       return Buffer.from(chosen.webp_base64, 'base64');
     }
 
-    let query = this.supabase.from('bot_stickers').select('id, webp_base64');
-    if (category) query = query.eq('category', category);
-
-    const { data, error } = await query;
-    if (error || !Array.isArray(data) || data.length === 0) return null;
-
-    const chosen = data[Math.floor(Math.random() * data.length)];
-    return Buffer.from(chosen.webp_base64, 'base64');
+    const cache = await this.loadStickerCache();
+    const list = category ? cache?.byCategory?.get(category) : cache?.all;
+    if (!Array.isArray(list) || list.length === 0) return null;
+    return list[Math.floor(Math.random() * list.length)];
   }
 
   /**

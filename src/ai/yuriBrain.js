@@ -246,15 +246,19 @@ class YuriBrain {
     const apiKey = (config.geminiApiKey || '').trim().replace(/^["']|["']$/g, '');
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
+    const isJson = responseMimeType === 'application/json';
+    const isGemini25 = /^gemini-2\.5/i.test(model);
     const body = {
       contents,
       ...(systemInstruction
         ? { systemInstruction: { parts: [{ text: systemInstruction }] } }
         : {}),
       generationConfig: {
-        temperature: responseMimeType === 'application/json' ? 0.8 : 0.85,
-        maxOutputTokens: 700,
-        ...(responseMimeType ? { responseMimeType } : {}),
+        temperature: isJson ? 0.8 : 0.85,
+        maxOutputTokens: isJson ? 800 : 280,
+        ...(isJson ? { responseMimeType } : {}),
+        // Désactive la phase de "thinking" interne sur Gemini 2.5 pour diviser la latence par 3 à 4 en discussion instantanée
+        ...(isGemini25 ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
       },
     };
 
@@ -264,7 +268,7 @@ class YuriBrain {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(10000),
       });
 
       if (res.ok) {

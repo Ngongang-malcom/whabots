@@ -413,23 +413,11 @@ export class SessionManager {
         if (!key?.id) return undefined;
         return runtime.sentMessageStore.get(key.id) || undefined;
       },
-      browser: [`${config.botName} (${runtime.label})`, 'Chrome', '1.0.0'],
+      // Dans Baileys 6.7.16, Browsers.ubuntu('Chrome') est le profil standard le plus fiable pour l'appairage par code
+  browser: ['Ubuntu', 'Chrome', '22.04.4'],
     });
     runtime.sock = sock;
     runtime.starting = false;
-
-    if (runtime.pairingPhone && !sock.authState.creds.registered) {
-      setTimeout(async () => {
-        if (runtime.stopped || runtime.connected) return;
-        try {
-          const code = await sock.requestPairingCode(runtime.pairingPhone);
-          runtime.pairingCode = code;
-          console.log(`\n🔐 [${runtime.label}] Code d'appairage WhatsApp : ${code}\n`);
-        } catch (err) {
-          console.error(`[${runtime.label}] Erreur code d'appairage :`, err.message);
-        }
-      }, 3000);
-    }
 
     const sendMessage = async (jid, text, mentions = []) => {
       try {
@@ -556,7 +544,24 @@ export class SessionManager {
       if (runtime.stopped || runtime.sock !== sock) return;
       const { connection, lastDisconnect, qr } = update;
 
-      if (qr && !runtime.pairingPhone) {
+      if (qr) {
+        // Appairage par numéro de téléphone (code à 8 chiffres) : attend que le handshake Noise soit prêt (`qr` émis)
+        if (runtime.pairingPhone && !authBundle.creds?.registered) {
+          if (!runtime.pairingCodeRequested) {
+            runtime.pairingCodeRequested = true;
+            try {
+              const code = await sock.requestPairingCode(runtime.pairingPhone);
+              runtime.pairingCode = code;
+              this.logEvent(`[${runtime.label}] Code d'appairage généré pour +${runtime.pairingPhone}`);
+              console.log(`\n🔐 [${runtime.label}] Code d'appairage WhatsApp : ${code}\n`);
+            } catch (err) {
+              runtime.pairingCodeRequested = false;
+              this.logEvent(`[${runtime.label}] Erreur code d'appairage : ${err?.message || err}`);
+            }
+          }
+          return;
+        }
+
         // Dans Baileys 6.7.16, l'appairage QR remplit `creds.me.id` (et laisse `creds.registered` à false).
         // Baileys n'émet `qr` QUE si `!creds.me` ; si `me.id` était présent, on recharge proprement depuis Supabase.
         if (authBundle.creds?.me?.id || authBundle.creds?.registered) {
@@ -581,7 +586,11 @@ export class SessionManager {
         const isLoggedOut = statusCode === DisconnectReason.loggedOut;
         const isReplaced = statusCode === DisconnectReason.connectionReplaced;
         const isBadSession = statusCode === DisconnectReason.badSession;
-        const isRegistered = Boolean(authBundle.creds?.me?.id || authBundle.creds?.registered);
+        const isPendingPairingCode = Boolean(
+          runtime.pairingPhone && !authBundle.creds?.registered
+        );
+        const isRegistered =
+          !isPendingPairingCode && Boolean(authBundle.creds?.me?.id || authBundle.creds?.registered);
 
         // Si la session n'est PAS encore appairée (attente de scan QR), ne boucle JAMAIS 24h/24 sur code=408 !
         if (!isRegistered && !isLoggedOut) {
@@ -906,6 +915,7 @@ export class SessionManager {
     runtime.qrPaused = false;
     runtime.qrCycles = 0;
     runtime.pairingCode = null;
+    runtime.pairingCodeRequested = false;
     runtime.phoneNumber = null;
     runtime.authBundle = null;
     runtime.failCount = 0;

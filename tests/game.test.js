@@ -2092,3 +2092,49 @@ test('Pari de Groupe (#41 !pari) : roulette, dés, pronostic duel, partage de ca
   assert.equal((await scoreRepository.getPlayerProfile(groupJid, p1)).points, balAliceBefore + 6);
   assert.equal((await scoreRepository.getPlayerProfile(groupJid, p2)).points, balBobBefore - 6);
 });
+
+test('Commande !quitter : un joueur quitte une partie en cours sans arrêter le jeu pour les autres', async () => {
+  scoreRepository.useSupabase = false;
+  const sent = [];
+  const sendMessage = async (jid, text, mentions = []) => sent.push({ jid, text, mentions });
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'group-leave-test@g.us';
+
+  const p1 = '237691111111@s.whatsapp.net';
+  const p2 = '237692222222@s.whatsapp.net';
+  const p3 = '237693333333@s.whatsapp.net';
+
+  // 1. Chaîne de Mots à 3 joueurs : le joueur actif fait !quitter -> la partie continue à 2 !
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p1, senderName: 'Alice', text: '!chaine', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p2, senderName: 'Bob', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p3, senderName: 'Chloé', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p1, senderName: 'Alice', text: 'pret', gameManager, sendMessage });
+
+  const session = gameManager.sessions.get(groupJid);
+  assert.equal(session?.type, 'chaine');
+  assert.equal(session.alive.length, 3);
+  const leavingPlayer = session.alive[session.turnIndex];
+
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'LeaveTest',
+    senderJid: leavingPlayer.jid,
+    senderName: leavingPlayer.name,
+    text: '!quitter',
+    gameManager,
+    sendMessage,
+  });
+
+  // La partie est toujours active avec les 2 autres joueurs !
+  assert.equal(gameManager.sessions.get(groupJid)?.type, 'chaine');
+  assert.equal(session.alive.length, 2);
+  assert.ok(!session.alive.some((p) => p.jid === leavingPlayer.jid));
+  await gameManager.stopGame(groupJid);
+
+  // 2. Jeu ouvert (!quiz) : !quitter ne ferme pas la partie
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p1, senderName: 'Alice', text: '!quiz 2', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p1, senderName: 'Alice', text: 'pret', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p2, senderName: 'Bob', text: '!quitter', gameManager, sendMessage });
+  assert.equal(gameManager.sessions.get(groupJid)?.type, 'quiz');
+  await gameManager.stopGame(groupJid);
+});

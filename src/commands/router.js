@@ -273,7 +273,7 @@ function buildHelpMessages(filterRaw = '') {
     `• \`moi\` — Rejoindre une partie\n` +
     `• \`prêt\` — Démarrer la partie\n` +
     `• \`${p}regles quiz\` — Lire les règles d'un jeu\n` +
-    `• \`${p}indice\` • \`${p}skip\` • \`${p}stop\`\n\n` +
+    `• \`${p}indice\` • \`${p}skip\` • \`${p}quitter\` (partir sans arrêter) • \`${p}stop\`\n\n` +
     `🏆 *Tes points & ton niveau* :\n` +
     `• \`${p}defi\` — Le défi du jour\n` +
     `• \`${p}profil\` — Voir tes points, ton niveau et tes badges\n` +
@@ -2401,6 +2401,12 @@ export async function handleIncomingMessage({
       case 'passer':
       case 'reponse':
         await gameManager.skipRound(chatJid);
+        return;
+
+      case 'quitter':
+      case 'leave':
+      case 'sortir':
+        await gameManager.leaveGame(chatJid, senderJid, senderName);
         return;
 
       case 'stop':

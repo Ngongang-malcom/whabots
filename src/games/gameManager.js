@@ -4143,6 +4143,230 @@ export class GameManager {
     await this.finishGame(groupJid, true);
   }
 
+  /**
+   * Permet à un joueur de quitter la partie en cours sans arrêter la partie pour les autres.
+   */
+  async leaveGame(groupJid, playerJid, playerName) {
+    const session = this.sessions.get(groupJid);
+    if (!session) {
+      await this.sendMessage(groupJid, 'ℹ️ Aucune partie en cours dans ce groupe.');
+      return;
+    }
+
+    const clean = String(playerJid || '').replace(/:\d+@/, '@');
+    const tag = mentionTag(clean);
+
+    // 1. Jeux ouverts à tout le groupe (sans liste fixe de participants)
+    const openGames = new Set([
+      'quiz', 'devinette', 'pendu', 'anagramme', 'calcul', 'blindtest', 'justeprix',
+      'motus', 'emojimystere', 'memoire', '2verites', 'bac', 'paroles',
+      'jenaijamais', 'quiest', 'tupreferes', 'flag',
+    ]);
+    if (openGames.has(session.type)) {
+      await this.sendMessage(
+        groupJid,
+        `👋 ${tag}, tu peux simplement ne plus répondre : la partie continue tranquillement pour les autres !`,
+        [clean]
+      );
+      return;
+    }
+
+    // 2. Jeux solo (Quitte ou Double, ou Morpion/P4/PFC contre Yuri)
+    if (session.type === 'quitte' && session.player?.jid === clean) {
+      await this.sendMessage(
+        groupJid,
+        `👋 ${tag} abandonne sa partie de *Quitte ou Double* (mise de *${session.stake} pt(s)* perdue).`,
+        [clean]
+      );
+      await this.finishGame(groupJid, true);
+      return;
+    }
+
+    // 3. Duel à mise 1v1 (!duel / !pari @ami) -> forfait, l'adversaire remporte la cagnotte
+    if (session.type === 'pari' && session.mode === 'vs') {
+      if (clean !== session.p1?.jid && clean !== session.p2?.jid) {
+        await this.sendMessage(groupJid, `ℹ️ ${tag}, tu ne participes pas à ce duel.`, [clean]);
+        return;
+      }
+      if (session.phase === 'challenge') {
+        this.clearTimers(session);
+        session.resolved = true;
+        await this.sendMessage(groupJid, `👋 ${tag} a quitté le défi avant qu'il commence. Aucun point débité.`, [clean]);
+        await this.finishGame(groupJid);
+        return;
+      }
+      const loser = clean === session.p1.jid ? session.p1 : session.p2;
+      const winner = clean === session.p1.jid ? session.p2 : session.p1;
+      await this.sendMessage(groupJid, `🏳️ ${tag} abandonne le duel par forfait !`, [clean]);
+      await this.extraGames.finishPariVs(session, winner, loser);
+      return;
+    }
+
+    // 4. Pari de groupe (roulette / dés / pronostic duel)
+    if (session.type === 'pari') {
+      if (session.mode === 'duel' && session.phase === 'duel_playing' && (clean === session.p1?.jid || clean === session.p2?.jid)) {
+        const loser = clean === session.p1.jid ? session.p1 : session.p2;
+        const winner = clean === session.p1.jid ? session.p2 : session.p1;
+        await this.sendMessage(groupJid, `🏳️ ${tag} abandonne le duel par forfait !`, [clean]);
+        await this.extraGames.finishPariVs(session, winner, loser);
+        return;
+      }
+      await this.sendMessage(
+        groupJid,
+        `👋 ${tag}, tu peux laisser tourner le pari : la partie continue pour le groupe (les mises déjà posées restent en jeu).`,
+        [clean]
+      );
+      return;
+    }
+
+    // 5. Duels 1v1 (Morpion, Puissance 4, PFC)
+    if (['morpion', 'puissance4', 'pfc'].includes(session.type)) {
+      const p1Jid = session.p1?.jid || session.players?.X?.jid || session.players?.R?.jid;
+      const p2Jid = session.p2?.jid || session.players?.O?.jid || session.players?.Y?.jid;
+      if (clean !== p1Jid && clean !== p2Jid) {
+        await this.sendMessage(groupJid, `ℹ️ ${tag}, tu ne participes pas à cette partie.`, [clean]);
+        return;
+      }
+      if (session.vsBot || !p2Jid) {
+        await this.sendMessage(groupJid, `👋 ${tag} a quitté la partie solo.`, [clean]);
+        await this.finishGame(groupJid, true);
+        return;
+      }
+      const winnerJid = clean === p1Jid ? p2Jid : p1Jid;
+      await this.sendMessage(
+        groupJid,
+        `🏳️ ${tag} abandonne la partie ! 🏆 Victoire par forfait pour ${mentionTag(winnerJid)} !`,
+        [clean, winnerJid]
+      );
+      await this.finishGame(groupJid);
+      return;
+    }
+
+    // 6. Helper générique pour retirer un joueur d'une liste en préservant turnIndex
+    const removeFromList = (list, adjustTurn = false) => {
+      if (!Array.isArray(list)) return { removed: false, wasCurrent: false };
+      const idx = list.findIndex((p) => (typeof p === 'string' ? p : p?.jid) === clean);
+      if (idx === -1) return { removed: false, wasCurrent: false };
+      const wasCurrent = adjustTurn && typeof session.turnIndex === 'number' && idx === session.turnIndex;
+      list.splice(idx, 1);
+      if (adjustTurn && typeof session.turnIndex === 'number') {
+        if (idx < session.turnIndex) session.turnIndex -= 1;
+        if (list.length === 0) session.turnIndex = 0;
+        else if (session.turnIndex >= list.length) session.turnIndex = 0;
+      }
+      return { removed: true, wasCurrent };
+    };
+
+    // 7. Salle d'attente (waiting_ready)
+    if (session.status === 'waiting_ready') {
+      const r1 = removeFromList(session.participants, false);
+      const r2 = removeFromList(session.players, false);
+      const r3 = removeFromList(session.alive, false);
+      const r4 = removeFromList(session.qualifPlayers, false);
+      if (!r1.removed && !r2.removed && !r3.removed && !r4.removed) {
+        await this.sendMessage(groupJid, `ℹ️ ${tag}, tu n'es pas inscrit(e) dans cette salle d'attente.`, [clean]);
+        return;
+      }
+      const remaining = Math.max(
+        session.participants?.length || 0,
+        session.players?.length || 0,
+        session.alive?.length || 0,
+        session.qualifPlayers?.length || 0
+      );
+      await this.sendMessage(
+        groupJid,
+        `👋 ${tag} a quitté la salle d'attente (${remaining} inscrit${remaining > 1 ? 's' : ''} restant${remaining > 1 ? 's' : ''}).`,
+        [clean]
+      );
+      if (remaining === 0) {
+        await this.finishGame(groupJid, true);
+      }
+      return;
+    }
+
+    // 8. Loup-Garou : le joueur quitte le village (marqué éliminé) sans arrêter la partie
+    if (session.type === 'loupgarou' && Array.isArray(session.players)) {
+      const target = session.players.find((p) => p.jid === clean && p.alive);
+      if (!target) {
+        await this.sendMessage(groupJid, `ℹ️ ${tag}, tu n'es pas un joueur actif de cette partie.`, [clean]);
+        return;
+      }
+      target.alive = false;
+      const aliveCount = session.players.filter((p) => p.alive).length;
+      await this.sendMessage(
+        groupJid,
+        `👋 ${tag} quitte le village en cours de partie (${aliveCount} survivant${aliveCount > 1 ? 's' : ''}). La partie continue !`,
+        [clean]
+      );
+      if (aliveCount < 2) {
+        await this.finishGame(groupJid);
+      }
+      return;
+    }
+
+    // 9. Jeux à élimination tour par tour (Chaîne de mots, La Bombe, Dés Menteurs)
+    if (['chaine', 'bombe', 'des'].includes(session.type) && Array.isArray(session.alive)) {
+      const { removed, wasCurrent } = removeFromList(session.alive, true);
+      if (!removed) {
+        await this.sendMessage(groupJid, `ℹ️ ${tag}, tu n'es plus dans cette partie.`, [clean]);
+        return;
+      }
+      await this.sendMessage(
+        groupJid,
+        `👋 ${tag} quitte la partie (${session.alive.length} joueur${session.alive.length > 1 ? 's' : ''} restant${session.alive.length > 1 ? 's' : ''}) — on continue !`,
+        [clean]
+      );
+      if (wasCurrent || session.alive.length <= 1) {
+        this.clearTimers(session);
+        if (session.type === 'chaine') await this.extraGames.promptChaineTurn(session);
+        else if (session.type === 'bombe') await this.extraGames.promptBombeTurn(session);
+        else if (session.type === 'des') await this.extraGames.startDesRound(session);
+      }
+      return;
+    }
+
+    // 10. Tous les autres jeux multi-joueurs (VoA, KMK, Bouteille, Chrono, Procès, Thermo, Match, Cadavre, Infiltré, Bluff, QPC, Tournoi, Confession, Compatibilité, Mots Interdits)
+    const rPart = removeFromList(session.participants, true);
+    const rPlay = removeFromList(session.players, !session.participants);
+    const rAlive = removeFromList(session.alive, !session.participants && !session.players);
+    const rQual = removeFromList(session.qualifPlayers, false);
+
+    if (!rPart.removed && !rPlay.removed && !rAlive.removed && !rQual.removed) {
+      await this.sendMessage(groupJid, `ℹ️ ${tag}, tu ne participes pas à la partie en cours.`, [clean]);
+      return;
+    }
+
+    const activeList = session.participants || session.players || session.alive || session.qualifPlayers || [];
+    const remaining = activeList.length;
+
+    if (remaining < 2) {
+      await this.sendMessage(
+        groupJid,
+        `👋 ${tag} a quitté la partie. Plus assez de joueurs (${remaining}) pour continuer — fin de la partie !`,
+        [clean]
+      );
+      await this.finishGame(groupJid);
+      return;
+    }
+
+    await this.sendMessage(
+      groupJid,
+      `👋 ${tag} a quitté la partie (${remaining} joueurs restants). La partie continue sans interruption !`,
+      [clean]
+    );
+
+    // Si c'était le tour du joueur qui vient de partir, on passe proprement au suivant
+    if (session.type === 'voa' && session.currentTarget?.jid === clean) {
+      await this.promptNextTruthOrDareTurn(groupJid);
+    } else if (session.type === 'proces' && session.accused?.jid === clean) {
+      this.clearTimers(session);
+      await this.extraGames.nextProcesRound(session);
+    } else if (session.type === 'thermo' && session.master?.jid === clean) {
+      this.clearTimers(session);
+      await this.extraGames.nextThermoRound(session);
+    }
+  }
+
   async finishGame(groupJid, stoppedManually = false) {
     const session = this.sessions.get(groupJid);
     if (!session) return;

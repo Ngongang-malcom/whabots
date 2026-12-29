@@ -122,16 +122,21 @@ export const CAMFRANGLAIS_VOCABULARY = [
 ];
 
 const CATEGORY_CUES = {
-  adult: ['sexe', 'intime', 'fantasme', 'relation', 'couple', 'infidelite', 'tromper', 'crush', 'drague'],
-  drama: ['drama', 'clash', 'scandale', 'potin', 'rumeur', 'buzz', 'dossier', 'kongossa', 'dispute', 'polémique'],
-  everyday: ['salut', 'sortir', 'quartier', 'ami', 'pote', 'travail', 'boulot', 'weekend', 'bouger', 'maison'],
-  money: ['argent', 'prix', 'fcfa', 'salaire', 'payer', 'depense', 'fauche', 'cash', 'budget', 'business'],
-  reactions: ['surpris', 'choque', 'absurde', 'bizarre', 'galere', 'probleme', 'sorcellerie', 'étonnant', 'reagir'],
-  style: ['tenue', 'look', 'style', 'voiture', 'photo', 'chic', 'frime', 'fete', 'ceremonie'],
+  adult: ['sexe', 'intime', 'fantasme', 'infidelite', 'tromper'],
+  romance: ['amour', 'couple', 'crush', 'drague', 'celibataire', 'copain', 'copine', 'coeur', 'ex', 'mariage', 'ndolo'],
+  drama: ['drama', 'clash', 'scandale', 'potin', 'rumeur', 'buzz', 'dossier', 'kongossa', 'dispute', 'polemique'],
+  everyday: ['salut', 'coucou', 'bonjour', 'bonsoir', 'sortir', 'quartier', 'ami', 'pote', 'travail', 'boulot', 'weekend', 'bouger', 'maison', 'ca va'],
+  money: ['argent', 'prix', 'fcfa', 'salaire', 'payer', 'depense', 'fauche', 'cash', 'budget', 'business', 'mise', 'pari'],
+  reactions: ['surpris', 'choque', 'absurde', 'bizarre', 'galere', 'probleme', 'sorcellerie', 'etonnant', 'reagir', 'perdu', 'defaite', 'rage'],
+  viral: ['quiz', 'jeu', 'jeux', 'victoire', 'gagne', 'champion', 'score', 'duel', 'tournoi', 'manche', 'defi', 'match', 'comeback', 'fete', 'ambiance'],
+  music: ['musique', 'son', 'chanson', 'daphne', 'amour', 'ensemble', 'fini', 'stop', 'limite'],
+  style: ['tenue', 'look', 'style', 'voiture', 'photo', 'chic', 'frime', 'fete', 'ceremonie', 'beau', 'belle'],
 };
 
 const EXPLANATION_REQUEST = /\b(vocabulaire|lexique|camfranglais|argot|expressions?)\b/;
 const MAX_CONTEXT_ENTRIES = 6;
+const MAX_AMBIENT_ENTRIES = 4;
+const NATURAL_AMBIENT_CATEGORIES = new Set(['everyday', 'reactions', 'viral', 'romance', 'style', 'music', 'drama']);
 
 function phraseIsPresent(message, phrase) {
   const normalizedPhrase = normalizeText(phrase);
@@ -143,6 +148,8 @@ export function buildCamfranglaisVocabularyContext(message = '') {
   if (!normalizedMessage) return '';
 
   let selected;
+  let isAmbientPalette = false;
+
   if (EXPLANATION_REQUEST.test(normalizedMessage)) {
     selected = CAMFRANGLAIS_VOCABULARY;
   } else {
@@ -157,7 +164,16 @@ export function buildCamfranglaisVocabularyContext(message = '') {
       selected = CAMFRANGLAIS_VOCABULARY.filter((entry) => categories.includes(entry.category));
     }
 
-    selected = shuffle(selected).slice(0, MAX_CONTEXT_ENTRIES);
+    if (selected.length === 0) {
+      // Palette naturelle rotative pour que Yuri puise discrètement dans ses refs sans forcer
+      isAmbientPalette = true;
+      const ambientPool = CAMFRANGLAIS_VOCABULARY.filter(
+        (entry) => entry.usage === 'libre' && NATURAL_AMBIENT_CATEGORIES.has(entry.category)
+      );
+      selected = shuffle(ambientPool).slice(0, MAX_AMBIENT_ENTRIES);
+    } else {
+      selected = shuffle(selected).slice(0, MAX_CONTEXT_ENTRIES);
+    }
   }
 
   if (selected.length === 0) return '';
@@ -178,9 +194,17 @@ export function buildCamfranglaisVocabularyContext(message = '') {
     })
     .join('\n');
 
+  if (isAmbientPalette) {
+    return (
+      `PALETTE D'EXPRESSIONS OPTIONNELLES (pour ton naturel, sans excès) :\n${entries}\n` +
+      `DOSAGE STRICT : tu peux glisser 0 ou 1 seule de ces expressions UNIQUEMENT si elle tombe naturellement dans ta phrase. ` +
+      `Ne force JAMAIS, n'empile JAMAIS plusieurs expressions dans le même message ; si aucune ne colle au sujet, parle simplement sans en utiliser.`
+    );
+  }
+
   return (
     `RÉFÉRENCES DE CAMFRANGLAIS PERTINENTES — sens et contexte d’emploi :\n${entries}\n` +
-    `Ne force jamais une expression : utilise au plus une ref seulement si elle sonne naturelle. ` +
+    `DOSAGE STRICT : ne force jamais une expression — utilise au plus 1 seule ref par message uniquement si elle sonne naturelle et fluide. ` +
     `Ne présente pas une origine ou une étymologie comme vérifiée.`
   );
 }

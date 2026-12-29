@@ -11,6 +11,26 @@ function escapeHtml(str = '') {
     .replace(/"/g, '&quot;');
 }
 
+function formatPhone(num = '') {
+  const digits = String(num || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('237') && digits.length === 12) {
+    return `+237 ${digits.slice(3, 6)} ${digits.slice(6, 9)} ${digits.slice(9)}`;
+  }
+  return `+${digits}`;
+}
+
+function formatUptime(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return `${d}j ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m`;
+  return `${s}s`;
+}
+
 function readFormBody(req) {
   return new Promise((resolve) => {
     let body = '';
@@ -43,14 +63,6 @@ function isValidAdminCode(raw = '') {
   return false;
 }
 
-/**
- * Tableau de bord web multi-appareils :
- * - GET  /health               : healthcheck JSON
- * - GET  /                     : affiche tous les appareils connectés / en attente de QR code
- * - POST /sessions/add         : ajoute un nouvel appareil WhatsApp
- * - POST /sessions/:id/reset   : déconnecte un appareil et génère un nouveau QR code
- * - POST /sessions/:id/delete  : supprime un appareil
- */
 export function startStatusServer(sessionManager) {
   const server = http.createServer(async (req, res) => {
     const urlPath = (req.url || '/').split('?')[0];
@@ -94,7 +106,6 @@ export function startStatusServer(sessionManager) {
       const targetId = decodeURIComponent(resetMatch[1]);
       const dev = sessionManager.getSessionsStatus().find((d) => d.id === targetId);
       const form = await readFormBody(req);
-      // Protège toute session déjà connectée par le code admin ; autorise en 1 clic la régénération d'un QR non connecté
       if (dev?.connected && !isValidAdminCode(form.get('adminCode'))) {
         res.writeHead(303, { Location: '/?auth=denied' });
         res.end();
@@ -123,58 +134,94 @@ export function startStatusServer(sessionManager) {
     if (urlPath === '/') {
       const authDenied = (req.url || '').includes('auth=denied');
       const devices = sessionManager.getSessionsStatus();
+      const connectedCount = devices.filter((d) => d.connected).length;
       const anyWaiting = devices.some((d) => !d.connected && !d.qrPaused);
+      const storageLabel = scoreRepository.getMode() === 'supabase' ? 'PostgreSQL' : 'Mémoire locale';
+      const uptimeLabel = formatUptime(process.uptime());
 
-      const cardsHtml = await Promise.all(
+      const rowsHtml = await Promise.all(
         devices.map(async (dev) => {
-          let stateHtml = '';
+          const safeId = escapeHtml(dev.id);
+          const actionPathReset = `/sessions/${encodeURIComponent(dev.id)}/reset`;
+          const actionPathDelete = `/sessions/${encodeURIComponent(dev.id)}/delete`;
+          const phoneFormatted = formatPhone(dev.phoneNumber);
+
+          let dotClass = 'dot-amber';
+          let statusText = 'Initialisation';
+          let detailBlock = '';
+
           if (dev.connected) {
-            stateHtml = `
-              <div class="badge ok">✅ Connecté${dev.phoneNumber ? ` (+${escapeHtml(dev.phoneNumber)})` : ''}</div>
-              <p class="muted">En ligne 24h/24 — tape <code>${config.prefix}aide</code> dans un groupe !</p>
-            `;
+            dotClass = 'dot-green';
+            statusText = 'Actif';
           } else if (dev.pairingCode) {
-            stateHtml = `
-              <div class="badge wait">🔐 Code d'appairage</div>
-              <div class="code">${escapeHtml(dev.pairingCode)}</div>
-              <p class="muted">WhatsApp → Appareils connectés → Connecter avec un numéro</p>
+            dotClass = 'dot-amber';
+            statusText = 'Code requis';
+            detailBlock = `
+              <div class="pairing-panel">
+                <div class="pairing-meta">
+                  <div class="panel-label">Code d'appairage</div>
+                  <div class="pairing-code">${escapeHtml(dev.pairingCode)}</div>
+                  <p class="help-text">Ouvrez WhatsApp sur le téléphone, allez dans Appareils connectés puis Connecter avec un numéro.</p>
+                </div>
+              </div>
             `;
           } else if (dev.qr) {
-            const dataUrl = await QRCode.toDataURL(dev.qr, { width: 260, margin: 2 });
-            stateHtml = `
-              <div class="badge wait">📱 En attente de scan</div>
-              <img src="${dataUrl}" alt="QR Code" class="qr" />
+            dotClass = 'dot-amber';
+            statusText = 'Attente de scan';
+            const dataUrl = await QRCode.toDataURL(dev.qr, {
+              width: 212,
+              margin: 1,
+              color: { dark: '#09090b', light: '#ffffff' },
+            });
+            detailBlock = `
+              <div class="pairing-panel">
+                <img src="${dataUrl}" alt="QR WhatsApp" class="qr-img" width="184" height="184" />
+                <div class="pairing-steps">
+                  <div class="panel-label">Connexion par QR</div>
+                  <ol>
+                    <li>Ouvrir WhatsApp sur le téléphone principal</li>
+                    <li>Menu Appareils connectés &gt; Connecter un appareil</li>
+                    <li>Pointer la caméra vers ce code</li>
+                  </ol>
+                </div>
+              </div>
             `;
           } else if (dev.qrPaused) {
-            stateHtml = `
-              <div class="badge wait">⏸️ QR en veille (anti-spam)</div>
-              <p class="muted">Clique sur <strong>🔄 Rescanner</strong> ci-dessous dès que tu es prêt à scanner le QR Code.</p>
-            `;
-          } else {
-            stateHtml = `
-              <div class="badge wait">⏳ Démarrage…</div>
-              <p class="muted">Génération du QR Code en cours…</p>
+            dotClass = 'dot-muted';
+            statusText = 'En veille';
+            detailBlock = `
+              <div class="pairing-panel compact">
+                <p class="help-text">Génération du QR suspendue après expiration. Cliquez sur <strong>Générer un QR</strong> pour relancer l'appairage.</p>
+              </div>
             `;
           }
 
-          const resetFormOnsubmit = dev.connected
-            ? `onsubmit="const c=prompt('Code admin requis pour réinitialiser la session connectée :'); if(!c) return false; this.adminCode.value=c; return true;"`
-            : '';
+          const resetBtnHtml = dev.connected
+            ? `<button type="button" class="btn-ghost" data-modal-action="${actionPathReset}" data-modal-title="Réinitialiser ${escapeHtml(dev.label)}" data-modal-desc="La session WhatsApp actuelle sera déconnectée et un nouveau QR sera généré.">Réinitialiser</button>`
+            : `<form method="POST" action="${actionPathReset}" class="inline-form"><button type="submit" class="btn-ghost">Générer un QR</button></form>`;
 
           return `
-            <div class="card">
-              <h2>📱 ${escapeHtml(dev.label)}</h2>
-              ${stateHtml}
-              <div class="actions">
-                <form method="POST" action="/sessions/${encodeURIComponent(dev.id)}/reset" ${resetFormOnsubmit}>
-                  <input type="hidden" name="adminCode" value="" />
-                  <button type="submit" class="btn">🔄 ${dev.connected ? 'Rescanner' : 'Nouveau QR'}</button>
-                </form>
-                <form method="POST" action="/sessions/${encodeURIComponent(dev.id)}/delete" onsubmit="const c=prompt('Code admin requis pour supprimer cet appareil :'); if(!c) return false; this.adminCode.value=c; return true;">
-                  <input type="hidden" name="adminCode" value="" />
-                  <button type="submit" class="btn danger">🗑️ Supprimer</button>
-                </form>
+            <div class="session-item">
+              <div class="session-row">
+                <div class="session-main">
+                  <span class="dot ${dotClass}"></span>
+                  <div>
+                    <div class="session-title">
+                      <span class="session-name">${escapeHtml(dev.label)}</span>
+                      ${phoneFormatted ? `<span class="mono-pill">${escapeHtml(phoneFormatted)}</span>` : ''}
+                    </div>
+                    <div class="session-sub">ID <span class="mono">${safeId}</span></div>
+                  </div>
+                </div>
+                <div class="session-right">
+                  <span class="status-text">${statusText}</span>
+                  <div class="row-actions">
+                    ${resetBtnHtml}
+                    <button type="button" class="btn-ghost danger-text" data-modal-action="${actionPathDelete}" data-modal-title="Supprimer ${escapeHtml(dev.label)}" data-modal-desc="Cette action supprime la session et ses clés locales.">Supprimer</button>
+                  </div>
+                </div>
               </div>
+              ${detailBlock}
             </div>
           `;
         })
@@ -188,80 +235,454 @@ export function startStatusServer(sessionManager) {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   ${refreshMeta}
-  <title>${escapeHtml(config.botName)} — Multi-Appareils</title>
+  <title>${escapeHtml(config.botName)} · Console</title>
   <style>
+    :root {
+      --bg: #09090b;
+      --surface: #111113;
+      --surface-2: #18181b;
+      --border: #232329;
+      --border-strong: #32323a;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --subtle: #71717a;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
     body {
-      margin: 0; font-family: system-ui, -apple-system, sans-serif;
-      background: #0b141a; color: #e9edef; padding: 24px;
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
-    .container { max-width: 960px; margin: 0 auto; }
-    header { text-align: center; margin-bottom: 24px; }
-    h1 { margin: 0 0 8px; font-size: 1.7rem; }
-    h2 { margin: 0 0 12px; font-size: 1.15rem; }
-    .grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-      gap: 20px; margin-bottom: 28px;
+    .shell {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 40px 20px 64px;
     }
-    .card {
-      background: #111b21; border: 1px solid #222e35; border-radius: 16px;
-      padding: 24px; text-align: center; box-shadow: 0 10px 28px rgba(0,0,0,0.35);
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 28px;
+      flex-wrap: wrap;
     }
-    .badge {
-      display: inline-block; padding: 6px 14px; border-radius: 999px;
-      font-weight: 600; font-size: 0.85rem; margin-bottom: 12px;
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
     }
-    .badge.ok { background: #005c4b; color: #d9fdd3; }
-    .badge.wait { background: #3b2f10; color: #ffd166; }
-    .qr { border-radius: 12px; background: #fff; padding: 8px; margin: 8px auto; display: block; max-width: 100%; }
-    .code {
-      font-size: 1.8rem; letter-spacing: 0.18em; font-weight: 700;
-      background: #202c33; padding: 12px 16px; border-radius: 10px; margin: 12px 0;
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
     }
-    .muted { color: #8696a0; font-size: 0.88rem; }
-    code { background: #202c33; padding: 2px 6px; border-radius: 6px; }
-    .actions { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
-    .btn {
-      background: #202c33; color: #e9edef; border: 1px solid #374852;
-      padding: 9px 14px; border-radius: 10px; cursor: pointer; font-size: 0.85rem; font-weight: 600;
+    .brand span {
+      color: var(--subtle);
+      font-size: 13px;
     }
-    .btn:hover { background: #2a3942; }
-    .btn.primary { background: #00a884; color: #0b141a; border-color: #00a884; }
-    .btn.primary:hover { background: #06cf9c; }
-    .btn.danger { border-color: #6b2429; color: #ffb3b8; }
-    .add-box {
-      background: #111b21; border: 1px solid #222e35; border-radius: 16px;
-      padding: 20px; max-width: 520px; margin: 0 auto;
+    .telemetry {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
     }
-    .form-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
-    input {
-      flex: 1; min-width: 160px; padding: 10px 12px; border-radius: 10px;
-      border: 1px solid #374852; background: #202c33; color: #e9edef; font-size: 0.9rem;
+    .telemetry-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .dot-green { background: var(--green); }
+    .dot-amber { background: var(--amber); }
+    .dot-muted { background: var(--subtle); }
+    .alert {
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      background: rgba(239, 68, 68, 0.08);
+      color: #fca5a5;
+      padding: 10px 14px;
+      border-radius: 6px;
+      font-size: 13px;
+      margin-bottom: 20px;
+    }
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .section-head h2 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    .count-label {
+      font-size: 12px;
+      color: var(--subtle);
+      font-variant-numeric: tabular-nums;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      margin-bottom: 28px;
+    }
+    .session-item + .session-item {
+      border-top: 1px solid var(--border);
+    }
+    .session-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .session-main {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .session-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .session-name {
+      font-weight: 500;
+      color: var(--text);
+    }
+    .session-sub {
+      font-size: 12px;
+      color: var(--subtle);
+      margin-top: 1px;
+    }
+    .mono, .mono-pill {
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    }
+    .mono-pill {
+      font-size: 12px;
+      color: var(--muted);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 1px 7px;
+      border-radius: 4px;
+    }
+    .session-right {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .status-text {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .row-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .inline-form { margin: 0; }
+    .btn-ghost {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      border-radius: 5px;
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+      transition: border-color 0.12s, color 0.12s, background 0.12s;
+    }
+    .btn-ghost:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+      background: var(--surface-2);
+    }
+    .btn-ghost.danger-text:hover {
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.45);
+      background: rgba(239, 68, 68, 0.08);
+    }
+    .pairing-panel {
+      border-top: 1px solid var(--border);
+      background: #0c0c0e;
+      padding: 18px 16px;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .pairing-panel.compact {
+      padding: 12px 16px;
+    }
+    .qr-img {
+      background: #fff;
+      padding: 8px;
+      border-radius: 6px;
+      display: block;
+    }
+    .panel-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--subtle);
+      margin-bottom: 8px;
+    }
+    .pairing-steps ol {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .pairing-steps li + li {
+      margin-top: 4px;
+    }
+    .pairing-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      padding: 8px 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      display: inline-block;
+      margin-bottom: 8px;
+    }
+    .help-text {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .empty-state {
+      padding: 28px 16px;
+      color: var(--subtle);
+      font-size: 13px;
+      text-align: center;
+    }
+    details.new-session {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    details.new-session summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 12px 16px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+    }
+    details.new-session summary::-webkit-details-marker { display: none; }
+    details.new-session summary:hover { color: var(--text); }
+    details.new-session[open] summary {
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+    }
+    .form-body {
+      padding: 16px;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .field label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .field input {
+      width: 100%;
+      padding: 8px 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--text);
+      font-size: 13px;
+      font-family: inherit;
+      outline: none;
+    }
+    .field input:focus {
+      border-color: var(--border-strong);
+    }
+    .form-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .form-note {
+      font-size: 12px;
+      color: var(--subtle);
+    }
+    .btn-solid {
+      background: var(--text);
+      color: var(--bg);
+      border: 1px solid var(--text);
+      padding: 7px 14px;
+      border-radius: 5px;
+      font-size: 13px;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .btn-solid:hover { opacity: 0.9; }
+    dialog {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 20px;
+      width: 100%;
+      max-width: 380px;
+    }
+    dialog::backdrop {
+      background: rgba(0, 0, 0, 0.65);
+    }
+    dialog h3 {
+      margin: 0 0 6px;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    dialog p {
+      margin: 0 0 14px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .dialog-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 16px;
     }
   </style>
 </head>
 <body>
-  <div class="container">
-    <header>
-      <h1>🎮 ${escapeHtml(config.botName)} — Multi-Appareils</h1>
-      <p class="muted">Stockage : <strong>${scoreRepository.getMode()}</strong> • Appareils actifs : <strong>${devices.filter((d) => d.connected).length}/${devices.length}</strong> (max 5)</p>
-      ${authDenied ? '<p style="color:#ffb3b8;font-weight:600;">🔒 Code admin invalide — action refusée.</p>' : ''}
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <h1>${escapeHtml(config.botName)}</h1>
+        <span>Passerelle WhatsApp</span>
+      </div>
+      <div class="telemetry">
+        <span class="telemetry-item">
+          <span class="dot ${connectedCount > 0 ? 'dot-green' : 'dot-muted'}"></span>
+          ${connectedCount > 0 ? 'En ligne' : 'Hors ligne'}
+        </span>
+        <span>Uptime ${escapeHtml(uptimeLabel)}</span>
+        <span>${escapeHtml(storageLabel)}</span>
+      </div>
     </header>
 
-    <div class="grid">
-      ${cardsHtml.join('\n') || '<div class="card"><p class="muted">Aucun appareil configuré. Ajoute-en un ci-dessous !</p></div>'}
+    ${authDenied ? '<div class="alert">Code d&#39;accès refusé. Vérifiez votre code ou numéro administrateur.</div>' : ''}
+
+    <div class="section-head">
+      <h2>Sessions</h2>
+      <span class="count-label">${connectedCount} active${connectedCount > 1 ? 's' : ''} / ${devices.length} configurée${devices.length > 1 ? 's' : ''}</span>
     </div>
 
-    <div class="add-box">
-      <h2>➕ Ajouter un appareil WhatsApp</h2>
-      <p class="muted">Laisse le numéro vide pour un QR Code, ou indique le numéro international sans + (ex: 2376XXXXXXXX) pour un code à 8 chiffres.</p>
-      <form method="POST" action="/sessions/add" class="form-row">
-        <input type="password" name="adminCode" placeholder="Code admin requis" required />
-        <input type="text" name="label" placeholder="Nom (ex: Téléphone 2)" />
-        <input type="text" name="pairingPhone" placeholder="Numéro optionnel (sans +)" />
-        <button type="submit" class="btn primary">Ajouter</button>
-      </form>
+    <div class="panel">
+      ${rowsHtml.join('\n') || '<div class="empty-state">Aucune session enregistrée.</div>'}
     </div>
+
+    <details class="new-session" ${devices.length === 0 ? 'open' : ''}>
+      <summary>
+        <span>Connecter un nouvel appareil</span>
+        <span class="count-label">Max 5</span>
+      </summary>
+      <form method="POST" action="/sessions/add" class="form-body">
+        <div class="form-grid">
+          <div class="field">
+            <label for="f-label">Nom</label>
+            <input id="f-label" type="text" name="label" placeholder="Secondaire" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="f-phone">Téléphone (optionnel)</label>
+            <input id="f-phone" type="text" name="pairingPhone" placeholder="2376XXXXXXXX" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="f-code">Code d'accès</label>
+            <input id="f-code" type="password" name="adminCode" required autocomplete="current-password" />
+          </div>
+        </div>
+        <div class="form-footer">
+          <span class="form-note">Laissez le téléphone vide pour utiliser un code QR.</span>
+          <button type="submit" class="btn-solid">Ajouter la session</button>
+        </div>
+      </form>
+    </details>
   </div>
+
+  <dialog id="confirm-dialog">
+    <form method="POST" id="confirm-form">
+      <h3 id="confirm-title">Confirmation</h3>
+      <p id="confirm-desc"></p>
+      <div class="field">
+        <label for="confirm-code">Code d'accès administrateur</label>
+        <input id="confirm-code" type="password" name="adminCode" required />
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn-ghost" id="confirm-cancel">Annuler</button>
+        <button type="submit" class="btn-solid">Confirmer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    (function () {
+      const dlg = document.getElementById('confirm-dialog');
+      const form = document.getElementById('confirm-form');
+      const title = document.getElementById('confirm-title');
+      const desc = document.getElementById('confirm-desc');
+      const codeInput = document.getElementById('confirm-code');
+      const cancelBtn = document.getElementById('confirm-cancel');
+
+      document.querySelectorAll('[data-modal-action]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          form.action = btn.getAttribute('data-modal-action');
+          title.textContent = btn.getAttribute('data-modal-title') || 'Confirmation';
+          desc.textContent = btn.getAttribute('data-modal-desc') || '';
+          codeInput.value = '';
+          dlg.showModal();
+          codeInput.focus();
+        });
+      });
+
+      cancelBtn.addEventListener('click', () => dlg.close());
+      dlg.addEventListener('click', (e) => {
+        if (e.target === dlg) dlg.close();
+      });
+    })();
+  </script>
 </body>
 </html>`;
 
@@ -276,7 +697,7 @@ export function startStatusServer(sessionManager) {
 
   const port = config.port;
   server.listen(port, '0.0.0.0', () => {
-    console.log(`🌐 Dashboard Multi-Appareils disponible sur http://0.0.0.0:${port}`);
+    console.log(`Console web disponible sur http://0.0.0.0:${port}`);
   });
 
   return server;

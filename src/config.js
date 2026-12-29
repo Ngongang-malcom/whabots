@@ -18,6 +18,8 @@ export const config = {
   geminiModel: (process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite')
     .trim()
     .replace(/^["']|["']$/g, '')
+    .replace(/^GEMINI_MODEL=/i, '')
+    .replace(/^["']|["']$/g, '')
     .replace(/^models\//i, '')
     .replace(/\s+/g, '')
     .replace(/^gemini-3\.5/i, 'gemini-2.5'),

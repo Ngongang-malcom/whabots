@@ -798,7 +798,7 @@ function renderAppShell({
         </div>
         <nav class="nav-segment" aria-label="Navigation">
           <a href="/" class="nav-seg-item ${activeNav === 'console' ? 'is-active' : ''}" ${activeNav === 'console' ? 'aria-current="page"' : ''}>Console</a>
-          <a href="/jeux" class="nav-seg-item ${activeNav === 'jeux' ? 'is-active' : ''}" ${activeNav === 'jeux' ? 'aria-current="page"' : ''}>40 Jeux</a>
+          <a href="/jeux" class="nav-seg-item ${activeNav === 'jeux' ? 'is-active' : ''}" ${activeNav === 'jeux' ? 'aria-current="page"' : ''}>41 Jeux</a>
         </nav>
       </header>
 
@@ -1206,7 +1206,7 @@ export function startStatusServer(sessionManager) {
 
       const bodyHtml = `
         <div class="page-head">
-          <h1 class="page-title">Catalogue des 40 jeux</h1>
+          <h1 class="page-title">Catalogue des 41 jeux</h1>
           <p class="page-desc">Touchez une commande pour la copier, ou consultez les règles d’un jeu.</p>
         </div>
 
@@ -1304,7 +1304,7 @@ export function startStatusServer(sessionManager) {
       `;
 
       const html = renderAppShell({
-        title: `40 Jeux · ${config.botName} WhaBots`,
+        title: `41 Jeux · ${config.botName} WhaBots`,
         activeNav: 'jeux',
         storageLabel,
         healthLabel: globalHealthText,

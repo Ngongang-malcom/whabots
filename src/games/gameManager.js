@@ -651,7 +651,7 @@ export class GameManager {
     const session = this.sessions.get(groupJid);
     if (!session) {
       return {
-        text: `ℹ️ *Aucune partie en cours* dans ce groupe.\n👉 Tape *aide* pour voir les 40 jeux et en lancer une !`,
+        text: `ℹ️ *Aucune partie en cours* dans ce groupe.\n👉 Tape *aide* pour voir les 41 jeux et en lancer une !`,
         mentions: [],
       };
     }
@@ -696,6 +696,7 @@ export class GameManager {
       des: '🎲 Dés Menteurs',
       pfc: '🥊 Pierre-Feuille-Ciseaux',
       quitte: '🪙 Quitte ou Double',
+      pari: '🎰 Pari de Groupe',
       chrono: '⚡ Chrono Express Hot',
       tournoi: '🏟️ Tournoi à élimination',
     };
@@ -3246,6 +3247,9 @@ export class GameManager {
     if (session.type === 'quitte') {
       return this.extraGames.handleQuitteMessage(session, playerJid, text, messageKey);
     }
+    if (session.type === 'pari') {
+      return this.extraGames.handlePariMessage(session, playerJid, playerName, text, mentionedJids, messageKey);
+    }
 
     if (session.type === 'voa') {
       return this.handleTruthOrDareMove(session, playerJid, playerName, text, mentionedJids, messageKey);
@@ -4143,6 +4147,15 @@ export class GameManager {
 
     this.clearTimers(session);
     this.sessions.delete(groupJid);
+
+    if (stoppedManually && session.type === 'pari' && !session.resolved) {
+      await this.extraGames.refundPariBets(session);
+      await this.sendMessage(
+        groupJid,
+        `🛑 *PARI ARRÊTÉ* — Toutes les mises déjà engagées ont été remboursées !`
+      );
+      return;
+    }
 
     const title = stoppedManually ? '🛑 *PARTIE ARRÊTÉE*' : '🏁 *PARTIE TERMINÉE !*';
 

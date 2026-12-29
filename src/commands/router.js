@@ -211,7 +211,7 @@ function buildHelpMessages(filterRaw = '') {
 
   const msgHot =
     `╭────────────────────────╮\n` +
-    `  🔥 *${config.botName.toUpperCase()} — 40 JEUX (1/4)*\n` +
+    `  🔥 *${config.botName.toUpperCase()} — 41 JEUX (1/4)*\n` +
     `  *JEUX HOT & SOIRÉE 18+* _(13 jeux)_\n` +
     `╰────────────────────────╯\n\n` +
     `1️⃣ 🔥 *Action ou Vérité 18+* — \`${p}voa\` (ou \`${p}1\`)\n` +
@@ -285,6 +285,7 @@ function buildHelpMessages(filterRaw = '') {
     `3️⃣8️⃣ 🎲 *Dés Menteurs* — \`${p}des\` (ou \`${p}38\`) _(min 2 j.)_\n` +
     `3️⃣9️⃣ 🥊 *Pierre-Feuille-Ciseaux* — \`${p}pfc [@ami]\` (ou \`${p}39\`)\n` +
     `4️⃣0️⃣ 🪙 *Quitte ou Double* — \`${p}quitte [mise|tout]\` (ou \`${p}40\`) _(Solo — vrais points)_\n` +
+    `4️⃣1️⃣ 🎰 *Pari de Groupe* — \`${p}pari <mise> [des|@j1 @j2]\` (ou \`${p}41\`) _(Cagnotte PvP)_\n` +
     `1️⃣1️⃣ ❌⭕ *Morpion 1v1 ou Solo* — \`${p}morpion [@ami]\` (ou \`${p}11\`)\n` +
     `1️⃣2️⃣ 🔴🟡 *Puissance 4 1v1 ou Solo* — \`${p}p4 [@ami]\` (ou \`${p}12\`)\n` +
     `2️⃣0️⃣ 🏟️ *Mini-Tournoi Multi-Jeux 1v1* — \`${p}tournoi\` (ou \`${p}20\`)\n` +
@@ -306,7 +307,7 @@ function buildHelpMessages(filterRaw = '') {
     `🎮 *En partie* : \`moi\` (rejoindre) • \`prêt\` (lancer) • \`${p}regles <jeu>\` • \`${p}indice\` • \`${p}skip\` • \`${p}stop\` • \`${p}partie\`\n` +
     `💬 *Avec ${config.botName}* : \`Yuri, <message>\` • \`${p}avis [@ami]\` • \`${p}stickers\`\n\n` +
     `💡 _Filtres rapides : \`aide hot\` • \`aide culture\` • \`aide bluff\` • \`aide profil\`_\n` +
-    `👑 _${config.botName} — 40 JEUX • Créée par *${config.ownerName}*_`;
+    `👑 _${config.botName} — 41 JEUX • Créée par *${config.ownerName}*_`;
 
   if (['1', 'hot', 'soiree', '18', '18+'].includes(key)) return [msgHot];
   if (['2', 'culture', 'quiz', 'mots', 'musique', 'maths'].includes(key)) return [msgCulture];
@@ -402,10 +403,10 @@ export async function handleIncomingMessage({
     if (yuriSticker) {
       const sentOk = await sendSticker(chatJid, yuriSticker);
       if (sentOk === false) {
-        await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 40 jeux !`);
+        await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 41 jeux !`);
       }
     } else {
-      await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 40 jeux !`);
+      await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 41 jeux !`);
     }
     return;
   }
@@ -505,6 +506,7 @@ export async function handleIncomingMessage({
       38: 'des',
       39: 'pfc',
       40: 'quitte',
+      41: 'pari',
     };
     const cmd = numShortcuts[rawCmd] || rawCmd.toLowerCase();
 
@@ -699,6 +701,7 @@ export async function handleIncomingMessage({
       des: 'des', dés: 'des', liarsdice: 'des', desmenteurs: 'des',
       pfc: 'pfc', chifoumi: 'pfc',
       quitte: 'quitte', pileouface: 'quitte', quitteoudouble: 'quitte',
+      pari: 'pari', parier: 'pari', roulette: 'pari',
     };
     const requestedGame = CMD_TO_GAME[cmd];
     const tournoiSub = normalizeText(args[0] || '');
@@ -1231,6 +1234,7 @@ export async function handleIncomingMessage({
       'bac', 'baccalaureat', 'baccalauréat', 'chaine', 'chainedemots', 'bombe', 'labombe',
       'paroles', 'finilesparoles', 'des', 'dés', 'liarsdice', 'desmenteurs',
       'pfc', 'chifoumi', 'quitte', 'pileouface', 'quitteoudouble',
+      'pari', 'parier', 'roulette',
       'defi', 'défi', 'quotidien', 'daily',
       'rejoindre', 'join', 'moi',
       'indice', 'hint', 'skip', 'passer', 'stop', 'arreter',
@@ -1315,7 +1319,7 @@ export async function handleIncomingMessage({
         if (yuriSticker) {
           await sendSticker(chatJid, yuriSticker);
         } else {
-          await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 40 jeux !`);
+          await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 41 jeux !`);
         }
         return;
       }
@@ -1406,6 +1410,9 @@ export async function handleIncomingMessage({
           chifoumi: 'pfc',
           quitte: 'quitte',
           quitteoudouble: 'quitte',
+          pari: 'pari',
+          parier: 'pari',
+          roulette: 'pari',
         };
         const resolved = aliasMap[key];
         if (!resolved) {
@@ -1910,6 +1917,12 @@ export async function handleIncomingMessage({
       case 'pileouface':
       case 'quitteoudouble':
         await gameManager.extraGames.startQuitte(chatJid, groupName, senderJid, senderName, args[0]);
+        return;
+
+      case 'pari':
+      case 'parier':
+      case 'roulette':
+        await gameManager.extraGames.startPari(chatJid, groupName, senderJid, senderName, args, mentionedJids);
         return;
 
       case 'succes':
@@ -2612,6 +2625,7 @@ export async function handleIncomingMessage({
           des: '🎲 Dés Menteurs',
           pfc: '🥊 Pierre-Feuille-Ciseaux',
           quitte: '🪙 Quitte ou Double',
+          pari: '🎰 Pari de Groupe',
         };
 
         // Niveau progressif basé sur l'XP PERMANENT (jamais remis à zéro par les saisons)

@@ -611,7 +611,7 @@ test('Commandes créateur : bloquées pour les autres, autorisées pour 23769304
   const beforeHelpCount = sent.length;
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: 'aide', gameManager, sendMessage });
   assert.equal(sent.length - beforeHelpCount, 4);
-  assert.ok(sent.at(-1).text.includes('40 JEUX'));
+  assert.ok(sent.at(-1).text.includes('41 JEUX'));
 
   const beforeFilterCount = sent.length;
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test', senderJid: randomJid, senderName: 'Autre', text: 'aide hot', gameManager, sendMessage });
@@ -1985,4 +1985,64 @@ test('Dix nouveaux jeux (#31-#40) démarrent, jouent et se terminent proprement'
   // 10. Vérifie que !regles fonctionne pour les nouveaux jeux
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!regles des', gameManager, sendMessage });
   assert.ok(sent.at(-1).text.includes('DÉS MENTEURS'));
+});
+
+test('Pari de Groupe (#41 !pari) : roulette, dés, pronostic duel, partage de cagnotte et remboursement !stop', async () => {
+  scoreRepository.useSupabase = false;
+  const sent = [];
+  const sendMessage = async (jid, text, mentions = []) => {
+    sent.push({ jid, text, mentions });
+  };
+  const gameManager = new GameManager(sendMessage);
+  const groupJid = 'group-pari-41@g.us';
+
+  const p1 = '237611111111@s.whatsapp.net';
+  const p2 = '237622222222@s.whatsapp.net';
+  const p3 = '237633333333@s.whatsapp.net';
+
+  await scoreRepository.adjustPlayerPoints({ groupJid, groupName: 'TestPari', playerJid: p1, playerName: 'Alice', delta: 20 });
+  await scoreRepository.adjustPlayerPoints({ groupJid, groupName: 'TestPari', playerJid: p2, playerName: 'Bob', delta: 20 });
+  await scoreRepository.adjustPlayerPoints({ groupJid, groupName: 'TestPari', playerJid: p3, playerName: 'Chloé', delta: 20 });
+
+  // 1. Roulette (!pari 5) : Alice sur rouge, Bob sur noir -> un gagnant empoche toute la cagnotte (10 pts)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p1, senderName: 'Alice', text: '!pari 5', gameManager, sendMessage });
+  assert.equal(gameManager.sessions.get(groupJid)?.type, 'pari');
+  assert.equal(gameManager.sessions.get(groupJid)?.mode, 'roulette');
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p1, senderName: 'Alice', text: 'rouge', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p2, senderName: 'Bob', text: 'noir', gameManager, sendMessage });
+  assert.equal((await scoreRepository.getPlayerProfile(groupJid, p1)).points, 15);
+  assert.equal((await scoreRepository.getPlayerProfile(groupJid, p2)).points, 15);
+
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p1, senderName: 'Alice', text: 'go', gameManager, sendMessage });
+  assert.equal(gameManager.sessions.get(groupJid), undefined);
+  const b1 = (await scoreRepository.getPlayerProfile(groupJid, p1)).points;
+  const b2 = (await scoreRepository.getPlayerProfile(groupJid, p2)).points;
+  assert.equal(b1 + b2, 40, 'La cagnotte totale doit être intégralement conservée (25 + 15 = 40)');
+  assert.ok((b1 === 25 && b2 === 15) || (b1 === 15 && b2 === 25));
+
+  // 2. Dés (!pari 3 des) + annulation !stop rembourse les parieurs
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p1, senderName: 'Alice', text: '!pari 3 des', gameManager, sendMessage });
+  assert.equal(gameManager.sessions.get(groupJid)?.mode, 'des');
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p3, senderName: 'Chloé', text: 'pair', gameManager, sendMessage });
+  assert.equal((await scoreRepository.getPlayerProfile(groupJid, p3)).points, 17);
+  await gameManager.stopGame(groupJid);
+  assert.equal((await scoreRepository.getPlayerProfile(groupJid, p3)).points, 20, '!stop doit rembourser les mises');
+
+  // 3. Pronostic Duel (!pari 4 @Bob @Chloé)
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'TestPari',
+    senderJid: p1,
+    senderName: 'Alice',
+    text: '!pari 4 @237622222222 @237633333333',
+    mentionedJids: [p2, p3],
+    gameManager,
+    sendMessage,
+  });
+  assert.equal(gameManager.sessions.get(groupJid)?.mode, 'duel');
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p1, senderName: 'Alice', text: '1', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p3, senderName: 'Chloé', text: '2', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p1, senderName: 'Alice', text: 'go', gameManager, sendMessage });
+  assert.equal(gameManager.sessions.get(groupJid), undefined);
+  assert.ok(sent.some((m) => m.text.includes('DUEL DE L\'ARÈNE')));
 });

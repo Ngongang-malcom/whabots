@@ -45,7 +45,7 @@ create table if not exists public.game_history (
     'bouteille', 'compatibilite', 'flag', 'chrono', 'tournoi', 'blindtest', 'justeprix',
     'qpc', 'motus', 'bluff', 'motsinterdits', 'emojimystere', 'cadavre', 'memoire',
     '2verites', 'proces', 'thermo', 'match', 'bac', 'chaine', 'bombe', 'paroles',
-    'des', 'pfc', 'quitte'
+    'des', 'pfc', 'quitte', 'pari'
   )),
   winner_jid text references public.players(jid) on delete set null,
   total_rounds integer not null default 1 check (total_rounds > 0),

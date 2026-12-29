@@ -16,7 +16,7 @@ export const LEAGUE_PERKS = [
     tierIdx: 0,
     name: '🌱 Recrue',
     levels: 'Niv. 1–5',
-    shortPerk: '🎯 Accès aux 40 jeux & Défi quotidien',
+    shortPerk: '🎯 Accès aux 41 jeux & Défi quotidien',
     detail: 'Démarre ton ascension dans tous les jeux du groupe.',
   },
   {

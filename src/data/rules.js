@@ -354,6 +354,14 @@ export const GAME_RULES = {
       'Écris *encaisser* pour sécuriser ta cagnotte ; une erreur et tu perds réellement ta mise.',
     ],
   },
+  pari: {
+    title: '🎰 PARI DE GROUPE',
+    rules: [
+      'Ouvre une table de paris avec vrais points : `!pari 5` (Roulette), `!pari 5 des` (Pair/Impair) ou `!pari 5 @Ami1 @Ami2` (Pronostic Duel).',
+      'Chaque parieur écrit son camp (`rouge`/`noir`, `pair`/`impair`, ou `1`/`2`) pour engager sa mise.',
+      'Clôture au bout de 45s (ou `go` par l’hôte dès 2 parieurs) : les gagnants se partagent 100 % de la cagnotte !',
+    ],
+  },
 };
 
 export function formatRulesMessage(gameKey) {

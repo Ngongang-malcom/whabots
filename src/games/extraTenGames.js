@@ -1371,4 +1371,338 @@ export class ExtraTenGamesController {
     }
     return true;
   }
+
+  // =========================================================================
+  // 41. PARI DE GROUPE (!pari <mise> [roulette|des|@j1 @j2]) — CAGNOTTE PvP
+  // =========================================================================
+  async startPari(groupJid, groupName, hostJid, hostName, args = [], mentionedJids = []) {
+    if (!(await this.gm.ensureGameAllowed(groupJid, 'pari'))) return;
+    if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
+
+    const cleanHost = cleanJid(hostJid);
+    const cleanedMentions = [...new Set((mentionedJids || []).map((j) => cleanJid(j)).filter(Boolean))];
+
+    // Analyse de la mise et du mode (ex: !pari 5, !pari 5 des, !pari 10 @A @B)
+    let stake = 2;
+    let stakeExplicit = false;
+    let mode = 'roulette';
+
+    for (const raw of args || []) {
+      const token = String(raw || '').trim();
+      if (!token || token.startsWith('@')) continue;
+      const norm = normalizeText(token);
+      if (/^\d+$/.test(norm)) {
+        stake = Number.parseInt(norm, 10);
+        stakeExplicit = true;
+      } else if (['des', 'de', 'dice', 'pair', 'impair'].includes(norm)) {
+        mode = 'des';
+      } else if (['roulette', 'rouge', 'noir'].includes(norm)) {
+        mode = 'roulette';
+      }
+    }
+
+    if (cleanedMentions.length >= 2) {
+      mode = 'duel';
+    }
+
+    if (!Number.isFinite(stake) || stake < 1 || stake > 500) {
+      await this.gm.sendMessage(
+        groupJid,
+        `🎰 Mise invalide ! Choisis une mise entre *1* et *500 pts*.\n` +
+          `Exemples : \`!pari 5\`, \`!pari 5 des\` ou \`!pari 10 @Ami1 @Ami2\`.`
+      );
+      return;
+    }
+
+    const duelists = mode === 'duel'
+      ? [
+          { jid: cleanedMentions[0], label: mentionTag(cleanedMentions[0]) },
+          { jid: cleanedMentions[1], label: mentionTag(cleanedMentions[1]) },
+        ]
+      : null;
+
+    const options =
+      mode === 'roulette'
+        ? [
+            { key: 'rouge', label: '🔴 Rouge', aliases: ['rouge', 'r', 'red', '1'] },
+            { key: 'noir', label: '⚫ Noir', aliases: ['noir', 'n', 'black', '2'] },
+          ]
+        : mode === 'des'
+          ? [
+              { key: 'pair', label: '🎲 Pair (2,4,6,8,10,12)', aliases: ['pair', 'p', 'even', '1'] },
+              { key: 'impair', label: '🎲 Impair (3,5,7,9,11)', aliases: ['impair', 'i', 'odd', '2'] },
+            ]
+          : [
+              { key: '1', label: `⚔️ ${duelists[0].label}`, aliases: ['1', duelists[0].jid.split('@')[0]] },
+              { key: '2', label: `⚔️ ${duelists[1].label}`, aliases: ['2', duelists[1].jid.split('@')[0]] },
+            ];
+
+    const session = {
+      type: 'pari',
+      status: 'active',
+      groupJid,
+      groupName,
+      host: { jid: cleanHost, name: hostName },
+      mode,
+      stake,
+      options,
+      duelists,
+      bets: new Map(), // jid -> { jid, name, side, order }
+      betOrder: 0,
+      resolved: false,
+      scores: new Map(),
+      roundActive: true,
+      startedAt: new Date(),
+      roundTimer: null,
+      hintTimer: null,
+      nextRoundTimer: null,
+    };
+
+    this.gm.sessions.set(groupJid, session);
+    session.roundTimer = setTimeout(() => {
+      this.resolvePari(session).catch((err) => console.error('Erreur resolvePari:', err));
+    }, 45_000);
+
+    const modeTitle =
+      mode === 'roulette'
+        ? '🎡 ROULETTE (Rouge vs Noir)'
+        : mode === 'des'
+          ? '🎲 DÉS (Pair vs Impair)'
+          : `⚔️ PRONOSTIC DUEL (${duelists[0].label} vs ${duelists[1].label})`;
+
+    const howToBet =
+      mode === 'roulette'
+        ? `👉 Écris *rouge* ou *noir* pour miser *${stake} pt${stake > 1 ? 's' : ''}* !`
+        : mode === 'des'
+          ? `👉 Écris *pair* ou *impair* pour miser *${stake} pt${stake > 1 ? 's' : ''}* !`
+          : `👉 Écris *1* (pour ${duelists[0].label}) ou *2* (pour ${duelists[1].label}) pour miser *${stake} pt${stake > 1 ? 's' : ''}* !`;
+
+    const mentions = [cleanHost, ...(duelists ? duelists.map((d) => d.jid) : [])];
+    await this.gm.sendMessage(
+      groupJid,
+      `🎰 *PARI DE GROUPE — ${modeTitle}*\n` +
+        `💵 Mise d'entrée : *${stake} pt${stake > 1 ? 's' : ''}*${stakeExplicit ? '' : ' _(par défaut)_'} (vrais points)\n` +
+        `🏆 Les gagnants se partagent *100 % de la cagnotte* des perdants !\n\n` +
+        `${howToBet}\n` +
+        `⏱️ Clôture automatique dans *45s* (ou ${mentionTag(cleanHost)} tape *go* dès qu'il y a au moins 2 parieurs).`,
+      [...new Set(mentions)]
+    );
+  }
+
+  async refundPariBets(session) {
+    if (!session || session.resolved || session.bets.size === 0) return;
+    session.resolved = true;
+    for (const bet of session.bets.values()) {
+      await scoreRepository.adjustPlayerPoints({
+        groupJid: session.groupJid,
+        groupName: session.groupName,
+        playerJid: bet.jid,
+        playerName: bet.name,
+        delta: session.stake,
+      });
+    }
+  }
+
+  async handlePariMessage(session, playerJid, playerName, text, mentionedJids = [], messageKey) {
+    if (!session.roundActive || session.resolved) return false;
+    const clean = cleanJid(playerJid);
+    const norm = normalizeText(text);
+
+    // L'hôte peut clôturer les paris dès qu'il y a au moins 2 parieurs
+    if (clean === session.host.jid && ['go', 'lancer', 'pret', 'tirage', 'clore'].includes(norm)) {
+      if (session.bets.size < 2) {
+        await this.gm.sendMessage(
+          session.groupJid,
+          `🎰 Il faut au moins *2 parieurs* pour lancer le tirage ! (${session.bets.size}/2 actuellement)`
+        );
+        return true;
+      }
+      await this.resolvePari(session);
+      return true;
+    }
+
+    // Détection du camp choisi
+    let chosenOption = null;
+    for (const opt of session.options) {
+      if (opt.aliases.includes(norm)) {
+        chosenOption = opt;
+        break;
+      }
+    }
+    if (!chosenOption && session.mode === 'duel' && mentionedJids?.length > 0) {
+      const m0 = cleanJid(mentionedJids[0]);
+      if (m0 === session.duelists[0].jid) chosenOption = session.options[0];
+      else if (m0 === session.duelists[1].jid) chosenOption = session.options[1];
+    }
+    if (!chosenOption) return false;
+
+    if (session.bets.has(clean)) {
+      await this.gm.reactMessage(session.groupJid, messageKey, '⚠️');
+      return true;
+    }
+
+    // Vérification du solde réel du parieur
+    const profile = await scoreRepository.getPlayerProfile(session.groupJid, clean);
+    const balance = Math.max(0, Number(profile?.points) || 0);
+    if (balance < session.stake) {
+      await this.gm.reactMessage(session.groupJid, messageKey, '❌');
+      await this.gm.sendMessage(
+        session.groupJid,
+        `🎰 ${mentionTag(clean)}, solde insuffisant (*${balance} pt${balance > 1 ? 's' : ''}*) pour miser *${session.stake} pts* !`,
+        [clean]
+      );
+      return true;
+    }
+
+    const after = await scoreRepository.adjustPlayerPoints({
+      groupJid: session.groupJid,
+      groupName: session.groupName,
+      playerJid: clean,
+      playerName,
+      delta: -session.stake,
+    });
+    if (after === null) return true;
+
+    session.betOrder += 1;
+    session.bets.set(clean, {
+      jid: clean,
+      name: playerName,
+      side: chosenOption.key,
+      order: session.betOrder,
+    });
+
+    await this.gm.reactMessage(session.groupJid, messageKey, '🎟️');
+    const totalPot = session.bets.size * session.stake;
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🎟️ ${mentionTag(clean)} mise *${session.stake} pt${session.stake > 1 ? 's' : ''}* sur *${chosenOption.label}* !\n` +
+        `💰 Cagnotte actuelle : *${totalPot} pts* (${session.bets.size} parieur${session.bets.size > 1 ? 's' : ''}).`,
+      [clean]
+    );
+    return true;
+  }
+
+  async resolvePari(session) {
+    if (!this.gm.sessions.has(session.groupJid) || session.resolved) return;
+    this.gm.clearTimers(session);
+    session.roundActive = false;
+
+    const bettors = [...session.bets.values()].sort((a, b) => a.order - b.order);
+    if (bettors.length < 2) {
+      await this.refundPariBets(session);
+      await this.gm.sendMessage(
+        session.groupJid,
+        `🎰 *PARI ANNULÉ* — Pas assez de parieurs (${bettors.length}/2 minimum).\n` +
+          (bettors.length === 1 ? `💰 La mise de ${mentionTag(bettors[0].jid)} a été remboursée.` : ''),
+        bettors.map((b) => b.jid)
+      );
+      await this.gm.finishGame(session.groupJid);
+      return;
+    }
+
+    session.resolved = true;
+    const totalPot = bettors.length * session.stake;
+    let winningSide = '';
+    let resultHeader = '';
+    const extraMentions = [];
+
+    if (session.mode === 'roulette') {
+      const num = Math.floor(Math.random() * 36) + 1; // 1 à 36 (18 rouges, 18 noirs)
+      const isRed = num % 2 === 1;
+      winningSide = isRed ? 'rouge' : 'noir';
+      resultHeader = `🎡 *LA ROULETTE TOURNE...*\nLa bille s'arrête sur le *${num} ${isRed ? '🔴 ROUGE' : '⚫ NOIR'}* !`;
+    } else if (session.mode === 'des') {
+      const d1 = Math.floor(Math.random() * 6) + 1;
+      const d2 = Math.floor(Math.random() * 6) + 1;
+      const sum = d1 + d2;
+      const isEven = sum % 2 === 0;
+      winningSide = isEven ? 'pair' : 'impair';
+      resultHeader = `🎲 *LANCER DES DÉS...*\nRésultat : *${d1} + ${d2} = ${sum}* → *${isEven ? 'PAIR' : 'IMPAIR'}* !`;
+    } else {
+      const [f1, f2] = session.duelists;
+      extraMentions.push(f1.jid, f2.jid);
+      let s1 = 0;
+      let s2 = 0;
+      const log = [];
+      for (let r = 1; r <= 3; r++) {
+        const p1 = Math.floor(Math.random() * 100) + 1;
+        const p2 = Math.floor(Math.random() * 100) + 1;
+        if (p1 >= p2) {
+          s1 += 1;
+          log.push(`• Manche ${r} : ${f1.label} domine (${p1} vs ${p2})`);
+        } else {
+          s2 += 1;
+          log.push(`• Manche ${r} : ${f2.label} domine (${p2} vs ${p1})`);
+        }
+      }
+      winningSide = s1 > s2 ? '1' : '2';
+      const champ = s1 > s2 ? f1 : f2;
+      resultHeader =
+        `⚔️ *DUEL DE L'ARÈNE : ${f1.label} vs ${f2.label}*\n` +
+        `${log.join('\n')}\n` +
+        `🏆 Vainqueur du duel : *${champ.label}* (${s1}-${s2}) !`;
+    }
+
+    const winners = bettors.filter((b) => b.side === winningSide);
+    const losers = bettors.filter((b) => b.side !== winningSide);
+    const mentions = [...new Set([...bettors.map((b) => b.jid), ...extraMentions])];
+
+    if (winners.length === 0) {
+      for (const b of bettors) {
+        await scoreRepository.adjustPlayerPoints({
+          groupJid: session.groupJid,
+          groupName: session.groupName,
+          playerJid: b.jid,
+          playerName: b.name,
+          delta: session.stake,
+        });
+      }
+      await this.gm.sendMessage(
+        session.groupJid,
+        `${resultHeader}\n\n😅 *PERSONNE N'A MISÉ DU BON CÔTÉ !*\n` +
+          `💰 Toutes les mises (*${session.stake} pt${session.stake > 1 ? 's' : ''}* chacun) sont remboursées !`,
+        mentions
+      );
+      await this.gm.finishGame(session.groupJid);
+      return;
+    }
+
+    if (losers.length === 0) {
+      for (const w of winners) {
+        await this.awardPoints(session, w.jid, w.name, session.stake + 1);
+      }
+      await this.gm.sendMessage(
+        session.groupJid,
+        `${resultHeader}\n\n🔥 *CARTON PLEIN ! Tout le monde a gagné !*\n` +
+          `💰 Chacun récupère sa mise (*${session.stake} pts*) + *+1 pt* offert par la maison !`,
+        mentions
+      );
+      await this.gm.finishGame(session.groupJid);
+      return;
+    }
+
+    // Partage intégral de la cagnotte (totalPot) entre les gagnants
+    const baseShare = Math.floor(totalPot / winners.length);
+    const remainder = totalPot % winners.length;
+    const payoutLines = [];
+
+    for (let i = 0; i < winners.length; i++) {
+      const w = winners[i];
+      const payout = baseShare + (i < remainder ? 1 : 0);
+      const net = payout - session.stake;
+      await this.awardPoints(session, w.jid, w.name, payout);
+      payoutLines.push(`• ${mentionTag(w.jid)} : *+${payout} pts* _(gain net : +${net} pt${net > 1 ? 's' : ''})_`);
+    }
+
+    const loserTags = losers.map((l) => mentionTag(l.jid)).join(', ');
+    await this.gm.sendMessage(
+      session.groupJid,
+      `${resultHeader}\n\n` +
+        `💰 *CAGNOTTE TOTALE : ${totalPot} pts*\n` +
+        `🏆 *Gagnants :*\n${payoutLines.join('\n')}\n\n` +
+        `💸 *Perdants (-${session.stake} pt${session.stake > 1 ? 's' : ''}) :* ${loserTags}`,
+      mentions
+    );
+    await this.gm.finishGame(session.groupJid);
+  }
 }

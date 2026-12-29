@@ -27,8 +27,8 @@ function formatUptime(sec) {
   const m = Math.floor((s % 3600) / 60);
   if (d > 0) return `${d}j ${h}h`;
   if (h > 0) return `${h}h ${m}m`;
-  if (m > 0) return `${m}m`;
-  return `${s}s`;
+  if (m > 0) return `${m} min`;
+  return `${s} s`;
 }
 
 function readFormBody(req) {
@@ -47,7 +47,7 @@ function isValidAdminCode(raw = '') {
   const input = String(raw || '').trim();
   if (!input) return false;
   const upper = input.toUpperCase();
-  const claimCode = (process.env.OWNER_CLAIM_CODE || 'YURI237').trim().toUpperCase();
+  const claimCode = (process.env.OWNER_CLAIM_CODE || '').trim().toUpperCase();
   const dashboardPin = (process.env.DASHBOARD_PIN || '').trim().toUpperCase();
   if (claimCode && upper === claimCode) return true;
   if (dashboardPin && upper === dashboardPin) return true;
@@ -136,93 +136,98 @@ export function startStatusServer(sessionManager) {
       const devices = sessionManager.getSessionsStatus();
       const connectedCount = devices.filter((d) => d.connected).length;
       const anyWaiting = devices.some((d) => !d.connected && !d.qrPaused);
-      const storageLabel = scoreRepository.getMode() === 'supabase' ? 'PostgreSQL' : 'Mémoire locale';
+      const storageLabel = scoreRepository.getMode() === 'supabase' ? 'Supabase (PostgreSQL)' : 'Mémoire locale';
       const uptimeLabel = formatUptime(process.uptime());
 
-      const rowsHtml = await Promise.all(
+      const cardsHtml = await Promise.all(
         devices.map(async (dev) => {
           const safeId = escapeHtml(dev.id);
           const actionPathReset = `/sessions/${encodeURIComponent(dev.id)}/reset`;
           const actionPathDelete = `/sessions/${encodeURIComponent(dev.id)}/delete`;
           const phoneFormatted = formatPhone(dev.phoneNumber);
 
-          let dotClass = 'dot-amber';
-          let statusText = 'Initialisation';
-          let detailBlock = '';
+          let pillClass = 'pill-wait';
+          let statusLabel = 'Initialisation';
+          let bodyBlock = '';
 
           if (dev.connected) {
-            dotClass = 'dot-green';
-            statusText = 'Actif';
+            pillClass = 'pill-ok';
+            statusLabel = 'Connecté';
+            bodyBlock = `
+              <p class="card-note">Session active. Envoyez <code>${escapeHtml(config.prefix)}aide</code> dans un groupe activé pour afficher les jeux.</p>
+            `;
           } else if (dev.pairingCode) {
-            dotClass = 'dot-amber';
-            statusText = 'Code requis';
-            detailBlock = `
-              <div class="pairing-panel">
-                <div class="pairing-meta">
-                  <div class="panel-label">Code d'appairage</div>
-                  <div class="pairing-code">${escapeHtml(dev.pairingCode)}</div>
-                  <p class="help-text">Ouvrez WhatsApp sur le téléphone, allez dans Appareils connectés puis Connecter avec un numéro.</p>
-                </div>
+            pillClass = 'pill-wait';
+            statusLabel = 'Code prêt';
+            bodyBlock = `
+              <div class="pair-box">
+                <div class="pair-label">Code à 8 caractères</div>
+                <div class="pair-code">${escapeHtml(dev.pairingCode)}</div>
+                <p class="pair-help">Sur votre téléphone : <strong>WhatsApp → Appareils connectés → Connecter un appareil → Connecter avec le numéro de téléphone</strong>.</p>
               </div>
             `;
           } else if (dev.qr) {
-            dotClass = 'dot-amber';
-            statusText = 'Attente de scan';
+            pillClass = 'pill-wait';
+            statusLabel = 'Attente de scan';
             const dataUrl = await QRCode.toDataURL(dev.qr, {
-              width: 212,
+              width: 220,
               margin: 1,
               color: { dark: '#09090b', light: '#ffffff' },
             });
-            detailBlock = `
-              <div class="pairing-panel">
-                <img src="${dataUrl}" alt="QR WhatsApp" class="qr-img" width="184" height="184" />
-                <div class="pairing-steps">
-                  <div class="panel-label">Connexion par QR</div>
-                  <ol>
-                    <li>Ouvrir WhatsApp sur le téléphone principal</li>
-                    <li>Menu Appareils connectés &gt; Connecter un appareil</li>
-                    <li>Pointer la caméra vers ce code</li>
+            bodyBlock = `
+              <div class="pair-box qr-layout">
+                <img src="${dataUrl}" alt="QR WhatsApp" class="qr-img" width="180" height="180" />
+                <div>
+                  <div class="pair-label">Connexion par QR code</div>
+                  <ol class="pair-steps">
+                    <li>Ouvrez WhatsApp sur le téléphone</li>
+                    <li>Appareils connectés &gt; Connecter un appareil</li>
+                    <li>Scannez ce code avec la caméra</li>
                   </ol>
                 </div>
               </div>
             `;
           } else if (dev.qrPaused) {
-            dotClass = 'dot-muted';
-            statusText = 'En veille';
-            detailBlock = `
-              <div class="pairing-panel compact">
-                <p class="help-text">Génération du QR suspendue après expiration. Cliquez sur <strong>Générer un QR</strong> pour relancer l'appairage.</p>
-              </div>
+            pillClass = 'pill-muted';
+            statusLabel = 'En veille';
+            bodyBlock = `
+              <p class="card-note">L’appairage est en pause après expiration. Cliquez sur <strong>Relancer l’appairage</strong> ci-dessous pour générer un nouveau code.</p>
+            `;
+          } else {
+            bodyBlock = `
+              <p class="card-note">Préparation de la connexion WhatsApp en cours…</p>
             `;
           }
 
           const resetBtnHtml = dev.connected
-            ? `<button type="button" class="btn-ghost" data-modal-action="${actionPathReset}" data-modal-title="Réinitialiser ${escapeHtml(dev.label)}" data-modal-desc="La session WhatsApp actuelle sera déconnectée et un nouveau QR sera généré.">Réinitialiser</button>`
-            : `<form method="POST" action="${actionPathReset}" class="inline-form"><button type="submit" class="btn-ghost">Générer un QR</button></form>`;
+            ? `<button type="button" class="btn-secondary" data-modal-action="${actionPathReset}" data-modal-title="Réinitialiser ${escapeHtml(dev.label)}" data-modal-desc="La session WhatsApp actuelle sera déconnectée pour générer un nouveau code d’appairage.">Réinitialiser</button>`
+            : `<form method="POST" action="${actionPathReset}" class="inline-form"><button type="submit" class="btn-secondary">Relancer l’appairage</button></form>`;
 
           return `
-            <div class="session-item">
-              <div class="session-row">
-                <div class="session-main">
-                  <span class="dot ${dotClass}"></span>
-                  <div>
-                    <div class="session-title">
-                      <span class="session-name">${escapeHtml(dev.label)}</span>
-                      ${phoneFormatted ? `<span class="mono-pill">${escapeHtml(phoneFormatted)}</span>` : ''}
-                    </div>
-                    <div class="session-sub">ID <span class="mono">${safeId}</span></div>
+            <article class="device-card">
+              <div class="device-head">
+                <div>
+                  <h3 class="device-name">${escapeHtml(dev.label)}</h3>
+                  <div class="device-meta">
+                    ${phoneFormatted ? `<span class="device-phone">${escapeHtml(phoneFormatted)}</span>` : '<span class="device-phone muted-text">Numéro non associé</span>'}
+                    <span class="device-id">ID ${safeId}</span>
                   </div>
                 </div>
-                <div class="session-right">
-                  <span class="status-text">${statusText}</span>
-                  <div class="row-actions">
-                    ${resetBtnHtml}
-                    <button type="button" class="btn-ghost danger-text" data-modal-action="${actionPathDelete}" data-modal-title="Supprimer ${escapeHtml(dev.label)}" data-modal-desc="Cette action supprime la session et ses clés locales.">Supprimer</button>
-                  </div>
-                </div>
+                <span class="status-pill ${pillClass}">
+                  <span class="dot"></span>
+                  ${statusLabel}
+                </span>
               </div>
-              ${detailBlock}
-            </div>
+
+              <div class="device-body">
+                ${bodyBlock}
+              </div>
+
+              <div class="device-footer">
+                ${resetBtnHtml}
+                <button type="button" class="btn-danger-ghost" data-modal-action="${actionPathDelete}" data-modal-title="Supprimer ${escapeHtml(dev.label)}" data-modal-desc="Cette action supprime définitivement la session et ses clés locales.">Supprimer</button>
+              </div>
+            </article>
           `;
         })
       );
@@ -235,20 +240,23 @@ export function startStatusServer(sessionManager) {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   ${refreshMeta}
-  <title>${escapeHtml(config.botName)} · Console</title>
+  <title>${escapeHtml(config.botName)} · WhaBots</title>
   <style>
     :root {
-      --bg: #09090b;
-      --surface: #111113;
-      --surface-2: #18181b;
-      --border: #232329;
-      --border-strong: #32323a;
-      --text: #f4f4f5;
-      --muted: #a1a1aa;
-      --subtle: #71717a;
-      --green: #10b981;
+      --bg: #0b0d10;
+      --surface: #13161b;
+      --surface-elevated: #1a1e25;
+      --border: #262b34;
+      --border-strong: #373e4b;
+      --text: #f3f4f6;
+      --text-secondary: #c2c8d2;
+      --text-muted: #9ca3af;
+      --accent: #10b981;
+      --accent-soft: rgba(16, 185, 129, 0.14);
       --amber: #f59e0b;
-      --danger: #ef4444;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --danger: #f87171;
+      --danger-soft: rgba(248, 113, 113, 0.12);
     }
     * { box-sizing: border-box; }
     body {
@@ -256,390 +264,470 @@ export function startStatusServer(sessionManager) {
       background: var(--bg);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-      font-size: 14px;
-      line-height: 1.5;
+      font-size: 15px;
+      line-height: 1.55;
       -webkit-font-smoothing: antialiased;
     }
     .shell {
-      max-width: 780px;
+      max-width: 920px;
       margin: 0 auto;
-      padding: 40px 20px 64px;
+      padding: 28px 20px 64px;
     }
-    .topbar {
+    .header {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      padding-bottom: 20px;
+      padding-bottom: 22px;
       border-bottom: 1px solid var(--border);
-      margin-bottom: 28px;
+      margin-bottom: 24px;
       flex-wrap: wrap;
     }
     .brand {
       display: flex;
-      align-items: baseline;
-      gap: 10px;
+      align-items: center;
+      gap: 14px;
     }
-    .brand h1 {
+    .brand-mark {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .brand-title {
       margin: 0;
-      font-size: 16px;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .brand-sub {
+      margin: 2px 0 0;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+    .status-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+    .stat-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 16px;
+    }
+    .stat-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+    .stat-value {
+      font-size: 15px;
       font-weight: 600;
-      letter-spacing: -0.01em;
-    }
-    .brand span {
-      color: var(--subtle);
-      font-size: 13px;
-    }
-    .telemetry {
+      color: var(--text);
       display: flex;
       align-items: center;
-      gap: 16px;
-      font-size: 12px;
-      color: var(--muted);
+      gap: 8px;
       font-variant-numeric: tabular-nums;
     }
-    .telemetry-item {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
     .dot {
-      width: 7px;
-      height: 7px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
       display: inline-block;
       flex-shrink: 0;
     }
-    .dot-green { background: var(--green); }
-    .dot-amber { background: var(--amber); }
-    .dot-muted { background: var(--subtle); }
+    .dot-ok { background: var(--accent); }
+    .dot-off { background: var(--text-muted); }
     .alert {
-      border: 1px solid rgba(239, 68, 68, 0.35);
-      background: rgba(239, 68, 68, 0.08);
-      color: #fca5a5;
-      padding: 10px 14px;
-      border-radius: 6px;
-      font-size: 13px;
-      margin-bottom: 20px;
+      border: 1px solid rgba(248, 113, 113, 0.4);
+      background: var(--danger-soft);
+      color: #fecaca;
+      padding: 12px 16px;
+      border-radius: 8px;
+      font-size: 14px;
+      margin-bottom: 22px;
     }
     .section-head {
       display: flex;
-      align-items: center;
+      align-items: baseline;
       justify-content: space-between;
-      margin-bottom: 10px;
+      gap: 12px;
+      margin-bottom: 12px;
     }
-    .section-head h2 {
+    .section-title {
       margin: 0;
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--muted);
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
     }
-    .count-label {
-      font-size: 12px;
-      color: var(--subtle);
+    .section-sub {
+      font-size: 13px;
+      color: var(--text-muted);
       font-variant-numeric: tabular-nums;
     }
-    .panel {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      overflow: hidden;
+    .devices-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 16px;
       margin-bottom: 28px;
     }
-    .session-item + .session-item {
-      border-top: 1px solid var(--border);
-    }
-    .session-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 14px 16px;
-      gap: 16px;
-      flex-wrap: wrap;
-    }
-    .session-main {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-    .session-title {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .session-name {
-      font-weight: 500;
-      color: var(--text);
-    }
-    .session-sub {
-      font-size: 12px;
-      color: var(--subtle);
-      margin-top: 1px;
-    }
-    .mono, .mono-pill {
-      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-    }
-    .mono-pill {
-      font-size: 12px;
-      color: var(--muted);
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      padding: 1px 7px;
-      border-radius: 4px;
-    }
-    .session-right {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-    }
-    .status-text {
-      font-size: 12px;
-      color: var(--muted);
-    }
-    .row-actions {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .inline-form { margin: 0; }
-    .btn-ghost {
-      background: transparent;
-      color: var(--muted);
-      border: 1px solid var(--border);
-      padding: 5px 10px;
-      border-radius: 5px;
-      font-size: 12px;
-      font-family: inherit;
-      cursor: pointer;
-      transition: border-color 0.12s, color 0.12s, background 0.12s;
-    }
-    .btn-ghost:hover {
-      color: var(--text);
-      border-color: var(--border-strong);
-      background: var(--surface-2);
-    }
-    .btn-ghost.danger-text:hover {
-      color: #fca5a5;
-      border-color: rgba(239, 68, 68, 0.45);
-      background: rgba(239, 68, 68, 0.08);
-    }
-    .pairing-panel {
-      border-top: 1px solid var(--border);
-      background: #0c0c0e;
-      padding: 18px 16px;
-      display: flex;
-      align-items: center;
-      gap: 20px;
-      flex-wrap: wrap;
-    }
-    .pairing-panel.compact {
-      padding: 12px 16px;
-    }
-    .qr-img {
-      background: #fff;
-      padding: 8px;
-      border-radius: 6px;
-      display: block;
-    }
-    .panel-label {
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--subtle);
-      margin-bottom: 8px;
-    }
-    .pairing-steps ol {
-      margin: 0;
-      padding-left: 18px;
-      color: var(--muted);
-      font-size: 13px;
-    }
-    .pairing-steps li + li {
-      margin-top: 4px;
-    }
-    .pairing-code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 22px;
-      font-weight: 600;
-      letter-spacing: 0.14em;
-      padding: 8px 12px;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      display: inline-block;
-      margin-bottom: 8px;
-    }
-    .help-text {
-      margin: 0;
-      color: var(--muted);
-      font-size: 13px;
-    }
-    .empty-state {
-      padding: 28px 16px;
-      color: var(--subtle);
-      font-size: 13px;
-      text-align: center;
-    }
-    details.new-session {
+    .device-card {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
     }
-    details.new-session summary {
-      list-style: none;
-      cursor: pointer;
-      padding: 12px 16px;
+    .device-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 18px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .device-name {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .device-meta {
+      margin-top: 4px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
       font-size: 13px;
+    }
+    .device-phone {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--text-secondary);
       font-weight: 500;
-      color: var(--muted);
+    }
+    .muted-text {
+      font-family: inherit;
+      color: var(--text-muted);
+      font-weight: 400;
+    }
+    .device-id {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .pill-ok { background: var(--accent-soft); color: #6ee7b7; }
+    .pill-ok .dot { background: var(--accent); }
+    .pill-wait { background: var(--amber-soft); color: #fcd34d; }
+    .pill-wait .dot { background: var(--amber); }
+    .pill-muted { background: var(--surface-elevated); color: var(--text-secondary); }
+    .pill-muted .dot { background: var(--text-muted); }
+    .device-body {
+      padding: 16px 18px;
+      flex: 1;
+    }
+    .card-note {
+      margin: 0;
+      font-size: 14px;
+      color: var(--text-secondary);
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      padding: 1px 6px;
+      border-radius: 4px;
+      color: var(--text);
+      font-size: 13px;
+    }
+    .pair-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+    }
+    .qr-layout {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .qr-img {
+      background: #ffffff;
+      padding: 8px;
+      border-radius: 8px;
+      display: block;
+    }
+    .pair-label {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+    .pair-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      color: var(--text);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 10px 14px;
+      display: inline-block;
+      margin-bottom: 10px;
+    }
+    .pair-help {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+    .pair-steps {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--text-secondary);
+      font-size: 13.5px;
+    }
+    .pair-steps li + li { margin-top: 4px; }
+    .device-footer {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      user-select: none;
+      gap: 10px;
     }
-    details.new-session summary::-webkit-details-marker { display: none; }
-    details.new-session summary:hover { color: var(--text); }
-    details.new-session[open] summary {
-      border-bottom: 1px solid var(--border);
+    .inline-form { margin: 0; }
+    button {
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .btn-secondary {
+      background: var(--surface-elevated);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      padding: 8px 14px;
+      min-height: 38px;
+      border-radius: 7px;
+      font-size: 13.5px;
+      font-weight: 500;
+    }
+    .btn-secondary:hover { background: #232933; }
+    .btn-danger-ghost {
+      background: transparent;
+      color: var(--text-muted);
+      border: 1px solid transparent;
+      padding: 8px 12px;
+      min-height: 38px;
+      border-radius: 7px;
+      font-size: 13.5px;
+      font-weight: 500;
+    }
+    .btn-danger-ghost:hover {
+      color: var(--danger);
+      background: var(--danger-soft);
+      border-color: rgba(248, 113, 113, 0.35);
+    }
+    .connect-panel {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .connect-header {
+      margin-bottom: 16px;
+    }
+    .connect-header h2 {
+      margin: 0 0 4px;
+      font-size: 16px;
+      font-weight: 600;
       color: var(--text);
     }
-    .form-body {
-      padding: 16px;
+    .connect-header p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--text-secondary);
     }
     .form-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      gap: 12px;
-      margin-bottom: 14px;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
     }
     .field label {
       display: block;
-      font-size: 12px;
-      color: var(--muted);
-      margin-bottom: 5px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
     }
     .field input {
       width: 100%;
-      padding: 8px 10px;
+      min-height: 42px;
+      padding: 9px 12px;
       background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 5px;
+      border: 1px solid var(--border-strong);
+      border-radius: 7px;
       color: var(--text);
-      font-size: 13px;
+      font-size: 14px;
       font-family: inherit;
       outline: none;
     }
-    .field input:focus {
-      border-color: var(--border-strong);
-    }
-    .form-footer {
+    .field input::placeholder { color: var(--text-muted); }
+    .field input:focus { border-color: var(--accent); }
+    .form-actions {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
       flex-wrap: wrap;
     }
-    .form-note {
-      font-size: 12px;
-      color: var(--subtle);
-    }
-    .btn-solid {
-      background: var(--text);
-      color: var(--bg);
-      border: 1px solid var(--text);
-      padding: 7px 14px;
-      border-radius: 5px;
+    .form-hint {
       font-size: 13px;
-      font-weight: 500;
-      font-family: inherit;
-      cursor: pointer;
+      color: var(--text-muted);
     }
-    .btn-solid:hover { opacity: 0.9; }
+    .btn-primary {
+      background: var(--accent);
+      color: #052e22;
+      border: 1px solid var(--accent);
+      padding: 10px 18px;
+      min-height: 42px;
+      border-radius: 7px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .btn-primary:hover { filter: brightness(1.06); }
+    .empty-card {
+      background: var(--surface);
+      border: 1px dashed var(--border-strong);
+      border-radius: 12px;
+      padding: 28px 20px;
+      text-align: center;
+      color: var(--text-secondary);
+      margin-bottom: 24px;
+    }
     dialog {
       background: var(--surface);
       color: var(--text);
       border: 1px solid var(--border-strong);
-      border-radius: 8px;
-      padding: 20px;
-      width: 100%;
-      max-width: 380px;
+      border-radius: 12px;
+      padding: 22px;
+      width: calc(100% - 32px);
+      max-width: 400px;
     }
-    dialog::backdrop {
-      background: rgba(0, 0, 0, 0.65);
-    }
-    dialog h3 {
-      margin: 0 0 6px;
-      font-size: 15px;
-      font-weight: 600;
-    }
-    dialog p {
-      margin: 0 0 14px;
-      font-size: 13px;
-      color: var(--muted);
-    }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+    dialog h3 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+    dialog p { margin: 0 0 16px; font-size: 14px; color: var(--text-secondary); }
     .dialog-actions {
       display: flex;
       justify-content: flex-end;
-      gap: 8px;
-      margin-top: 16px;
+      gap: 10px;
+      margin-top: 18px;
+    }
+    @media (max-width: 680px) {
+      .shell { padding: 20px 14px 48px; }
+      .status-strip { grid-template-columns: 1fr; }
+      .form-grid { grid-template-columns: 1fr; }
+      .devices-grid { grid-template-columns: 1fr; }
+      .btn-primary { width: 100%; }
     }
   </style>
 </head>
 <body>
   <div class="shell">
-    <header class="topbar">
+    <header class="header">
       <div class="brand">
-        <h1>${escapeHtml(config.botName)}</h1>
-        <span>Passerelle WhatsApp</span>
-      </div>
-      <div class="telemetry">
-        <span class="telemetry-item">
-          <span class="dot ${connectedCount > 0 ? 'dot-green' : 'dot-muted'}"></span>
-          ${connectedCount > 0 ? 'En ligne' : 'Hors ligne'}
-        </span>
-        <span>Uptime ${escapeHtml(uptimeLabel)}</span>
-        <span>${escapeHtml(storageLabel)}</span>
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" stroke="#10b981" stroke-width="1.8"/>
+            <path d="M7.5 8.5L12 13.5L16.5 8.5" stroke="#f3f4f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M12 13.5V17.2" stroke="#10b981" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">${escapeHtml(config.botName)} · WhaBots</h1>
+          <p class="brand-sub">Console d’animation WhatsApp — 40 jeux de groupe</p>
+        </div>
       </div>
     </header>
 
-    ${authDenied ? '<div class="alert">Code d&#39;accès refusé. Vérifiez votre code ou numéro administrateur.</div>' : ''}
+    <section class="status-strip" aria-label="État du service">
+      <div class="stat-box">
+        <div class="stat-label">Connexion WhatsApp</div>
+        <div class="stat-value">
+          <span class="dot ${connectedCount > 0 ? 'dot-ok' : 'dot-off'}"></span>
+          ${connectedCount > 0 ? `${connectedCount} appareil${connectedCount > 1 ? 's' : ''} actif${connectedCount > 1 ? 's' : ''}` : 'Aucun appareil connecté'}
+        </div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Durée de fonctionnement</div>
+        <div class="stat-value">${escapeHtml(uptimeLabel)}</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Stockage des données</div>
+        <div class="stat-value">${escapeHtml(storageLabel)}</div>
+      </div>
+    </section>
+
+    ${authDenied ? '<div class="alert">Code d’accès refusé. Vérifiez votre code ou numéro administrateur.</div>' : ''}
 
     <div class="section-head">
-      <h2>Sessions</h2>
-      <span class="count-label">${connectedCount} active${connectedCount > 1 ? 's' : ''} / ${devices.length} configurée${devices.length > 1 ? 's' : ''}</span>
+      <h2 class="section-title">Appareils enregistrés</h2>
+      <span class="section-sub">${devices.length} / 5 maximum</span>
     </div>
 
-    <div class="panel">
-      ${rowsHtml.join('\n') || '<div class="empty-state">Aucune session enregistrée.</div>'}
-    </div>
+    ${
+      devices.length > 0
+        ? `<div class="devices-grid">${cardsHtml.join('\n')}</div>`
+        : '<div class="empty-card">Aucun appareil configuré pour le moment. Utilisez le formulaire ci-dessous pour connecter votre WhatsApp.</div>'
+    }
 
-    <details class="new-session" ${devices.length === 0 ? 'open' : ''}>
-      <summary>
-        <span>Connecter un nouvel appareil</span>
-        <span class="count-label">Max 5</span>
-      </summary>
-      <form method="POST" action="/sessions/add" class="form-body">
+    <section class="connect-panel" aria-labelledby="connect-title">
+      <div class="connect-header">
+        <h2 id="connect-title">Connecter un nouvel appareil</h2>
+        <p>Indiquez votre numéro WhatsApp pour recevoir un <strong>code à 8 chiffres</strong> utilisable sur un seul téléphone, ou laissez le champ vide pour générer un <strong>QR code</strong>.</p>
+      </div>
+      <form method="POST" action="/sessions/add">
         <div class="form-grid">
           <div class="field">
-            <label for="f-label">Nom</label>
-            <input id="f-label" type="text" name="label" placeholder="Secondaire" autocomplete="off" />
+            <label for="f-label">Nom de l’appareil</label>
+            <input id="f-label" type="text" name="label" placeholder="Ex : Appareil 1" autocomplete="off" />
           </div>
           <div class="field">
-            <label for="f-phone">Téléphone (optionnel)</label>
+            <label for="f-phone">Téléphone (code à 8 chiffres)</label>
             <input id="f-phone" type="text" name="pairingPhone" placeholder="2376XXXXXXXX" autocomplete="off" />
           </div>
           <div class="field">
-            <label for="f-code">Code d'accès</label>
-            <input id="f-code" type="password" name="adminCode" required autocomplete="current-password" />
+            <label for="f-code">Code d’accès admin</label>
+            <input id="f-code" type="password" name="adminCode" placeholder="Code ou numéro admin" required autocomplete="current-password" />
           </div>
         </div>
-        <div class="form-footer">
-          <span class="form-note">Laissez le téléphone vide pour utiliser un code QR.</span>
-          <button type="submit" class="btn-solid">Ajouter la session</button>
+        <div class="form-actions">
+          <span class="form-hint">Format international sans <code>+</code> (ex. <code>237652624051</code>).</span>
+          <button type="submit" class="btn-primary">Connecter l’appareil</button>
         </div>
       </form>
-    </details>
+    </section>
   </div>
 
   <dialog id="confirm-dialog">
@@ -647,12 +735,12 @@ export function startStatusServer(sessionManager) {
       <h3 id="confirm-title">Confirmation</h3>
       <p id="confirm-desc"></p>
       <div class="field">
-        <label for="confirm-code">Code d'accès administrateur</label>
+        <label for="confirm-code">Code d’accès administrateur</label>
         <input id="confirm-code" type="password" name="adminCode" required />
       </div>
       <div class="dialog-actions">
-        <button type="button" class="btn-ghost" id="confirm-cancel">Annuler</button>
-        <button type="submit" class="btn-solid">Confirmer</button>
+        <button type="button" class="btn-secondary" id="confirm-cancel">Annuler</button>
+        <button type="submit" class="btn-primary">Confirmer</button>
       </div>
     </form>
   </dialog>

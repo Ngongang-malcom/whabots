@@ -2129,6 +2129,12 @@ test('Commande !quitter : un joueur quitte une partie en cours sans arrêter le 
   assert.equal(gameManager.sessions.get(groupJid)?.type, 'chaine');
   assert.equal(session.alive.length, 2);
   assert.ok(!session.alive.some((p) => p.jid === leavingPlayer.jid));
+
+  // 1b. Un nouveau joueur (p4) rejoint la partie de Chaîne en cours via !rejoindre !
+  const p4 = '237694444444@s.whatsapp.net';
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p4, senderName: 'David', text: '!rejoindre', gameManager, sendMessage });
+  assert.equal(session.alive.length, 3);
+  assert.ok(session.alive.some((p) => p.jid === p4));
   await gameManager.stopGame(groupJid);
 
   // 2. Jeu ouvert (!quiz) : !quitter ne ferme pas la partie

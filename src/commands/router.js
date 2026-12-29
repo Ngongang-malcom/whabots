@@ -270,7 +270,7 @@ function buildHelpMessages(filterRaw = '') {
   const msgUtils =
     `⚙️ *COMMANDES UTILES (4/4)*\n\n` +
     `🎮 *Pendant un jeu* :\n` +
-    `• \`moi\` — Rejoindre une partie\n` +
+    `• \`moi\` ou \`${p}rejoindre\` — Entrer dans une partie (même en cours)\n` +
     `• \`prêt\` — Démarrer la partie\n` +
     `• \`${p}regles quiz\` — Lire les règles d'un jeu\n` +
     `• \`${p}indice\` • \`${p}skip\` • \`${p}quitter\` (partir sans arrêter) • \`${p}stop\`\n\n` +

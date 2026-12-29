@@ -2223,50 +2223,140 @@ export class GameManager {
 
   async joinTruthOrDare(groupJid, playerJid, playerName, playerAltJid = '', explicitGender = null) {
     const session = this.sessions.get(groupJid);
-    if (!session || !LOBBY_GAME_TYPES.has(session.type)) {
+    const clean = String(playerJid || '').replace(/:\d+@/, '@');
+    const dmJid = String(playerAltJid || clean || '').replace(/:\d+@/, '@');
+
+    if (!session) {
       await this.sendMessage(
         groupJid,
-        `ℹ️ Aucune partie à inscription en cours. Lance *${config.prefix}voa*, *${config.prefix}lg*, *${config.prefix}jenaijamais*, *${config.prefix}quiest* ou *${config.prefix}kmk* !`
+        `ℹ️ Aucune partie en cours dans ce groupe. Tape *aide* pour en lancer une !`
       );
       return false;
     }
 
-    if ((session.type === 'loupgarou' || session.type === 'infiltre') && session.status === 'active') {
+    // 1. Jeux ouverts à tout le groupe (pas besoin d'inscription)
+    const openGames = new Set([
+      'quiz', 'devinette', 'pendu', 'anagramme', 'calcul', 'blindtest', 'justeprix',
+      'motus', 'emojimystere', 'memoire', '2verites', 'bac', 'paroles',
+      'tupreferes', 'flag',
+    ]);
+    if (openGames.has(session.type)) {
       await this.sendMessage(
         groupJid,
-        `⚠️ ${mentionTag(playerJid)}, cette partie a déjà commencé ! Rejoins la prochaine manche.`,
-        [playerJid]
+        `🎉 Bienvenue ${mentionTag(clean)} ! Ce jeu est ouvert à tout le monde : envoie directement tes réponses dans le groupe !`,
+        [clean]
       );
       return true;
+    }
+
+    // 2. Jeux 1v1 ou solo déjà complets
+    if (['morpion', 'puissance4', 'pfc', 'quitte'].includes(session.type)) {
+      await this.sendMessage(
+        groupJid,
+        `ℹ️ ${mentionTag(clean)}, cette partie est un jeu solo ou 1v1 déjà en cours ! Tu pourras jouer la suivante.`,
+        [clean]
+      );
+      return true;
+    }
+
+    // 3. Pari de groupe : il suffit de miser son camp
+    if (session.type === 'pari') {
+      if (session.mode === 'vs' || session.phase === 'duel_playing') {
+        await this.sendMessage(
+          groupJid,
+          `⚔️ ${mentionTag(clean)}, le duel est déjà lancé ! Tu pourras participer au prochain pari.`,
+          [clean]
+        );
+      } else {
+        await this.sendMessage(
+          groupJid,
+          `🎟️ ${mentionTag(clean)}, les paris sont ouverts ! Écris simplement ton camp (*rouge*/*noir*, *pair*/*impair* ou *1*/*2*) pour entrer avec ta mise.`,
+          [clean]
+        );
+      }
+      return true;
+    }
+
+    if (!LOBBY_GAME_TYPES.has(session.type) && !Array.isArray(session.participants) && !Array.isArray(session.players) && !Array.isArray(session.alive)) {
+      await this.sendMessage(
+        groupJid,
+        `ℹ️ Aucune partie à inscription en cours. Lance *${config.prefix}voa*, *${config.prefix}lg*, *${config.prefix}chaine* ou *${config.prefix}kmk* !`
+      );
+      return false;
     }
 
     const isHot = HOT_GENDER_GAMES.has(session.type);
     if (explicitGender) {
-      this.playerGenders.set(playerJid, explicitGender);
+      this.playerGenders.set(clean, explicitGender);
     }
 
-    const existing = session.participants.find((p) => p.jid === playerJid);
-    if (existing) {
-      if (isHot && explicitGender) {
+    if (!Array.isArray(session.participants)) session.participants = [];
+
+    const alreadyIn =
+      session.participants.some((p) => p.jid === clean) ||
+      (Array.isArray(session.players) && session.players.some((p) => p.jid === clean)) ||
+      (Array.isArray(session.alive) && session.alive.some((p) => p.jid === clean));
+
+    if (alreadyIn) {
+      const existing = session.participants.find((p) => p.jid === clean);
+      if (isHot && explicitGender && existing) {
         existing.gender = explicitGender;
         await this.sendMessage(
           groupJid,
-          `✅ ${mentionTag(playerJid)}, ton sexe est enregistré : *${explicitGender === 'H' ? 'Homme ♂️' : 'Femme ♀️'}* !`,
-          [playerJid]
+          `✅ ${mentionTag(clean)}, ton sexe est enregistré : *${explicitGender === 'H' ? 'Homme ♂️' : 'Femme ♀️'}* !`,
+          [clean]
         );
         return true;
       }
+      const total = Math.max(session.participants.length, session.players?.length || 0, session.alive?.length || 0);
       await this.sendMessage(
         groupJid,
-        `ℹ️ ${mentionTag(playerJid)}, tu es déjà inscrit(e) dans la partie ! (${session.participants.length} joueur${session.participants.length > 1 ? 's' : ''})`,
-        [playerJid]
+        `ℹ️ ${mentionTag(clean)}, tu es déjà dans la partie ! (${total} joueur${total > 1 ? 's' : ''})`,
+        [clean]
       );
       return true;
     }
 
-    const dmJid = String(playerAltJid || playerJid || '').replace(/:\d+@/, '@');
-    const resolvedGender = explicitGender || this.playerGenders.get(playerJid) || null;
-    session.participants.push({ jid: playerJid, dmJid, name: playerName, gender: resolvedGender });
+    const resolvedGender = explicitGender || this.playerGenders.get(clean) || null;
+    const newEntry = { jid: clean, dmJid, name: playerName, gender: resolvedGender };
+
+    // Ajout dans les listes utilisées par la partie (en salle d'attente OU en cours de partie !)
+    session.participants.push(newEntry);
+
+    if (session.status === 'active') {
+      if (session.type === 'loupgarou' && Array.isArray(session.players)) {
+        session.players.push({ ...newEntry, role: 'villageois', alive: true });
+        await this.sendMessage(
+          dmJid,
+          `🐺 Tu rejoins la partie de *Loup-Garou* en cours ! Ton rôle secret : *Villageois* 👨‍🌾. Démasque les loups !`
+        ).catch(() => {});
+      } else if (session.type === 'infiltre' && Array.isArray(session.players)) {
+        session.players.push({ ...newEntry, role: 'civil', alive: true });
+        if (session.civilWord) {
+          await this.sendMessage(
+            dmJid,
+            `🕵️‍♂️ Tu rejoins *L'Infiltré* en cours ! Tu es *Civil* — ton mot secret est : *${session.civilWord}*.`
+          ).catch(() => {});
+        }
+      } else {
+        if (Array.isArray(session.players) && !session.players.some((p) => p.jid === clean)) {
+          session.players.push({ ...newEntry, alive: true });
+        }
+        if (Array.isArray(session.alive) && !session.alive.some((p) => p.jid === clean)) {
+          if (session.type === 'des') {
+            const dice = [1, 2, 3].map(() => Math.floor(Math.random() * 6) + 1);
+            session.alive.push({ ...newEntry, dice });
+            await this.sendMessage(dmJid, `🎲 Tu rejoins *Dés Menteurs* ! Tes 3 dés secrets : *${dice.join(' - ')}*`).catch(() => {});
+          } else {
+            session.alive.push({ ...newEntry });
+          }
+        }
+        if (Array.isArray(session.qualifPlayers) && !session.qualifPlayers.some((p) => p.jid === clean)) {
+          session.qualifPlayers.push({ ...newEntry });
+        }
+      }
+    }
+
     if (session.status === 'waiting_ready') {
       this.resetLobbyTimer(
         session,
@@ -2274,12 +2364,20 @@ export class GameManager {
         `⏰ Partie annulée : démarrage non confirmé après 10 min d'inactivité.`
       );
     }
-    const count = session.participants.length;
+    const activeList =
+      session.status === 'active'
+        ? (Array.isArray(session.alive) && session.alive.length > 0
+            ? session.alive
+            : Array.isArray(session.players) && session.players.length > 0
+              ? session.players
+              : session.participants)
+        : session.participants;
+    const count = activeList.length;
     const minP = session.minPlayers || 2;
     const missing = Math.max(0, minP - count);
     const genderAsk =
       isHot && !resolvedGender
-        ? `\n👉 ${mentionTag(playerJid)}, précise ton sexe en tapant *\`H\`* (homme ♂️) ou *\`F\`* (femme ♀️) !`
+        ? `\n👉 ${mentionTag(clean)}, précise ton sexe en tapant *\`H\`* (homme ♂️) ou *\`F\`* (femme ♀️) !`
         : '';
     const readyHint =
       count >= minP
@@ -2300,8 +2398,25 @@ export class GameManager {
       qpc: 'Questions pour un Champion 🏆',
       bluff: 'Duel de Bluff 🎭',
       tournoi: 'le Tournoi 🏟️',
+      chaine: 'Chaîne de Mots 🔗',
+      bombe: 'La Bombe 💣',
+      des: 'Dés Menteurs 🎲',
+      proces: 'Le Procès Hot ⚖️',
+      thermo: 'Thermomètre du Désir 🌡️',
+      match: 'Match Secret 💘',
+      cadavre: 'Cadavre Exquis 📖',
+      motsinterdits: 'Mots Interdits 🚫',
     };
     const label = gameNames[session.type] || 'la partie';
+
+    if (session.status === 'active') {
+      await this.sendMessage(
+        groupJid,
+        `🎉 ${mentionTag(clean)} entre dans ${label} en cours ! (*${count} joueurs* en lice)${genderAsk}`,
+        [clean]
+      );
+      return true;
+    }
 
     const list = session.participants
       .map((p, idx) => `${idx + 1}. ${mentionTag(p.jid)}${isHot ? genderBadge(p.gender) : ''}`)
@@ -2309,10 +2424,10 @@ export class GameManager {
 
     await this.sendMessage(
       groupJid,
-      `✅ ${mentionTag(playerJid)} a rejoint ${label} !\n\n` +
+      `✅ ${mentionTag(clean)} a rejoint ${label} !\n\n` +
         `👥 *Inscrits (${count}) :*\n${list}` +
         genderAsk +
-        (session.status === 'waiting_ready' ? readyHint : ''),
+        readyHint,
       session.participants.map((p) => p.jid)
     );
     return true;

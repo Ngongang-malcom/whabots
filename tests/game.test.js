@@ -2028,7 +2028,9 @@ test('Pari de Groupe (#41 !pari) : roulette, dés, pronostic duel, partage de ca
   await gameManager.stopGame(groupJid);
   assert.equal((await scoreRepository.getPlayerProfile(groupJid, p3)).points, 20, '!stop doit rembourser les mises');
 
-  // 3. Pronostic Duel (!pari 4 @Bob @Chloé)
+  // 3. Pronostic Duel (!pari 4 @Bob @Chloé) -> lance un VRAI duel Bo3 entre Bob et Chloé
+  const p1BeforeDuel = (await scoreRepository.getPlayerProfile(groupJid, p1)).points;
+  const p3BeforeDuel = (await scoreRepository.getPlayerProfile(groupJid, p3)).points;
   await handleIncomingMessage({
     chatJid: groupJid,
     groupName: 'TestPari',
@@ -2039,12 +2041,22 @@ test('Pari de Groupe (#41 !pari) : roulette, dés, pronostic duel, partage de ca
     gameManager,
     sendMessage,
   });
-  assert.equal(gameManager.sessions.get(groupJid)?.mode, 'duel');
+  const duelBetSession = gameManager.sessions.get(groupJid);
+  assert.equal(duelBetSession?.mode, 'duel');
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p1, senderName: 'Alice', text: '1', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p3, senderName: 'Chloé', text: '2', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p1, senderName: 'Alice', text: 'go', gameManager, sendMessage });
+  assert.equal(duelBetSession.phase, 'duel_playing');
+  assert.ok(sent.some((m) => m.text.includes('PLACE AU VRAI DUEL')));
+
+  // Bob (camp 1) bat Chloé en 2 manches réelles -> Alice (qui a parié sur 1) rafle les 8 pts (+4 net), Chloé perd 4 pts
+  const dAns1 = duelBetSession.currentRound.answer;
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p2, senderName: 'Bob', text: dAns1, gameManager, sendMessage });
+  const dAns2 = duelBetSession.currentRound.answer;
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p2, senderName: 'Bob', text: dAns2, gameManager, sendMessage });
   assert.equal(gameManager.sessions.get(groupJid), undefined);
-  assert.ok(sent.some((m) => m.text.includes('DUEL DE L\'ARÈNE')));
+  assert.equal((await scoreRepository.getPlayerProfile(groupJid, p1)).points, p1BeforeDuel + 4);
+  assert.equal((await scoreRepository.getPlayerProfile(groupJid, p3)).points, p3BeforeDuel - 4);
 
   // 4. Duel à Mise 1v1 (!duel 6 @Bob) : Bob accepte, Alice gagne 2 manches et rafle +6 pts nets à Bob
   const balAliceBefore = (await scoreRepository.getPlayerProfile(groupJid, p1)).points;

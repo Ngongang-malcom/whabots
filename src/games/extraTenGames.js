@@ -1582,7 +1582,7 @@ export class ExtraTenGamesController {
 
   async handlePariMessage(session, playerJid, playerName, text, mentionedJids = [], messageKey) {
     if (!session.roundActive || session.resolved) return false;
-    if (session.mode === 'vs') {
+    if (session.mode === 'vs' || session.phase === 'duel_playing') {
       return this.handlePariVsMessage(session, playerJid, playerName, text, messageKey);
     }
     const clean = cleanJid(playerJid);
@@ -1680,49 +1680,54 @@ export class ExtraTenGamesController {
       return;
     }
 
-    session.resolved = true;
-    const totalPot = bettors.length * session.stake;
+    if (session.mode === 'duel') {
+      const [f1, f2] = session.duelists;
+      const totalPot = bettors.length * session.stake;
+      session.phase = 'duel_playing';
+      session.p1 = { jid: f1.jid, name: f1.label, wins: 0 };
+      session.p2 = { jid: f2.jid, name: f2.label, wins: 0 };
+      session.roundIndex = 0;
+      session.currentRound = null;
+
+      await this.gm.sendMessage(
+        session.groupJid,
+        `⚔️🔥 *PARIS CLOS ! CAGNOTTE : ${totalPot} PTS (${bettors.length} parieurs)*\n\n` +
+          `*PLACE AU VRAI DUEL : ${f1.label} vs ${f2.label} !*\n` +
+          `🏆 Le premier à *2 manches gagnées* (Calcul, Vrai/Faux, Anagramme) fait remporter toute la cagnotte à ses parieurs !`,
+        [f1.jid, f2.jid]
+      );
+      await this.promptPariVsRound(session);
+      return;
+    }
+
     let winningSide = '';
     let resultHeader = '';
-    const extraMentions = [];
 
     if (session.mode === 'roulette') {
       const num = Math.floor(Math.random() * 36) + 1; // 1 à 36 (18 rouges, 18 noirs)
       const isRed = num % 2 === 1;
       winningSide = isRed ? 'rouge' : 'noir';
       resultHeader = `🎡 *LA ROULETTE TOURNE...*\nLa bille s'arrête sur le *${num} ${isRed ? '🔴 ROUGE' : '⚫ NOIR'}* !`;
-    } else if (session.mode === 'des') {
+    } else {
       const d1 = Math.floor(Math.random() * 6) + 1;
       const d2 = Math.floor(Math.random() * 6) + 1;
       const sum = d1 + d2;
       const isEven = sum % 2 === 0;
       winningSide = isEven ? 'pair' : 'impair';
       resultHeader = `🎲 *LANCER DES DÉS...*\nRésultat : *${d1} + ${d2} = ${sum}* → *${isEven ? 'PAIR' : 'IMPAIR'}* !`;
-    } else {
-      const [f1, f2] = session.duelists;
-      extraMentions.push(f1.jid, f2.jid);
-      let s1 = 0;
-      let s2 = 0;
-      const log = [];
-      for (let r = 1; r <= 3; r++) {
-        const p1 = Math.floor(Math.random() * 100) + 1;
-        const p2 = Math.floor(Math.random() * 100) + 1;
-        if (p1 >= p2) {
-          s1 += 1;
-          log.push(`• Manche ${r} : ${f1.label} domine (${p1} vs ${p2})`);
-        } else {
-          s2 += 1;
-          log.push(`• Manche ${r} : ${f2.label} domine (${p2} vs ${p1})`);
-        }
-      }
-      winningSide = s1 > s2 ? '1' : '2';
-      const champ = s1 > s2 ? f1 : f2;
-      resultHeader =
-        `⚔️ *DUEL DE L'ARÈNE : ${f1.label} vs ${f2.label}*\n` +
-        `${log.join('\n')}\n` +
-        `🏆 Vainqueur du duel : *${champ.label}* (${s1}-${s2}) !`;
     }
 
+    await this.settlePariBets(session, winningSide, resultHeader, []);
+  }
+
+  async settlePariBets(session, winningSide, resultHeader, extraMentions = []) {
+    if (session.resolved) return;
+    this.gm.clearTimers(session);
+    session.resolved = true;
+    session.roundActive = false;
+
+    const bettors = [...session.bets.values()].sort((a, b) => a.order - b.order);
+    const totalPot = bettors.length * session.stake;
     const winners = bettors.filter((b) => b.side === winningSide);
     const losers = bettors.filter((b) => b.side !== winningSide);
     const mentions = [...new Set([...bettors.map((b) => b.jid), ...extraMentions])];
@@ -1855,12 +1860,12 @@ export class ExtraTenGamesController {
         await this.finishPariVs(session, winner, loser);
       } else {
         await this.refundPariBets(session);
-        await this.gm.sendMessage(
-          session.groupJid,
-          `🤝 *ÉGALITÉ PARFAITE !* (${session.p1.wins}-${session.p2.wins})\n` +
-            `💰 ${mentionTag(session.p1.jid)} et ${mentionTag(session.p2.jid)} récupèrent chacun leur mise de *${session.stake} pt${session.stake > 1 ? 's' : ''}*.`,
-          [session.p1.jid, session.p2.jid]
-        );
+        const tieMsg =
+          session.mode === 'duel'
+            ? `🤝 *ÉGALITÉ PARFAITE !* (${session.p1.wins}-${session.p2.wins})\n💰 Tous les parieurs sont intégralement remboursés !`
+            : `🤝 *ÉGALITÉ PARFAITE !* (${session.p1.wins}-${session.p2.wins})\n` +
+              `💰 ${mentionTag(session.p1.jid)} et ${mentionTag(session.p2.jid)} récupèrent chacun leur mise de *${session.stake} pt${session.stake > 1 ? 's' : ''}*.`;
+        await this.gm.sendMessage(session.groupJid, tieMsg, [session.p1.jid, session.p2.jid]);
         await this.gm.finishGame(session.groupJid);
       }
       return;
@@ -1871,6 +1876,7 @@ export class ExtraTenGamesController {
     session.roundActive = true;
 
     const roundNum = session.roundIndex + 1;
+    const displayPot = session.mode === 'duel' ? session.bets.size * session.stake : session.stake * 2;
     session.roundTimer = setTimeout(async () => {
       if (!this.gm.sessions.has(session.groupJid) || session.resolved || session.currentRound !== round) return;
       session.roundActive = false;
@@ -1886,7 +1892,7 @@ export class ExtraTenGamesController {
     await this.gm.sendMessage(
       session.groupJid,
       `⚔️ *MANCHE ${roundNum} — ${round.title}*\n` +
-        `📊 ${mentionTag(session.p1.jid)} *${session.p1.wins}* — *${session.p2.wins}* ${mentionTag(session.p2.jid)} • 💰 Cagnotte : *${session.stake * 2} pts*\n\n` +
+        `📊 ${mentionTag(session.p1.jid)} *${session.p1.wins}* — *${session.p2.wins}* ${mentionTag(session.p2.jid)} • 💰 Cagnotte : *${displayPot} pts*\n\n` +
         `❓ ${round.prompt}\n` +
         `👉 _${round.hint}_ (25s — seuls les 2 duellistes jouent !)`,
       [session.p1.jid, session.p2.jid]
@@ -1895,6 +1901,15 @@ export class ExtraTenGamesController {
 
   async finishPariVs(session, winner, loser) {
     if (session.resolved) return;
+
+    if (session.mode === 'duel') {
+      const winningSide = winner.jid === session.p1.jid ? '1' : '2';
+      const resultHeader =
+        `⚔️🏆 *DUEL TERMINÉ !* ${mentionTag(winner.jid)} bat ${mentionTag(loser.jid)} (*${session.p1.wins}-${session.p2.wins}*) !`;
+      await this.settlePariBets(session, winningSide, resultHeader, [session.p1.jid, session.p2.jid]);
+      return;
+    }
+
     this.gm.clearTimers(session);
     session.resolved = true;
     session.roundActive = false;

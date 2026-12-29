@@ -1553,18 +1553,22 @@ export async function handleIncomingMessage({
         }
         const rawCat = normalizeText(args[0] || 'general');
         const catAliases = {
-          amour: 'amour',
-          love: 'amour',
-          coeur: 'amour',
-          compliment: 'amour',
-          merci: 'amour',
-          doux: 'amour',
-          yuri: 'yuri',
-          salut: 'yuri',
-          appel: 'yuri',
+          amour: 'amour', love: 'amour', coeur: 'amour', compliment: 'amour', merci: 'amour', doux: 'amour',
+          yuri: 'yuri', salut: 'yuri', appel: 'yuri',
+          choc: 'choc', choque: 'choc', surprise: 'choc', ekie: 'choc', wanda: 'choc', wtf: 'choc', quoi: 'choc',
+          colere: 'colere', enerve: 'colere', rage: 'colere', furax: 'colere', fache: 'colere', mad: 'colere', angry: 'colere',
+          triste: 'triste', pleure: 'triste', sad: 'triste', assia: 'triste', peine: 'triste', snif: 'triste',
+          suspect: 'suspect', doute: 'suspect', louche: 'suspect', sideeye: 'suspect', sus: 'suspect', menteur: 'suspect', bluff: 'suspect',
+          jaloux: 'jaloux', jalouse: 'jaloux', jalousie: 'jaloux',
+          baddie: 'baddie', reine: 'baddie', boss: 'baddie', flex: 'baddie', nyanga: 'baddie', classe: 'baddie', star: 'baddie',
+          malice: 'malice', taquin: 'malice', coquin: 'malice', evil: 'malice', diable: 'malice',
+          fatigue: 'fatigue', dodo: 'fatigue', sommeil: 'fatigue', ennui: 'fatigue', flemme: 'fatigue', ko: 'fatigue',
         };
         const mappedCat = catAliases[rawCat] || rawCat;
-        const validCats = ['bravo', 'ndem', 'rire', 'hot', 'amour', 'yuri', 'general'];
+        const validCats = [
+          'bravo', 'ndem', 'rire', 'hot', 'amour', 'yuri', 'general',
+          'choc', 'colere', 'triste', 'suspect', 'jaloux', 'baddie', 'malice', 'fatigue',
+        ];
         const category = validCats.includes(mappedCat) ? mappedCat : 'general';
         const buffer = await getStickerBuffer();
         if (!buffer) {
@@ -1573,7 +1577,9 @@ export async function handleIncomingMessage({
             `🎨 *Comment enregistrer ton sticker :*\n` +
               `1️⃣ *Réponds* à n'importe quel sticker avec \`${p}stickersave ${category}\`\n` +
               `2️⃣ Ou envoie d'abord ton sticker, puis tape juste \`${p}stickersave ${category}\` !\n\n` +
-              `📂 Catégories : \`yuri\`, \`bravo\`, \`ndem\`, \`rire\`, \`hot\`, \`amour\`, \`general\``
+              `📂 *Catégories disponibles :*\n` +
+              `• Classiques : \`yuri\`, \`bravo\`, \`ndem\`, \`rire\`, \`hot\`, \`amour\`, \`general\`\n` +
+              `• Nouvelles émotions : \`choc\`, \`colere\`, \`triste\`, \`suspect\`, \`jaloux\`, \`baddie\`, \`malice\`, \`fatigue\``
           );
           return;
         }
@@ -1596,7 +1602,10 @@ export async function handleIncomingMessage({
       case 'st':
       case 'sticker': {
         const rawCat = normalizeText(args[0] || '');
-        const validCats = ['bravo', 'ndem', 'rire', 'hot', 'amour', 'yuri', 'general'];
+        const validCats = [
+          'bravo', 'ndem', 'rire', 'hot', 'amour', 'yuri', 'general',
+          'choc', 'colere', 'triste', 'suspect', 'jaloux', 'baddie', 'malice', 'fatigue',
+        ];
         const category = validCats.includes(rawCat) ? rawCat : null;
         const buf = await scoreRepository.getRandomSticker(category);
         if (!buf) {

@@ -232,8 +232,11 @@ class YuriBrain {
       `Tu as un VRAI avis tranché, sincère et assumé sur chacun selon leur comportement, leurs scores et la façon dont ils te parlent — et tu t'en souviens d'un message à l'autre ! ` +
       (relationshipContext ? `${relationshipContext} ` : '') +
       `Règles de style WhatsApp : format concis (*gras*, _italique_, pas de tableaux Markdown), 2 à 6 lignes max. ` +
-      `STICKERS : tu disposes des catégories [STICKER:amour] (compliment/mot doux/merci/charme), [STICKER:rire] (blague/truc drôle), ` +
-      `[STICKER:bravo] (félicitation/victoire), [STICKER:ndem] (fail/chambrage/remballage), [STICKER:hot] (taquinerie/drague). ` +
+      `STICKERS : tu disposes des catégories [STICKER:amour] (compliment/mot doux/charme), [STICKER:rire] (blague/truc drôle), ` +
+      `[STICKER:bravo] (félicitation/victoire), [STICKER:ndem] (fail/chambrage/remballage), [STICKER:hot] (taquinerie/drague), ` +
+      `[STICKER:choc] (surprise/Ekié/Je wanda), [STICKER:colere] (agacée/énervée/recadrage), [STICKER:triste] (compassion/Assia/déception), ` +
+      `[STICKER:suspect] (doute/side-eye/bluff), [STICKER:jaloux] (jalousie taquine), [STICKER:baddie] (confiance/flex/reine), ` +
+      `[STICKER:malice] (espiègle/coup fourré), [STICKER:fatigue] (lassitude/flemme). ` +
       `Ajoute UNE seule balise [STICKER:categorie] à la fin UNIQUEMENT quand l'émotion s'y prête vraiment. ` +
       `MÉMOIRE RELATIONNELLE (OBLIGATOIRE, INVISIBLE POUR L'UTILISATEUR) : Tout à la fin de ta réponse, ajoute la balise exacte ` +
       `[MEM:delta|vibe|avis] où delta est -2, -1, 0, +1 ou +2 selon si cette personne t'a plu ou agacée, vibe est 1-2 mots (ex: chouchou, complice, grande gueule, agacant, taquin, respect, mefiance), ` +
@@ -385,7 +388,9 @@ class YuriBrain {
         ? this.parseAndApplyMemoryTag(rawReply, senderJid, senderName)
         : rawReply.replace(/\s*\[MEM:[^\]]+\]\s*/gi, '').trim();
 
-      const stickerMatch = withoutMem.match(/\[STICKER:(amour|rire|bravo|ndem|hot)\]/i);
+      const stickerMatch = withoutMem.match(
+        /\[STICKER:(amour|rire|bravo|ndem|hot|choc|colere|triste|suspect|jaloux|baddie|malice|fatigue)\]/i
+      );
       const stickerCategory = stickerMatch ? stickerMatch[1].toLowerCase() : null;
       const reply = withoutMem.replace(/\s*\[STICKER:[a-z]+\]\s*/gi, '').trim();
 

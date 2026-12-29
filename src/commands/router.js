@@ -210,103 +210,76 @@ function buildHelpMessages(filterRaw = '') {
   const key = normalizeText(filterRaw || '');
 
   const msgHot =
-    `╭────────────────────────╮\n` +
-    `  🔥 *${config.botName.toUpperCase()} — 41 JEUX (1/4)*\n` +
-    `  *JEUX HOT & SOIRÉE 18+* _(13 jeux)_\n` +
-    `╰────────────────────────╯\n\n` +
-    `1️⃣ 🔥 *Action ou Vérité 18+* — \`${p}voa\` (ou \`${p}1\`)\n` +
-    `   _Vote du groupe, Jokers & gages de pénalité_\n` +
-    `2️⃣ 🍻 *Je n'ai jamais (Hot)* — \`${p}jnj [nb]\` (ou \`${p}2\`)\n` +
-    `   _Vote \`oui\` 😈 ou \`non\` 😇_\n` +
-    `3️⃣ 👀 *Qui est le plus susceptible…* — \`${p}qui [nb]\` (ou \`${p}3\`)\n` +
-    `   _Vote par numéro ou \`@mention\`_\n` +
-    `4️⃣ 💋 *Kiss / Marry / Kill* — \`${p}kmk\` (ou \`${p}4\`)\n` +
-    `   _💋 Embrasser • 💍 Marier • 💀 Éliminer_\n` +
-    `5️⃣ ⚖️ *Tu préfères ? (Hot)* — \`${p}tp [nb]\` (ou \`${p}5\`)\n` +
-    `   _Dilemmes pimentés, vote \`A\` ou \`B\`_\n` +
-    `1️⃣5️⃣ 💌 *Confessions Anonymes 18+* — \`${p}confession\` (ou \`${p}15\`)\n` +
-    `   _Envoie ton secret en MP, le groupe devine l'auteur_\n` +
-    `1️⃣6️⃣ 🍾 *La Bouteille Hot* — \`${p}bouteille\` (ou \`${p}16\`)\n` +
-    `   _Tire un duo H×F pour un défi chaud à deux_\n` +
-    `1️⃣7️⃣ 🔥 *Compatibilité au Lit* — \`${p}compat [@ami]\` (ou \`${p}17\`)\n` +
-    `   _Test secret en MP & podium des duos en %_\n` +
-    `1️⃣8️⃣ 🚦 *Green Flag / Red Flag 18+* — \`${p}flag [nb]\` (ou \`${p}18\`)\n` +
-    `   _Vote \`green\` 🟢 ou \`red\` 🔴_\n` +
-    `1️⃣9️⃣ ⚡ *Chrono Express Hot* — \`${p}chrono\` (ou \`${p}19\`)\n` +
-    `   _Cite 3 réponses chaudes en 25 secondes_\n` +
-    `3️⃣1️⃣ ⚖️🔥 *Le Procès Hot* — \`${p}proces\` (ou \`${p}31\`)\n` +
-    `   _Accusation coquine, vote Coupable/Innocent & gage_\n` +
-    `3️⃣2️⃣ 🌡️🔥 *Thermomètre du Désir* — \`${p}thermo\` (ou \`${p}32\`)\n` +
-    `   _Degré d'audace secret (1-10) en MP à deviner_\n` +
-    `3️⃣3️⃣ 💌🔥 *Match Secret* — \`${p}match\` (ou \`${p}33\`)\n` +
-    `   _Crush secret en MP, seuls les matchs mutuels révélés_`;
+    `🎮 *${config.botName.toUpperCase()} — 41 JEUX (1/4)*\n` +
+    `✨ *Comment jouer ?*\n` +
+    `1. Choisis un jeu ci-dessous\n` +
+    `2. Envoie son numéro (ex: \`${p}6\`)\n` +
+    `3. Pour arrêter : \`${p}stop\`\n\n` +
+    `🔥 *JEUX HOT & SOIRÉE 18+* _(13 jeux)_\n\n` +
+    `• \`${p}1\` 🔥 *Action ou Vérité* — Réponds vrai ou fais un défi.\n` +
+    `• \`${p}2\` 🍻 *Je n'ai jamais* — Dis \`oui\` ou \`non\` si tu l'as déjà fait.\n` +
+    `• \`${p}3\` 👀 *Qui est le plus…* — Vote pour la personne du groupe qui correspond.\n` +
+    `• \`${p}4\` 💋 *Kiss / Marry / Kill* — Choisis qui embrasser, marier ou éliminer.\n` +
+    `• \`${p}5\` ⚖️ *Tu préfères ?* — Choisis entre \`A\` ou \`B\`.\n` +
+    `• \`${p}15\` 💌 *Confessions* — Envoie un secret en privé, le groupe devine qui c'est.\n` +
+    `• \`${p}16\` 🍾 *La Bouteille* — La bouteille choisit deux personnes pour un défi.\n` +
+    `• \`${p}17\` ❤️‍🔥 *Compatibilité* — Teste votre score en % avec quelqu'un.\n` +
+    `• \`${p}18\` 🚦 *Green ou Red Flag* — Vote \`green\` (bien) ou \`red\` (mauvais).\n` +
+    `• \`${p}19\` ⚡ *Chrono Hot* — Donne 3 réponses chaudes en 25 secondes.\n` +
+    `• \`${p}31\` ⚖️ *Le Procès* — Le groupe juge quelqu'un et lui donne un gage.\n` +
+    `• \`${p}32\` 🌡️ *Thermomètre* — Devine la note secrète (de 1 à 10) d'un joueur.\n` +
+    `• \`${p}33\` 💘 *Match Secret* — Dis ton crush en privé, révélé seulement si c'est réciproque.`;
 
   const msgCulture =
-    `╭────────────────────────╮\n` +
-    `  🧠 *CULTURE, MUSIQUE & MOTS (2/4)*\n` +
-    `  _(17 jeux de rapidité & réflexion)_\n` +
-    `╰────────────────────────╯\n\n` +
-    `6️⃣ 🎯 *Quiz Afrique, Cameroun & IA* — \`${p}quiz\` (ou \`${p}6\`)\n` +
-    `   • \`${p}quiz cameroun 10\` • \`${p}quiz <thème libre> 5\`\n` +
-    `   • \`${p}quiz mortsubite 8\` (\`${p}quiz ms\`) — 💀 1 erreur = éliminé !\n` +
-    `7️⃣ 🧩 *Devinettes* — \`${p}devinette [thème] [nb]\` (ou \`${p}7\`)\n` +
-    `8️⃣ 🪢 *Le Pendu* — \`${p}pendu\` (ou \`${p}8\`) _(6 vies)_\n` +
-    `9️⃣ 🔤 *Anagrammes Express* — \`${p}anagramme [nb]\` (ou \`${p}9\`)\n` +
-    `🔟 🧮 *Calcul Mental Express* — \`${p}calcul [facile|difficile]\` (ou \`${p}10\`)\n` +
-    `2️⃣1️⃣ 🎵 *Blind Test Afro & 237* — \`${p}blindtest [nb]\` (\`${p}bt\` / \`${p}21\`)\n` +
-    `   _Makossa, Bikutsi, Rap, Afrobeats : trouve l'artiste ou le titre_\n` +
-    `2️⃣2️⃣ 💰 *Le Juste Prix 237* — \`${p}justeprix [nb]\` (\`${p}jp\` / \`${p}22\`)\n` +
-    `   _Prix en FCFA avec indices 📈 PLUS / 📉 MOINS en direct_\n` +
-    `2️⃣3️⃣ 🏆 *Questions pour un Champion* — \`${p}qpc\` (ou \`${p}23\`)\n` +
-    `   _4 manches croissantes avec élimination progressive_\n` +
-    `2️⃣4️⃣ 🟩 *Motus Express* — \`${p}motus\` (\`${p}wordle\` / \`${p}24\`)\n` +
-    `   _Mot de 5 à 7 lettres en 6 essais (🟩🟨⬛)_\n` +
-    `2️⃣6️⃣ 🚫 *Mots Interdits* — \`${p}motsinterdits\` (ou \`${p}26\`)\n` +
-    `2️⃣7️⃣ 🧩 *Emoji Mystère* — \`${p}emojimystere\` (ou \`${p}27\`)\n` +
-    `2️⃣9️⃣ 🧠 *Mémoire Express* — \`${p}memoire\` (ou \`${p}29\`)\n` +
-    `3️⃣0️⃣ 🎭 *Deux Vérités, un Mensonge* — \`${p}2verites\` (ou \`${p}30\`)\n` +
-    `3️⃣4️⃣ 🗺️ *Baccalauréat Express* — \`${p}bac\` (ou \`${p}34\`)\n` +
-    `3️⃣5️⃣ 🔗 *Chaîne de Mots* — \`${p}chaine\` (ou \`${p}35\`)\n` +
-    `3️⃣6️⃣ 💣 *La Bombe* — \`${p}bombe\` (ou \`${p}36\`)\n` +
-    `3️⃣7️⃣ 🎤 *Finis les Paroles* — \`${p}paroles\` (ou \`${p}37\`)`;
+    `🧠 *CULTURE, MUSIQUE & MOTS (2/4)* _(17 jeux)_\n` +
+    `_Envoie le numéro pour lancer le jeu !_\n\n` +
+    `• \`${p}6\` 🎯 *Quiz* — Réponds aux questions (\`${p}quiz ms\` : 1 erreur = dehors).\n` +
+    `• \`${p}7\` 🧩 *Devinettes* — Trouve la réponse grâce aux indices.\n` +
+    `• \`${p}8\` 🪢 *Le Pendu* — Devine le mot lettre par lettre.\n` +
+    `• \`${p}9\` 🔤 *Anagrammes* — Remets les lettres dans le bon ordre.\n` +
+    `• \`${p}10\` 🧮 *Calcul Rapide* — Sois le premier à donner le bon résultat.\n` +
+    `• \`${p}21\` 🎵 *Blind Test* — Trouve le chanteur ou le titre de la chanson.\n` +
+    `• \`${p}22\` 💰 *Le Juste Prix* — Devine le prix en FCFA (plus ou moins).\n` +
+    `• \`${p}23\` 🏆 *Champion* — 4 manches de plus en plus dures.\n` +
+    `• \`${p}24\` 🟩 *Motus* — Trouve le mot caché en 6 essais.\n` +
+    `• \`${p}26\` 🚫 *Mots Interdits* — Fais deviner un mot sans dire les mots interdits.\n` +
+    `• \`${p}27\` 😎 *Emoji Mystère* — Devine ce que veulent dire les emojis.\n` +
+    `• \`${p}29\` 🧠 *Mémoire* — Retiens les emojis puis réécris-les dans l'ordre.\n` +
+    `• \`${p}30\` 🎭 *2 Vérités, 1 Mensonge* — Trouve la seule phrase fausse.\n` +
+    `• \`${p}34\` 🗺️ *Baccalauréat* — Trouve 3 mots qui commencent par la même lettre.\n` +
+    `• \`${p}35\` 🔗 *Chaîne de Mots* — Ton mot commence par la dernière lettre du précédent.\n` +
+    `• \`${p}36\` 💣 *La Bombe* — Donne vite un mot avec la syllabe avant que ça explose.\n` +
+    `• \`${p}37\` 🎤 *Finis les Paroles* — Complète les mots qui manquent dans la chanson.`;
 
   const msgBluffDuels =
-    `╭────────────────────────╮\n` +
-    `  🕵️ *BLUFF, DUELS & TOURNOIS (3/4)*\n` +
-    `  _(10 jeux de stratégie & compétition)_\n` +
-    `╰────────────────────────╯\n\n` +
-    `1️⃣3️⃣ 🐺 *Loup-Garou* — \`${p}lg\` (ou \`${p}13\`) _(min 4 j.)_\n` +
-    `   _Rôles secrets en MP (Salvateur, Cupidon, Petite Fille…)_\n` +
-    `1️⃣4️⃣ 🕵️‍♂️ *L'Infiltré* — \`${p}infiltre\` (ou \`${p}14\`) _(min 3 j.)_\n` +
-    `   _Mots secrets en MP, 1 indice chacun & vote_\n` +
-    `2️⃣5️⃣ 🎭 *Duel de Bluff (Vrai/Faux)* — \`${p}bluff\` (ou \`${p}25\`) _(min 3 j.)_\n` +
-    `   _Affirmation en MP, piège le groupe pour gagner +2 pts_\n` +
-    `2️⃣8️⃣ 📖 *Cadavre Exquis* — \`${p}cadavre\` (ou \`${p}28\`) _(min 2 j.)_\n` +
-    `3️⃣8️⃣ 🎲 *Dés Menteurs* — \`${p}des\` (ou \`${p}38\`) _(min 2 j.)_\n` +
-    `3️⃣9️⃣ 🥊 *Pierre-Feuille-Ciseaux* — \`${p}pfc [@ami]\` (ou \`${p}39\`)\n` +
-    `4️⃣0️⃣ 🪙 *Quitte ou Double* — \`${p}quitte [mise|tout]\` (ou \`${p}40\`) _(Solo — vrais points)_\n` +
-    `4️⃣1️⃣ 🎰 *Pari de Groupe & Duel à Mise* — \`${p}pari <mise> [des|@j1 @j2]\` • \`${p}duel <mise> @ami\` (ou \`${p}41\`)\n` +
-    `1️⃣1️⃣ ❌⭕ *Morpion 1v1 ou Solo* — \`${p}morpion [@ami]\` (ou \`${p}11\`)\n` +
-    `1️⃣2️⃣ 🔴🟡 *Puissance 4 1v1 ou Solo* — \`${p}p4 [@ami]\` (ou \`${p}12\`)\n` +
-    `2️⃣0️⃣ 🏟️ *Mini-Tournoi Multi-Jeux 1v1* — \`${p}tournoi\` (ou \`${p}20\`)\n` +
-    `   _5 épreuves (Quiz/Calcul/Mots/BlindTest/Énigmes), Demis Bo5, 3e place & Finale Bo7 !_\n` +
-    `   • \`${p}hebdo\` — Tournoi Hebdo Auto (\`${p}hebdo moi\` • \`${p}hebdo 1v1\`)\n` +
-    `   • \`${p}tournoi groupes\` — Classement inter-groupes`;
+    `⚔️ *BLUFF, DUELS & PARIS (3/4)* _(11 jeux)_\n` +
+    `_Envoie le numéro pour lancer le jeu !_\n\n` +
+    `• \`${p}11\` ❌ *Morpion* — Aligne 3 symboles (\`${p}morpion @ami\` pour un duel).\n` +
+    `• \`${p}12\` 🔴 *Puissance 4* — Aligne 4 jetons (\`${p}p4 @ami\` pour un duel).\n` +
+    `• \`${p}13\` 🐺 *Loup-Garou* — Trouve les loups cachés dans le village (dès 4 joueurs).\n` +
+    `• \`${p}14\` 🕵️ *L'Infiltré* — Un joueur a un mot différent : trouvez-le (dès 3 joueurs).\n` +
+    `• \`${p}20\` 🏟️ *Mini-Tournoi* — Plusieurs jeux à la suite pour sacrer le champion.\n` +
+    `• \`${p}25\` 🎭 *Duel de Bluff* — Invente un truc sur toi, piège le groupe.\n` +
+    `• \`${p}28\` 📖 *Cadavre Exquis* — Inventez une histoire drôle phrase par phrase.\n` +
+    `• \`${p}38\` 🎲 *Dés Menteurs* — Bluffe sur les dés cachés des joueurs.\n` +
+    `• \`${p}39\` 🥊 *Pierre-Feuille-Ciseaux* — Contre Yuri ou un ami (\`${p}pfc @ami\`).\n` +
+    `• \`${p}40\` 🪙 *Quitte ou Double* — Mise tes vrais points (\`${p}quitte 5\`) et double-les !\n` +
+    `• \`${p}41\` 🎰 *Pari & Duel* — Parie tes points (\`${p}pari 5\`, \`${p}pari 5 des\`, \`${p}pari 5 @A @B\` ou \`${p}duel 5 @ami\`).`;
 
   const msgUtils =
-    `╭────────────────────────╮\n` +
-    `  ⚙️ *PROFIL, LIGUES & COMMANDES (4/4)*\n` +
-    `╰────────────────────────╯\n\n` +
-    `🌞 *Défi Quotidien (09h00)* : \`${p}defi\` • \`${p}defi top\`\n` +
-    `📊 *Progression & Rangs* :\n` +
-    `   • \`${p}profil [@ami]\` — Carte joueur, XP permanent & série\n` +
-    `   • \`${p}ligue\` (\`${p}ligue global\`) — Les 11 ligues & répartition\n` +
-    `   • \`${p}succes [@ami]\` — Les 12 badges débloquables\n` +
-    `   • \`${p}saison\` • \`${p}trophees [@ami]\` • \`${p}vip\` • \`${p}montitre <nom>\`\n` +
-    `   • \`${p}top\` (groupe) • \`${p}top global\` • \`${p}top groupes\`\n\n` +
-    `🎮 *En partie* : \`moi\` (rejoindre) • \`prêt\` (lancer) • \`${p}regles <jeu>\` • \`${p}indice\` • \`${p}skip\` • \`${p}stop\` • \`${p}partie\`\n` +
-    `💬 *Avec ${config.botName}* : \`Yuri, <message>\` • \`${p}avis [@ami]\` • \`${p}stickers\`\n\n` +
-    `💡 _Filtres rapides : \`aide hot\` • \`aide culture\` • \`aide bluff\` • \`aide profil\`_\n` +
+    `⚙️ *COMMANDES UTILES (4/4)*\n\n` +
+    `🎮 *Pendant un jeu* :\n` +
+    `• \`moi\` — Rejoindre une partie\n` +
+    `• \`prêt\` — Démarrer la partie\n` +
+    `• \`${p}regles quiz\` — Lire les règles d'un jeu\n` +
+    `• \`${p}indice\` • \`${p}skip\` • \`${p}stop\`\n\n` +
+    `🏆 *Tes points & ton niveau* :\n` +
+    `• \`${p}defi\` — Le défi du jour\n` +
+    `• \`${p}profil\` — Voir tes points, ton niveau et tes badges\n` +
+    `• \`${p}top\` — Classement du groupe (\`${p}top global\` pour tout le monde)\n` +
+    `• \`${p}ligue\` • \`${p}succes\` • \`${p}hebdo\` (tournoi de la semaine)\n\n` +
+    `💬 *Parler à ${config.botName}* : commence ta phrase par \`Yuri, ...\`\n` +
+    `💡 *Voir une seule liste* : \`aide hot\` • \`aide culture\` • \`aide bluff\` • \`aide profil\`\n` +
     `👑 _${config.botName} — 41 JEUX • Créée par *${config.ownerName}*_`;
 
   if (['1', 'hot', 'soiree', '18', '18+'].includes(key)) return [msgHot];

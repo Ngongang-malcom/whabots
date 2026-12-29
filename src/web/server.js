@@ -1206,12 +1206,12 @@ export function startStatusServer(sessionManager) {
 
       const bodyHtml = `
         <div class="page-head">
-          <h1 class="page-title">Catalogue des 41 jeux</h1>
-          <p class="page-desc">Touchez une commande pour la copier, ou consultez les règles d’un jeu.</p>
+          <h1 class="page-title">Les 41 jeux de ${escapeHtml(config.botName)}</h1>
+          <p class="page-desc">1. Choisis un jeu · 2. Touche sa commande pour la copier · 3. Envoie-la dans ton groupe WhatsApp.</p>
         </div>
 
         <div class="controls-stack">
-          <input id="game-search" type="search" class="search-input" placeholder="Rechercher un jeu, un thème ou une commande…" aria-label="Rechercher un jeu" />
+          <input id="game-search" type="search" class="search-input" placeholder="Chercher un jeu (ex : quiz, loup, pari, hot)…" aria-label="Rechercher un jeu" />
           <div class="seg-control" role="group" aria-label="Filtrer par catégorie">${segButtonsHtml}</div>
         </div>
 

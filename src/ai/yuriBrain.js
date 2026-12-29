@@ -245,18 +245,21 @@ class YuriBrain {
     const candidate = (config.geminiModel || '')
       .trim()
       .replace(/^["']|["']$/g, '')
+      .replace(/^GEMINI_MODEL=/i, '')
+      .replace(/^["']|["']$/g, '')
       .replace(/^models\//i, '')
       .replace(/[^a-zA-Z0-9._-]/g, '')
-      .replace(/^gemini-3\.5/i, 'gemini-2.5');
-    const primaryModel = /^gemini-[a-z0-9.-]+$/i.test(candidate) ? candidate : 'gemini-2.5-flash-lite';
-    const fallbackChain = [...new Set([primaryModel, 'gemini-2.5-flash-lite', 'gemini-2.0-flash'])];
+      .replace(/^gemini-2\.[05](-flash(-lite)?)?$/i, 'gemini-3.5-flash-lite');
+    const primaryModel = /^gemini-[a-z0-9.-]+$/i.test(candidate) ? candidate : 'gemini-3.5-flash-lite';
+    const fallbackChain = [
+      ...new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']),
+    ];
     const apiKey = (config.geminiApiKey || '').trim().replace(/^["']|["']$/g, '');
     const isJson = responseMimeType === 'application/json';
 
     let lastErr = null;
     for (const model of fallbackChain) {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const isGemini25 = /^gemini-2\.5/i.test(model);
       const body = {
         contents,
         ...(systemInstruction
@@ -266,7 +269,6 @@ class YuriBrain {
           temperature: isJson ? 0.8 : 0.85,
           maxOutputTokens: isJson ? 800 : 280,
           ...(isJson ? { responseMimeType } : {}),
-          ...(isGemini25 ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
         },
       };
 
@@ -277,7 +279,7 @@ class YuriBrain {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
-            signal: AbortSignal.timeout(10000),
+            signal: AbortSignal.timeout(15000),
           });
         } catch (err) {
           if (!isTransientFetchError(err)) throw err;

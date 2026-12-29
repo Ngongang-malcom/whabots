@@ -15,14 +15,14 @@ export const config = {
   supabaseUrl: process.env.SUPABASE_URL || '',
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
   geminiApiKey: (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, ''),
-  geminiModel: (process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite')
+  geminiModel: (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite')
     .trim()
     .replace(/^["']|["']$/g, '')
     .replace(/^GEMINI_MODEL=/i, '')
     .replace(/^["']|["']$/g, '')
     .replace(/^models\//i, '')
     .replace(/\s+/g, '')
-    .replace(/^gemini-3\.5/i, 'gemini-2.5'),
+    .replace(/^gemini-2\.[05](-flash(-lite)?)?$/i, 'gemini-3.5-flash-lite'),
   quizRoundSeconds: Math.max(10, Number(process.env.QUIZ_ROUND_SECONDS) || 30),
   riddleRoundSeconds: Math.max(15, Number(process.env.RIDDLE_ROUND_SECONDS) || 45),
 };

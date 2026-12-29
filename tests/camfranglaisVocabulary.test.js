@@ -78,7 +78,7 @@ test('Yuri essaie un modèle Gemini de secours après les erreurs temporaires du
 
     assert.equal(reply, 'Réponse de secours');
     assert.equal(primaryAttempts, 2);
-    assert.ok(calledModels.includes('gemini-2.5-flash-lite'));
+    assert.ok(calledModels.includes('gemini-3.5-flash-lite'));
   } finally {
     globalThis.fetch = originalFetch;
     config.geminiApiKey = originalApiKey;

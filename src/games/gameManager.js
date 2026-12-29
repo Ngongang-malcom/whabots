@@ -1290,7 +1290,7 @@ export class GameManager {
     await this.enterReadyLobby(
       session,
       `🔤 *ANAGRAMMES EXPRESS PRÉPARÉS !*\n` +
-        `🔢 Manches : *${items.length}* | ⏱️ Temps : *30s*`
+        `🔢 Manches : *${items.length}* | ⏱️ Temps : *45s*`
     );
   }
 
@@ -1342,7 +1342,7 @@ export class GameManager {
     await this.enterReadyLobby(
       session,
       `🧮 *CALCUL MENTAL EXPRESS PRÉPARÉ !*\n` +
-        `🎚️ Niveau : *${difficulty}* | 🔢 Manches : *${roundCount}* | ⏱️ Temps : *20s*`
+        `🎚️ Niveau : *${difficulty}* | 🔢 Manches : *${roundCount}* | ⏱️ Temps : *45s*`
     );
   }
 
@@ -1624,7 +1624,7 @@ export class GameManager {
 
     await this.enterReadyLobby(
       session,
-      `⚖️ *TU PRÉFÈRES ? (Hot & Dilemmes) PRÉPARÉ !*\n🔢 Manches : *${items.length}* | ⏱️ Vote : *35s*`
+      `⚖️ *TU PRÉFÈRES ? (Hot & Dilemmes) PRÉPARÉ !*\n🔢 Manches : *${items.length}* | ⏱️ Vote : *45s*`
     );
   }
 
@@ -2009,7 +2009,7 @@ export class GameManager {
     };
     await this.enterReadyLobby(
       session,
-      `🚦 *GREEN FLAG / RED FLAG 18+ PRÉPARÉ !*\n🔢 Manches : *${items.length}* | ⏱️ Vote : *35s*`
+      `🚦 *GREEN FLAG / RED FLAG 18+ PRÉPARÉ !*\n🔢 Manches : *${items.length}* | ⏱️ Vote : *45s*`
     );
   }
 
@@ -3000,7 +3000,7 @@ export class GameManager {
 
     if (session.type === 'quiz') {
       const settings = await scoreRepository.getGroupSettings(session.groupJid);
-      const roundSec = settings.quizSeconds || config.quizRoundSeconds;
+      const roundSec = Math.max(45, settings.quizSeconds || config.quizRoundSeconds);
       const catName = item.categoryLabel || QUIZ_CATEGORIES[item.category] || 'Culture générale';
       const optionsBlock = item.options
         ? '\n\n' + item.options.map((opt, idx) => `*${OPTION_LETTERS[idx]}.* ${opt}`).join('\n')
@@ -3021,7 +3021,7 @@ export class GameManager {
 
     if (session.type === 'devinette') {
       const settings = await scoreRepository.getGroupSettings(session.groupJid);
-      const riddleSec = settings.riddleSeconds || config.riddleRoundSeconds;
+      const riddleSec = Math.max(45, settings.riddleSeconds || config.riddleRoundSeconds);
       await this.sendMessage(
         session.groupJid,
         `🧩 *Devinette ${roundLabel}*\n\n` +
@@ -3045,7 +3045,7 @@ export class GameManager {
 
       session.roundTimer = setTimeout(() => {
         this.handleTimeout(session.groupJid);
-      }, 30 * 1000);
+      }, 45 * 1000);
       return;
     }
 
@@ -3059,7 +3059,7 @@ export class GameManager {
 
       session.roundTimer = setTimeout(() => {
         this.handleTimeout(session.groupJid);
-      }, 20 * 1000);
+      }, 45 * 1000);
       return;
     }
 
@@ -3108,12 +3108,12 @@ export class GameManager {
           `🅰️ ${item.a}\n\n` +
           `*OU*\n\n` +
           `🅱️ ${item.b}\n\n` +
-          `👉 Vote *\`A\`* ou *\`B\`* dans le chat ! (⏳ 35s)`
+          `👉 Vote *\`A\`* ou *\`B\`* dans le chat ! (⏳ 45s)`
       );
 
       session.roundTimer = setTimeout(() => {
         this.resolvePartyVoteRound(session);
-      }, 35 * 1000);
+      }, 45 * 1000);
     }
   }
 

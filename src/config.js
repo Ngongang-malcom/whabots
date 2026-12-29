@@ -23,6 +23,6 @@ export const config = {
     .replace(/^models\//i, '')
     .replace(/\s+/g, '')
     .replace(/^gemini-2\.[05](-flash(-lite)?)?$/i, 'gemini-3.5-flash-lite'),
-  quizRoundSeconds: Math.max(10, Number(process.env.QUIZ_ROUND_SECONDS) || 30),
-  riddleRoundSeconds: Math.max(15, Number(process.env.RIDDLE_ROUND_SECONDS) || 45),
+  quizRoundSeconds: Math.max(45, Number(process.env.QUIZ_ROUND_SECONDS) || 45),
+  riddleRoundSeconds: Math.max(45, Number(process.env.RIDDLE_ROUND_SECONDS) || 60),
 };

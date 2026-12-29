@@ -1118,8 +1118,8 @@ test('Saisons & Trophées, Réglages par groupe (!config), Tournoi élimination 
   assert.equal(gameManager.hasActiveGame(groupJid), false);
   assert.ok(sent.at(-1).text.includes('désactivé'));
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: ownerJid, senderName: 'Malcolm', text: '!config jeu on voa', gameManager, sendMessage });
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: ownerJid, senderName: 'Malcolm', text: '!config temps quiz 25', gameManager, sendMessage });
-  assert.ok(sent.at(-1).text.includes('25s'));
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Mega', senderJid: ownerJid, senderName: 'Malcolm', text: '!config temps quiz 50', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('50s'));
 
   // 2. Mini-Tournoi Multi-Jeux en 2 Phases (!tournoi, 5 joueurs -> Phase 1 Qualifs 5 jeux + Départage ex-æquo -> Phase 2 Demis Bo5 avec Départage Juste Prix à 2-2 -> Petite Finale Bo3 -> Grande Finale Bo7 -> Podium 🥇🥈🥉 !)
   const p5 = '237640000005@s.whatsapp.net';

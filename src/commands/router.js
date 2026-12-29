@@ -225,7 +225,7 @@ function buildHelpMessages(filterRaw = '') {
     `• \`${p}16\` 🍾 *La Bouteille* (\`${p}bouteille\`) — Tire deux personnes au hasard pour un défi chaud.\n` +
     `• \`${p}17\` ❤️‍🔥 *Compatibilité* (\`${p}compat\`) — Score en % _(ex: \`${p}compat @ami\` avec une personne)_.\n` +
     `• \`${p}18\` 🚦 *Green ou Red Flag* (\`${p}flag\`) — Vote \`green\` ou \`red\` _(ex: \`${p}flag 10\` pour 10 tours)_.\n` +
-    `• \`${p}19\` ⚡ *Chrono Hot* (\`${p}chrono\`) — Donne 3 réponses chaudes en 25 secondes.\n` +
+    `• \`${p}19\` ⚡ *Chrono Hot* (\`${p}chrono\`) — Donne 3 réponses chaudes en 45 secondes.\n` +
     `• \`${p}31\` ⚖️ *Le Procès* (\`${p}proces\`) — Le groupe juge quelqu'un et lui donne un gage.\n` +
     `• \`${p}32\` 🌡️ *Thermomètre* (\`${p}thermo\`) — Devine la note secrète (1 à 10) d'un joueur.\n` +
     `• \`${p}33\` 💘 *Match Secret* (\`${p}match\`) — Dis ton crush en privé, révélé seulement si c'est réciproque.`;
@@ -2339,19 +2339,19 @@ export async function handleIncomingMessage({
         if (sub === 'temps' || sub === 'duree' || sub === 'chrono') {
           const target = normalizeText(args[1] || '');
           const secs = Number(args[2]);
-          if (target === 'quiz' && secs >= 10 && secs <= 90) {
+          if (target === 'quiz' && secs >= 45 && secs <= 120) {
             await scoreRepository.updateGroupSettings(chatJid, { quizSeconds: secs });
             await sendMessage(chatJid, `✅ Durée des manches de *Quiz* réglée sur *${secs}s* dans ce groupe !`);
             return;
           }
-          if ((target === 'devinette' || target === 'devinettes') && secs >= 15 && secs <= 120) {
+          if ((target === 'devinette' || target === 'devinettes') && secs >= 45 && secs <= 120) {
             await scoreRepository.updateGroupSettings(chatJid, { riddleSeconds: secs });
             await sendMessage(chatJid, `✅ Durée des manches de *Devinettes* réglée sur *${secs}s* dans ce groupe !`);
             return;
           }
           await sendMessage(
             chatJid,
-            `⚠️ Usage :\n• \`${p}config temps quiz 20\` (10-90s)\n• \`${p}config temps devinette 60\` (15-120s)`
+            `⚠️ Usage :\n• \`${p}config temps quiz 45\` (45-120s)\n• \`${p}config temps devinette 60\` (45-120s)`
           );
           return;
         }

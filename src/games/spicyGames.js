@@ -414,12 +414,12 @@ export class SpicyGamesController {
       session.groupJid,
       `🚦 *GREEN FLAG ou RED FLAG ? (${roundLabel})*\n\n` +
         `🔥 _« ${item} »_\n\n` +
-        `👉 Vote *\`green\`* (🟢 J'adore / ça m'excite) ou *\`red\`* (🔴 Tue-l'amour) ! (⏳ 35s)`
+        `👉 Vote *\`green\`* (🟢 J'adore / ça m'excite) ou *\`red\`* (🔴 Tue-l'amour) ! (⏳ 45s)`
     );
 
     session.roundTimer = setTimeout(() => {
       this.resolveFlagRound(session);
-    }, 35 * 1000);
+    }, 45 * 1000);
   }
 
   async resolveFlagRound(session) {
@@ -480,7 +480,7 @@ export class SpicyGamesController {
       session.groupJid,
       `⚡ *CHRONO HOT — Tour #${session.turnNumber} pour ${mentionTag(player.jid)} !*\n\n` +
         `🔥 *${personalized.text}*\n\n` +
-        `⏱️ *Tu as 25 secondes* pour balancer tes 3 réponses dans le chat !\n` +
+        `⏱️ *Tu as 45 secondes* pour balancer tes 3 réponses dans le chat !\n` +
         `_Un autre joueur tape *\`valide\`* (✅) ou *\`rate\`* (❌) pour passer au suivant !_`,
       mentions
     );

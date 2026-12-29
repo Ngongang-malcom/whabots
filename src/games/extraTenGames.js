@@ -148,11 +148,11 @@ export class ExtraTenGamesController {
       `⚖️🔥 *PROCÈS HOT — MANCHE ${session.currentRound}/${session.totalRounds}*\n\n` +
         `👤 *Accusé(e) :* ${mentionTag(accused.jid)}\n` +
         `📜 *Chef d'accusation :* D’après nos sources, il/elle est accusé(e) d’*${scenario}*\n\n` +
-        `🗳️ Débats ouverts ! Votez *coupable* 🔥 ou *innocent* 😇 (⏳ 25s) !`,
+        `🗳️ Débats ouverts ! Votez *coupable* 🔥 ou *innocent* 😇 (⏳ 45s) !`,
       [accused.jid]
     );
 
-    session.roundTimer = setTimeout(() => this.resolveProcesRound(session), 25000);
+    session.roundTimer = setTimeout(() => this.resolveProcesRound(session), 45000);
   }
 
   async handleProcesMessage(session, playerJid, playerName, text, messageKey) {
@@ -259,7 +259,7 @@ export class ExtraTenGamesController {
       `🌡️🔥 *THERMOMÈTRE — MANCHE ${session.currentRound}/${session.totalRounds}*\n\n` +
         `👤 *Maître du Thermo :* ${mentionTag(master.jid)}\n` +
         `💬 *Scénario :* _« ${scenario} »_\n\n` +
-        `📩 ${mentionTag(master.jid)}, choisis ton degré de température de *1 à 10* en MP à Yuri (⏳ 30s) !`,
+        `📩 ${mentionTag(master.jid)}, choisis ton degré de température de *1 à 10* en MP à Yuri (⏳ 45s) !`,
       [master.jid]
     );
 
@@ -275,7 +275,7 @@ export class ExtraTenGamesController {
         session.secretLevel = Math.floor(Math.random() * 10) + 1;
         await this.openThermoGuessing(session, true);
       }
-    }, 30000);
+    }, 45000);
   }
 
   async openThermoGuessing(session, autoPicked = false) {
@@ -287,11 +287,11 @@ export class ExtraTenGamesController {
       session.groupJid,
       `🌡️ *NIVEAU VERROUILLÉ ${autoPicked ? '(auto) ' : ''}!*\n` +
         `À combien ${mentionTag(session.master.jid)} a monté le thermomètre ?\n` +
-        `👉 Envoyez un chiffre de *1 à 10* dans le groupe (⏳ 25s) !`,
+        `👉 Envoyez un chiffre de *1 à 10* dans le groupe (⏳ 45s) !`,
       [session.master.jid]
     );
 
-    session.roundTimer = setTimeout(() => this.resolveThermoRound(session), 25000);
+    session.roundTimer = setTimeout(() => this.resolveThermoRound(session), 45000);
   }
 
   async handleThermoDM(session, senderJid, senderAltJid, text) {
@@ -395,7 +395,7 @@ export class ExtraTenGamesController {
       session.groupJid,
       `💌🔥 *MATCH SECRET LANCÉ !*\n\n` +
         `📩 Yuri vient d’envoyer à chacun la liste en MP.\n` +
-        `Choisissez secrètement la personne qui vous attire (⏳ 40s) !`
+        `Choisissez secrètement la personne qui vous attire (⏳ 45s) !`
     );
 
     for (const p of session.participants) {
@@ -411,7 +411,7 @@ export class ExtraTenGamesController {
       );
     }
 
-    session.roundTimer = setTimeout(() => this.resolveMatch(session), 40000);
+    session.roundTimer = setTimeout(() => this.resolveMatch(session), 45000);
   }
 
   async handleMatchDM(session, senderJid, senderAltJid, text) {
@@ -539,7 +539,7 @@ export class ExtraTenGamesController {
         `🔤 *Lettre :* *${letter}*\n` +
         `📋 *Catégories :*\n` +
         session.categories.map((c, i) => `${i + 1}. ${c}`).join('\n') +
-        `\n\n👉 Envoie 3 mots commençant par *${letter}* séparés par des virgules ou espaces (⏳ 35s) !`
+        `\n\n👉 Envoie 3 mots commençant par *${letter}* séparés par des virgules ou espaces (⏳ 45s) !`
     );
 
     session.roundTimer = setTimeout(async () => {
@@ -547,7 +547,7 @@ export class ExtraTenGamesController {
       session.roundActive = false;
       await this.gm.sendMessage(session.groupJid, `⏰ Temps écoulé pour la lettre *${letter}* !`);
       session.nextRoundTimer = setTimeout(() => this.nextBacRound(session), 2500);
-    }, 35000);
+    }, 45000);
   }
 
   async handleBacGuess(session, playerJid, playerName, text, messageKey) {
@@ -586,7 +586,7 @@ export class ExtraTenGamesController {
     await this.startPlayerLobby(groupJid, groupName, hostJid, hostName, hostAltJid, {
       type: 'chaine',
       minPlayers: 2,
-      banner: `🔗 *CHAÎNE DE MOTS PRÉPARÉE !*\nChaque mot doit commencer par la dernière lettre du mot précédent (⏳ 20s par tour) !`,
+      banner: `🔗 *CHAÎNE DE MOTS PRÉPARÉE !*\nChaque mot doit commencer par la dernière lettre du mot précédent (⏳ 45s par tour) !`,
       extra: {
         alive: [],
         turnIndex: 0,
@@ -633,7 +633,7 @@ export class ExtraTenGamesController {
       session.groupJid,
       `🔗 *CHAÎNE DE MOTS* (${session.alive.length} en jeu)\n\n` +
         `📌 Mot actuel : *${session.currentWord}*\n` +
-        `👉 ${mentionTag(current.jid)}, donne un mot commençant par *${neededLetter}* (⏳ 20s) !`,
+        `👉 ${mentionTag(current.jid)}, donne un mot commençant par *${neededLetter}* (⏳ 45s) !`,
       [current.jid]
     );
 
@@ -641,11 +641,11 @@ export class ExtraTenGamesController {
       session.alive.splice(session.turnIndex, 1);
       await this.gm.sendMessage(
         session.groupJid,
-        `⏰💥 *${mentionTag(current.jid)} a dépassé les 20s — ÉLIMINÉ(E) !*`,
+        `⏰💥 *${mentionTag(current.jid)} a dépassé les 45s — ÉLIMINÉ(E) !*`,
         [current.jid]
       );
       await this.promptChaineTurn(session);
-    }, 20000);
+    }, 45000);
   }
 
   async handleChaineMessage(session, playerJid, playerName, text, messageKey) {
@@ -725,7 +725,7 @@ export class ExtraTenGamesController {
       session.groupJid,
       `💣 *TIC TAC…* (${session.alive.length} survivants)\n` +
         `👉 ${mentionTag(current.jid)} tient la bombe !\n` +
-        `🔤 Donne un mot (min 4 lettres) contenant : *${syl}* (⏳ 15s) !`,
+        `🔤 Donne un mot (min 4 lettres) contenant : *${syl}* (⏳ 45s) !`,
       [current.jid]
     );
 
@@ -737,7 +737,7 @@ export class ExtraTenGamesController {
         [current.jid]
       );
       await this.promptBombeTurn(session);
-    }, 15000);
+    }, 45000);
   }
 
   async handleBombeMessage(session, playerJid, playerName, text, messageKey) {
@@ -811,7 +811,7 @@ export class ExtraTenGamesController {
       `🎤 *FINIS LES PAROLES (${session.itemIndex + 1}/${session.items.length})*\n\n` +
         `🎶 *${item.artist} — ${item.title}*\n` +
         `${item.lyric}\n\n` +
-        `👉 Complète le blanc *___* (⏳ 25s) !`
+        `👉 Complète le blanc *___* (⏳ 45s) !`
     );
 
     session.roundTimer = setTimeout(async () => {
@@ -820,7 +820,7 @@ export class ExtraTenGamesController {
       session.itemIndex += 1;
       await this.gm.sendMessage(session.groupJid, `⏰ Temps écoulé ! Il fallait répondre : *${item.answer}*`);
       session.nextRoundTimer = setTimeout(() => this.nextParolesRound(session), 2500);
-    }, 25000);
+    }, 45000);
   }
 
   async handleParolesGuess(session, playerJid, playerName, text, messageKey) {
@@ -923,7 +923,7 @@ export class ExtraTenGamesController {
       session.groupJid,
       `🎲 *DÉS MENTEURS* (${totalDice} dés sur la table)\n` +
         `${bidLine}\n\n` +
-        `👉 ${mentionTag(current.jid)}, annonce \`<quantité> <face>\` (ex: \`3 5\`)${session.currentBid ? ' ou écris *menteur*' : ''} (⏳ 30s) !`,
+        `👉 ${mentionTag(current.jid)}, annonce \`<quantité> <face>\` (ex: \`3 5\`)${session.currentBid ? ' ou écris *menteur*' : ''} (⏳ 45s) !`,
       [current.jid]
     );
 
@@ -937,7 +937,7 @@ export class ExtraTenGamesController {
         [current.jid]
       );
       await this.startDesRound(session);
-    }, 30000);
+    }, 45000);
   }
 
   async handleDesMessage(session, playerJid, playerName, text, messageKey) {
@@ -1083,7 +1083,7 @@ export class ExtraTenGamesController {
         await this.gm.sendMessage(session.groupJid, `⏰🥊 Duel Pierre-Feuille-Ciseaux annulé (délai expiré en MP).`);
       }
       await this.gm.finishGame(session.groupJid);
-    }, 35000);
+    }, 45000);
   }
 
   parsePfcMove(text) {
@@ -1887,14 +1887,14 @@ export class ExtraTenGamesController {
       );
       session.roundIndex += 1;
       await this.promptPariVsRound(session);
-    }, 25_000);
+    }, 45_000);
 
     await this.gm.sendMessage(
       session.groupJid,
       `⚔️ *MANCHE ${roundNum} — ${round.title}*\n` +
         `📊 ${mentionTag(session.p1.jid)} *${session.p1.wins}* — *${session.p2.wins}* ${mentionTag(session.p2.jid)} • 💰 Cagnotte : *${displayPot} pts*\n\n` +
         `❓ ${round.prompt}\n` +
-        `👉 _${round.hint}_ (25s — seuls les 2 duellistes jouent !)`,
+        `👉 _${round.hint}_ (45s — seuls les 2 duellistes jouent !)`,
       [session.p1.jid, session.p2.jid]
     );
   }

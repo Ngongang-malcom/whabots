@@ -117,7 +117,7 @@ export class NewGamesController {
     await this.gm.enterReadyLobby(
       session,
       `🎵 *BLIND TEST AFRO & CAMEROUN PRÉPARÉ !*\n` +
-        `🎶 Manches : *${items.length}* | ⏱️ Temps : *35s / son*`
+        `🎶 Manches : *${items.length}* | ⏱️ Temps : *45s / son*`
     );
   }
 
@@ -140,7 +140,7 @@ export class NewGamesController {
       `🎵 *BLIND TEST — Son ${session.currentIndex + 1}/${session.items.length}*\n` +
         `🎧 Style : *${item.style}*\n\n` +
         `🎤 ${item.clue}\n\n` +
-        `👉 _Donne le nom de *l'Artiste* ou le *Titre* du son ! (⏳ 35s • \`${config.prefix}indice\` si bloqué)_`
+        `👉 _Donne le nom de *l'Artiste* ou le *Titre* du son ! (⏳ 45s • \`${config.prefix}indice\` si bloqué)_`
     );
 
     session.roundTimer = setTimeout(async () => {
@@ -151,7 +151,7 @@ export class NewGamesController {
         `⏰ *Temps écoulé !*\n🎶 C'était : *${item.artist} — ${item.title}* !`
       );
       this.scheduleBlindTestNext(session);
-    }, 35 * 1000);
+    }, 45 * 1000);
   }
 
   scheduleBlindTestNext(session) {
@@ -238,7 +238,7 @@ export class NewGamesController {
     await this.gm.enterReadyLobby(
       session,
       `💰 *LE JUSTE PRIX 237 PRÉPARÉ !*\n` +
-        `🛒 Articles : *${items.length}* | ⏱️ Temps : *40s / article*`
+        `🛒 Articles : *${items.length}* | ⏱️ Temps : *45s / article*`
     );
   }
 
@@ -262,7 +262,7 @@ export class NewGamesController {
       `💰 *LE JUSTE PRIX — Article ${session.currentIndex + 1}/${session.items.length}*\n` +
         `🏷️ Catégorie : *${item.category}*\n\n` +
         `${item.item}\n\n` +
-        `👉 _Envoie un prix en *FCFA* (ex: \`2500\`) — je te dis *PLUS* ou *MOINS* en direct ! (⏳ 40s)_`
+        `👉 _Envoie un prix en *FCFA* (ex: \`2500\`) — je te dis *PLUS* ou *MOINS* en direct ! (⏳ 45s)_`
     );
 
     session.roundTimer = setTimeout(async () => {
@@ -273,7 +273,7 @@ export class NewGamesController {
         `⏰ *Temps écoulé !*\n💵 Le juste prix était : *${item.price.toLocaleString('fr-FR')} FCFA* !`
       );
       this.scheduleJustePrixNext(session);
-    }, 40 * 1000);
+    }, 45 * 1000);
   }
 
   scheduleJustePrixNext(session) {
@@ -461,7 +461,7 @@ export class NewGamesController {
       session.groupJid,
       `❓ *${session.currentStage.name} — Question ${session.questionInStage + 1}/${session.stageQuestions.length}*\n\n` +
         `*${q.question}*${opts}\n\n` +
-        `⚡ _Seuls les qualifiés en lice peuvent répondre ! (⏳ 25s)_`
+        `⚡ _Seuls les qualifiés en lice peuvent répondre ! (⏳ 45s)_`
     );
 
     session.roundTimer = setTimeout(async () => {
@@ -471,7 +471,7 @@ export class NewGamesController {
       await this.gm.sendMessage(session.groupJid, `⏰ Temps écoulé ! Réponse : *${ans}*`);
       session.questionInStage += 1;
       await this.sendQpcQuestion(session);
-    }, 25 * 1000);
+    }, 45 * 1000);
   }
 
   async handleQpcMessage(session, playerJid, playerName, text, messageKey) {
@@ -1050,14 +1050,14 @@ export class NewGamesController {
     session.roundStartedAt = Date.now();
     await this.gm.sendMessage(
       session.groupJid,
-      `🧩 *EMOJI MYSTÈRE*\n\n${session.item.emojis}\n\nCatégorie : *${session.item.category}*\n⏳ Tu as 35 secondes !`
+      `🧩 *EMOJI MYSTÈRE*\n\n${session.item.emojis}\n\nCatégorie : *${session.item.category}*\n⏳ Tu as 45 secondes !`
     );
     session.roundTimer = setTimeout(async () => {
       if (!session.roundActive) return;
       session.roundActive = false;
       await this.gm.sendMessage(session.groupJid, `⏰ Temps écoulé ! C’était : *${session.item.answer}*`);
       await this.gm.finishGame(session.groupJid);
-    }, 35 * 1000);
+    }, 45 * 1000);
   }
 
   async handleEmojiMysteryGuess(session, playerJid, playerName, text, messageKey) {
@@ -1197,7 +1197,7 @@ export class NewGamesController {
       if (!session.roundActive) return;
       await this.gm.sendMessage(
         session.groupJid,
-        `🧠 La suite était cachée. Envoyez-la exactement dans l’ordre en utilisant uniquement les emojis ! (20s)`
+        `🧠 La suite était cachée. Envoyez-la exactement dans l’ordre en utilisant uniquement les emojis ! (45s)`
       );
       session.collectingAnswer = true;
       session.roundTimer = setTimeout(async () => {
@@ -1205,7 +1205,7 @@ export class NewGamesController {
         session.roundActive = false;
         await this.gm.sendMessage(session.groupJid, `⏰ Personne n’a reproduit la suite !`);
         await this.gm.finishGame(session.groupJid);
-      }, 20 * 1000);
+      }, 45 * 1000);
     }, 12 * 1000);
   }
 
@@ -1274,7 +1274,7 @@ export class NewGamesController {
       session.groupJid,
       `🎭 *DEUX VÉRITÉS, UN MENSONGE*\n\n` +
         session.item.statements.map((s, i) => `*${i + 1}.* ${s}`).join('\n') +
-        `\n\nRépondez avec *1*, *2* ou *3* : laquelle est le mensonge ? (⏳ 30s)`
+        `\n\nRépondez avec *1*, *2* ou *3* : laquelle est le mensonge ? (⏳ 45s)`
     );
     session.roundTimer = setTimeout(async () => {
       if (!session.roundActive) return;
@@ -1284,7 +1284,7 @@ export class NewGamesController {
         `⏰ Temps écoulé ! Le mensonge était : *${session.lieIndex + 1}. ${session.item.statements[session.lieIndex]}*`
       );
       await this.gm.finishGame(session.groupJid);
-    }, 30 * 1000);
+    }, 45 * 1000);
   }
 
   async handleTwoTruthsGuess(session, playerJid, playerName, text, messageKey) {

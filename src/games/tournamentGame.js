@@ -490,7 +490,7 @@ export class TournamentController {
         answer: String(item.price),
         guesses: new Map(), // jid -> number
         displayAnswer: `${item.price.toLocaleString('fr-FR')} FCFA`,
-        roundSec: 25,
+        roundSec: 45,
       };
     }
 
@@ -502,7 +502,7 @@ export class TournamentController {
         prompt: `🧮 *${prob.expression} = ?*`,
         answer: prob.answer,
         displayAnswer: prob.answer,
-        roundSec: 25,
+        roundSec: 45,
       };
     }
 
@@ -522,7 +522,7 @@ export class TournamentController {
         answer: item.word,
         accepted: [item.word, cleanWord],
         displayAnswer: item.word,
-        roundSec: 30,
+        roundSec: 45,
       };
     }
 
@@ -536,7 +536,7 @@ export class TournamentController {
         answer: song.artist.trim(),
         accepted,
         displayAnswer: `${song.artist.trim()} — ${song.title.trim()}`,
-        roundSec: 30,
+        roundSec: 45,
       };
     }
 
@@ -550,7 +550,7 @@ export class TournamentController {
         answer: rid.answers[0],
         accepted: rid.answers,
         displayAnswer: rid.answers[0],
-        roundSec: settings.riddleSeconds || 35,
+        roundSec: Math.max(45, settings.riddleSeconds || 45),
       };
     }
 
@@ -579,7 +579,7 @@ export class TournamentController {
       answers: q.answers || [],
       answer: correctLetter || correctText,
       displayAnswer: correctLetter ? `${correctLetter}. ${correctText}` : correctText,
-      roundSec: settings.quizSeconds || 30,
+      roundSec: Math.max(45, settings.quizSeconds || 45),
     };
   }
 

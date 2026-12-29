@@ -16,7 +16,7 @@ export const GAMES_CATALOG = [
   { num: 16, category: 'hot', ruleKey: 'bouteille', name: 'La Bouteille', cmd: 'bouteille', desc: 'Yuri fait tourner la bouteille et tire deux personnes pour un défi chaud.' },
   { num: 17, category: 'hot', ruleKey: 'compatibilite', name: 'Compatibilité', cmd: 'compat', desc: 'Test en privé pour voir ton score en %. Tu peux aussi cibler quelqu’un (ex : !compat @ami).' },
   { num: 18, category: 'hot', ruleKey: 'flag', name: 'Green ou Red Flag', cmd: 'flag', desc: 'Dis si un comportement est bien (green) ou mauvais (red). Ajoute un nombre (ex : !flag 10).' },
-  { num: 19, category: 'hot', ruleKey: 'chrono', name: 'Chrono Hot', cmd: 'chrono', desc: 'Donne vite 3 réponses sur un thème chaud en moins de 25 secondes.' },
+  { num: 19, category: 'hot', ruleKey: 'chrono', name: 'Chrono Hot', cmd: 'chrono', desc: 'Donne vite 3 réponses sur un thème chaud en moins de 45 secondes.' },
   { num: 31, category: 'hot', ruleKey: 'proces', name: 'Le Procès Hot', cmd: 'proces', desc: 'Un joueur est accusé : le groupe vote Coupable ou Innocent et donne un gage.' },
   { num: 32, category: 'hot', ruleKey: 'thermo', name: 'Thermomètre du Désir', cmd: 'thermo', desc: 'Un joueur choisit une note secrète de 1 à 10, les autres essaient de la deviner.' },
   { num: 33, category: 'hot', ruleKey: 'match', name: 'Match Secret', cmd: 'match', desc: 'Dis à Yuri en privé qui tu aimes : c’est révélé seulement si c’est réciproque.' },

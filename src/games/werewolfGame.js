@@ -369,7 +369,7 @@ export class WerewolfController {
     }
     session.nightActions.resolvedWolfVictim = wolfVictimJid;
 
-    // Si la Sorcière est vivante et a encore au moins une potion -> phase Sorcière (35s)
+    // Si la Sorcière est vivante et a encore au moins une potion -> phase Sorcière (45s)
     const witch = getAlivePlayers(session).find((p) => p.role === 'sorciere');
     const hasPotion = session.witchPotions.heal || session.witchPotions.poison;
     if (witch && hasPotion) {
@@ -394,13 +394,13 @@ export class WerewolfController {
         lines.push(`☠️ Tape *\`tuer <numéro>\`* pour empoisonner quelqu'un :`);
         lines.push(poisonTargets.map((p, i) => `  *${i + 1}.* ${p.name}`).join('\n'));
       }
-      lines.push(`⏭️ Ou tape *\`rien\`* pour garder tes potions. (⏳ 35s)`);
+      lines.push(`⏭️ Ou tape *\`rien\`* pour garder tes potions. (⏳ 45s)`);
 
       await this.sendDM(witch, lines.join('\n'));
 
       session.roundTimer = setTimeout(() => {
         this.resolveNight(session);
-      }, 35 * 1000);
+      }, 45 * 1000);
       return;
     }
 
@@ -526,7 +526,7 @@ export class WerewolfController {
         `⏰ Le Chasseur n'a pas tiré à temps !`
       );
       await this.continueAfterHunter(session);
-    }, 40 * 1000);
+    }, 45 * 1000);
   }
 
   async continueAfterHunter(session) {

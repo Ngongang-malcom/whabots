@@ -249,6 +249,11 @@ export class SessionManager {
       qrPaused: Boolean(s.qrPaused),
       pairingCode: s.pairingCode,
       phoneNumber: s.phoneNumber,
+      connectedAt: s.connectedAt || null,
+      lastRxAt: s.lastRxAt || null,
+      lastTxAt: s.lastTxAt || null,
+      lastTxErrAt: s.lastTxErrAt || null,
+      lastTxErrMsg: s.lastTxErrMsg || null,
     }));
   }
 
@@ -439,8 +444,11 @@ export class SessionManager {
             runtime.sentBotMessageIds.delete(first);
           }
         }
+        runtime.lastTxAt = Date.now();
         this.logEvent(`[${runtime.label}] TX OK -> ${jid}`);
       } catch (err) {
+        runtime.lastTxErrAt = Date.now();
+        runtime.lastTxErrMsg = String(err?.message || err).slice(0, 80);
         this.logEvent(`[${runtime.label}] TX ERR -> ${jid}: ${err?.message || err}`);
         throw err;
       }
@@ -465,6 +473,7 @@ export class SessionManager {
         if (sent?.key?.id) {
           runtime.sentBotMessageIds.add(sent.key.id);
         }
+        runtime.lastTxAt = Date.now();
         this.logEvent(`[${runtime.label}] TX STICKER OK -> ${jid}`);
         return true;
       } catch (err) {
@@ -669,6 +678,7 @@ export class SessionManager {
         runtime.qrPaused = false;
         runtime.qr = null;
         runtime.pairingCode = null;
+        runtime.connectedAt = Date.now();
         runtime.lastPreKeyCheckAt = Date.now();
         runtime.cipherFailStreak = 0;
         runtime.phoneNumber = sock.user?.id?.split(':')[0]?.split('@')[0] || null;
@@ -812,6 +822,7 @@ export class SessionManager {
           }
         }
 
+        runtime.lastRxAt = Date.now();
         const tag = allowRedelivered ? 'RX-RETRY' : 'RX';
         this.logEvent(
           `[${runtime.label}] ${tag} (${isGroup ? 'grp' : 'dm'}, fromMe=${Boolean(msg.key.fromMe)}): "${text.slice(0, 40)}"`

@@ -20,15 +20,30 @@ function formatPhone(num = '') {
   return `+${digits}`;
 }
 
-function formatUptime(sec) {
+function formatRelativeTime(ts) {
+  if (!ts) return 'Aucun';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 10) return 'à l’instant';
+  if (diffSec < 60) return `il y a ${diffSec} s`;
+  const m = Math.floor(diffSec / 60);
+  if (m < 60) return `il y a ${m} min`;
+  const h = Math.floor(m / 60);
+  const remM = m % 60;
+  if (h < 24) return remM > 0 ? `il y a ${h}h ${remM}m` : `il y a ${h}h`;
+  const d = Math.floor(h / 24);
+  return `il y a ${d}j`;
+}
+
+function formatDuration(sec) {
   const s = Math.max(0, Math.floor(sec));
-  const d = Math.floor(s / 86400);
-  const h = Math.floor((s % 86400) / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  if (d > 0) return `${d}j ${h}h`;
-  if (h > 0) return `${h}h ${m}m`;
-  if (m > 0) return `${m} min`;
-  return `${s} s`;
+  if (s < 60) return `il y a ${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `il y a ${m} min`;
+  const h = Math.floor(m / 60);
+  const remM = m % 60;
+  if (h < 24) return remM > 0 ? `il y a ${h}h ${remM}m` : `il y a ${h}h`;
+  const d = Math.floor(h / 24);
+  return `il y a ${d}j`;
 }
 
 function readFormBody(req) {
@@ -134,10 +149,36 @@ export function startStatusServer(sessionManager) {
     if (urlPath === '/') {
       const authDenied = (req.url || '').includes('auth=denied');
       const devices = sessionManager.getSessionsStatus();
-      const connectedCount = devices.filter((d) => d.connected).length;
+      const connectedDevices = devices.filter((d) => d.connected);
+      const connectedCount = connectedDevices.length;
       const anyWaiting = devices.some((d) => !d.connected && !d.qrPaused);
       const storageLabel = scoreRepository.getMode() === 'supabase' ? 'Supabase (PostgreSQL)' : 'Mémoire locale';
-      const uptimeLabel = formatUptime(process.uptime());
+      const serverStartedLabel = formatDuration(process.uptime());
+
+      // Santé globale réelle : distingue "connecté" de "répond"
+      const latestRxAt = Math.max(0, ...devices.map((d) => d.lastRxAt || 0));
+      const latestTxAt = Math.max(0, ...devices.map((d) => d.lastTxAt || 0));
+      const hasTxError = connectedDevices.some(
+        (d) => d.lastTxErrAt && (!d.lastTxAt || d.lastTxErrAt > d.lastTxAt)
+      );
+
+      let globalHealthText = 'Hors ligne';
+      let globalDotClass = 'dot-off';
+      if (connectedCount > 0) {
+        if (hasTxError) {
+          globalHealthText = 'Connecté · Erreur d’envoi';
+          globalDotClass = 'dot-err';
+        } else if (latestTxAt > 0) {
+          globalHealthText = 'Connecté · Répond';
+          globalDotClass = 'dot-ok';
+        } else if (latestRxAt > 0) {
+          globalHealthText = 'Connecté · Reçoit (aucune réponse envoyée)';
+          globalDotClass = 'dot-wait';
+        } else {
+          globalHealthText = 'Connecté · En attente de messages';
+          globalDotClass = 'dot-wait';
+        }
+      }
 
       const cardsHtml = await Promise.all(
         devices.map(async (dev) => {
@@ -151,10 +192,37 @@ export function startStatusServer(sessionManager) {
           let bodyBlock = '';
 
           if (dev.connected) {
-            pillClass = 'pill-ok';
-            statusLabel = 'Connecté';
+            const devHasErr = dev.lastTxErrAt && (!dev.lastTxAt || dev.lastTxErrAt > dev.lastTxAt);
+            if (devHasErr) {
+              pillClass = 'pill-err';
+              statusLabel = 'Erreur d’envoi';
+            } else if (dev.lastTxAt) {
+              pillClass = 'pill-ok';
+              statusLabel = 'Répond';
+            } else {
+              pillClass = 'pill-wait';
+              statusLabel = 'Connecté · En attente';
+            }
+
+            const rxText = dev.lastRxAt ? formatRelativeTime(dev.lastRxAt) : 'Aucun depuis le démarrage';
+            const txText = dev.lastTxAt ? formatRelativeTime(dev.lastTxAt) : 'Aucune depuis le démarrage';
+
             bodyBlock = `
-              <p class="card-note">Session active. Envoyez <code>${escapeHtml(config.prefix)}aide</code> dans un groupe activé pour afficher les jeux.</p>
+              <div class="activity-grid">
+                <div class="activity-row">
+                  <span class="activity-label">Dernier message reçu</span>
+                  <span class="activity-val">${escapeHtml(rxText)}</span>
+                </div>
+                <div class="activity-row">
+                  <span class="activity-label">Dernière réponse envoyée</span>
+                  <span class="activity-val">${escapeHtml(txText)}</span>
+                </div>
+              </div>
+              ${
+                devHasErr && dev.lastTxErrMsg
+                  ? `<p class="tx-error">Dernière erreur : ${escapeHtml(dev.lastTxErrMsg)}</p>`
+                  : `<p class="card-note">Envoyez <code>${escapeHtml(config.prefix)}aide</code> ou commencez un message par <code>${escapeHtml(config.botName)}</code>.</p>`
+              }
             `;
           } else if (dev.pairingCode) {
             pillClass = 'pill-wait';
@@ -210,7 +278,6 @@ export function startStatusServer(sessionManager) {
                   <h3 class="device-name">${escapeHtml(dev.label)}</h3>
                   <div class="device-meta">
                     ${phoneFormatted ? `<span class="device-phone">${escapeHtml(phoneFormatted)}</span>` : '<span class="device-phone muted-text">Numéro non associé</span>'}
-                    <span class="device-id">ID ${safeId}</span>
                   </div>
                 </div>
                 <span class="status-pill ${pillClass}">
@@ -224,8 +291,11 @@ export function startStatusServer(sessionManager) {
               </div>
 
               <div class="device-footer">
-                ${resetBtnHtml}
-                <button type="button" class="btn-danger-ghost" data-modal-action="${actionPathDelete}" data-modal-title="Supprimer ${escapeHtml(dev.label)}" data-modal-desc="Cette action supprime définitivement la session et ses clés locales.">Supprimer</button>
+                <div class="footer-actions">
+                  ${resetBtnHtml}
+                  <button type="button" class="btn-danger-ghost" data-modal-action="${actionPathDelete}" data-modal-title="Supprimer ${escapeHtml(dev.label)}" data-modal-desc="Cette action supprime définitivement la session et ses clés locales.">Supprimer</button>
+                </div>
+                <button type="button" class="id-copy" data-copy-id="${safeId}" title="Copier l’identifiant technique">${safeId}</button>
               </div>
             </article>
           `;
@@ -243,20 +313,21 @@ export function startStatusServer(sessionManager) {
   <title>${escapeHtml(config.botName)} · WhaBots</title>
   <style>
     :root {
-      --bg: #0b0d10;
-      --surface: #13161b;
-      --surface-elevated: #1a1e25;
-      --border: #262b34;
-      --border-strong: #373e4b;
-      --text: #f3f4f6;
-      --text-secondary: #c2c8d2;
-      --text-muted: #9ca3af;
-      --accent: #10b981;
-      --accent-soft: rgba(16, 185, 129, 0.14);
+      --bg: #0b0d11;
+      --surface: #12161d;
+      --surface-elevated: #191f28;
+      --border: #252c38;
+      --border-strong: #364050;
+      --text: #f3f5f8;
+      --text-secondary: #c7ceda;
+      --text-muted: #98a2b3;
+      --accent: #14b8a6;
+      --accent-ink: #042f2e;
+      --accent-soft: rgba(20, 184, 166, 0.14);
       --amber: #f59e0b;
       --amber-soft: rgba(245, 158, 11, 0.14);
-      --danger: #f87171;
-      --danger-soft: rgba(248, 113, 113, 0.12);
+      --danger: #fb7185;
+      --danger-soft: rgba(251, 113, 133, 0.12);
     }
     * { box-sizing: border-box; }
     body {
@@ -278,9 +349,9 @@ export function startStatusServer(sessionManager) {
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      padding-bottom: 22px;
+      padding-bottom: 20px;
       border-bottom: 1px solid var(--border);
-      margin-bottom: 24px;
+      margin-bottom: 22px;
       flex-wrap: wrap;
     }
     .brand {
@@ -289,18 +360,18 @@ export function startStatusServer(sessionManager) {
       gap: 14px;
     }
     .brand-mark {
-      width: 42px;
-      height: 42px;
-      border-radius: 10px;
-      background: var(--surface-elevated);
-      border: 1px solid var(--border-strong);
+      width: 44px;
+      height: 44px;
+      border-radius: 11px;
+      background: linear-gradient(145deg, #162229 0%, #11171f 100%);
+      border: 1px solid rgba(20, 184, 166, 0.45);
       display: grid;
       place-items: center;
       flex-shrink: 0;
     }
     .brand-title {
       margin: 0;
-      font-size: 19px;
+      font-size: 20px;
       font-weight: 700;
       letter-spacing: -0.02em;
       color: var(--text);
@@ -310,9 +381,13 @@ export function startStatusServer(sessionManager) {
       font-size: 13.5px;
       color: var(--text-secondary);
     }
+    .header-meta {
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
     .status-strip {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: 1.3fr 1fr 1fr;
       gap: 12px;
       margin-bottom: 28px;
     }
@@ -329,7 +404,7 @@ export function startStatusServer(sessionManager) {
       margin-bottom: 4px;
     }
     .stat-value {
-      font-size: 15px;
+      font-size: 14.5px;
       font-weight: 600;
       color: var(--text);
       display: flex;
@@ -345,11 +420,13 @@ export function startStatusServer(sessionManager) {
       flex-shrink: 0;
     }
     .dot-ok { background: var(--accent); }
+    .dot-wait { background: var(--amber); }
+    .dot-err { background: var(--danger); }
     .dot-off { background: var(--text-muted); }
     .alert {
-      border: 1px solid rgba(248, 113, 113, 0.4);
+      border: 1px solid rgba(251, 113, 133, 0.4);
       background: var(--danger-soft);
-      color: #fecaca;
+      color: #fecdd3;
       padding: 12px 16px;
       border-radius: 8px;
       font-size: 14px;
@@ -375,7 +452,7 @@ export function startStatusServer(sessionManager) {
     }
     .devices-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
       gap: 16px;
       margin-bottom: 28px;
     }
@@ -403,11 +480,7 @@ export function startStatusServer(sessionManager) {
     }
     .device-meta {
       margin-top: 4px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-      font-size: 13px;
+      font-size: 13.5px;
     }
     .device-phone {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -419,11 +492,6 @@ export function startStatusServer(sessionManager) {
       color: var(--text-muted);
       font-weight: 400;
     }
-    .device-id {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 12px;
-      color: var(--text-muted);
-    }
     .status-pill {
       display: inline-flex;
       align-items: center;
@@ -434,19 +502,49 @@ export function startStatusServer(sessionManager) {
       font-weight: 600;
       white-space: nowrap;
     }
-    .pill-ok { background: var(--accent-soft); color: #6ee7b7; }
+    .pill-ok { background: var(--accent-soft); color: #5eead4; }
     .pill-ok .dot { background: var(--accent); }
     .pill-wait { background: var(--amber-soft); color: #fcd34d; }
     .pill-wait .dot { background: var(--amber); }
+    .pill-err { background: var(--danger-soft); color: #fecdd3; }
+    .pill-err .dot { background: var(--danger); }
     .pill-muted { background: var(--surface-elevated); color: var(--text-secondary); }
     .pill-muted .dot { background: var(--text-muted); }
     .device-body {
       padding: 16px 18px;
       flex: 1;
     }
+    .activity-grid {
+      display: grid;
+      gap: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 11px 13px;
+      margin-bottom: 12px;
+    }
+    .activity-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13.5px;
+    }
+    .activity-label { color: var(--text-muted); }
+    .activity-val {
+      color: var(--text);
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+    .tx-error {
+      margin: 0;
+      font-size: 13px;
+      color: #fecdd3;
+    }
     .card-note {
       margin: 0;
-      font-size: 14px;
+      font-size: 13.5px;
       color: var(--text-secondary);
     }
     code {
@@ -456,7 +554,7 @@ export function startStatusServer(sessionManager) {
       padding: 1px 6px;
       border-radius: 4px;
       color: var(--text);
-      font-size: 13px;
+      font-size: 12.5px;
     }
     .pair-box {
       background: var(--bg);
@@ -516,6 +614,12 @@ export function startStatusServer(sessionManager) {
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      flex-wrap: wrap;
+    }
+    .footer-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
     .inline-form { margin: 0; }
     button {
@@ -532,7 +636,7 @@ export function startStatusServer(sessionManager) {
       font-size: 13.5px;
       font-weight: 500;
     }
-    .btn-secondary:hover { background: #232933; }
+    .btn-secondary:hover { background: #222936; }
     .btn-danger-ghost {
       background: transparent;
       color: var(--text-muted);
@@ -546,7 +650,21 @@ export function startStatusServer(sessionManager) {
     .btn-danger-ghost:hover {
       color: var(--danger);
       background: var(--danger-soft);
-      border-color: rgba(248, 113, 113, 0.35);
+      border-color: rgba(251, 113, 133, 0.35);
+    }
+    .id-copy {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      padding: 4px 7px;
+      border-radius: 5px;
+    }
+    .id-copy:hover {
+      color: var(--text-secondary);
+      border-color: var(--border);
+      background: var(--surface-elevated);
     }
     .connect-panel {
       background: var(--surface);
@@ -554,9 +672,7 @@ export function startStatusServer(sessionManager) {
       border-radius: 12px;
       padding: 20px;
     }
-    .connect-header {
-      margin-bottom: 16px;
-    }
+    .connect-header { margin-bottom: 16px; }
     .connect-header h2 {
       margin: 0 0 4px;
       font-size: 16px;
@@ -608,7 +724,7 @@ export function startStatusServer(sessionManager) {
     }
     .btn-primary {
       background: var(--accent);
-      color: #052e22;
+      color: var(--accent-ink);
       border: 1px solid var(--accent);
       padding: 10px 18px;
       min-height: 42px;
@@ -635,7 +751,7 @@ export function startStatusServer(sessionManager) {
       width: calc(100% - 32px);
       max-width: 400px;
     }
-    dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.72); }
     dialog h3 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
     dialog p { margin: 0 0 16px; font-size: 14px; color: var(--text-secondary); }
     .dialog-actions {
@@ -644,7 +760,7 @@ export function startStatusServer(sessionManager) {
       gap: 10px;
       margin-top: 18px;
     }
-    @media (max-width: 680px) {
+    @media (max-width: 720px) {
       .shell { padding: 20px 14px 48px; }
       .status-strip { grid-template-columns: 1fr; }
       .form-grid { grid-template-columns: 1fr; }
@@ -659,33 +775,34 @@ export function startStatusServer(sessionManager) {
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-            <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" stroke="#10b981" stroke-width="1.8"/>
-            <path d="M7.5 8.5L12 13.5L16.5 8.5" stroke="#f3f4f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M12 13.5V17.2" stroke="#10b981" stroke-width="2" stroke-linecap="round"/>
+            <path d="M5 6.5C5 5.12 6.12 4 7.5 4H16.5C17.88 4 19 5.12 19 6.5V14.5C19 15.88 17.88 17 16.5 17H10.2L6.2 20V17H7.5C6.12 17 5 15.88 5 14.5V6.5Z" stroke="#14b8a6" stroke-width="1.75" stroke-linejoin="round"/>
+            <path d="M9 8.5L12 11.7L15 8.5" stroke="#f3f5f8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M12 11.7V14.2" stroke="#14b8a6" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
         </div>
         <div>
           <h1 class="brand-title">${escapeHtml(config.botName)} · WhaBots</h1>
-          <p class="brand-sub">Console d’animation WhatsApp — 40 jeux de groupe</p>
+          <p class="brand-sub">Animation WhatsApp et jeux de groupe</p>
         </div>
       </div>
+      <div class="header-meta">Stockage : ${escapeHtml(storageLabel)}</div>
     </header>
 
     <section class="status-strip" aria-label="État du service">
       <div class="stat-box">
-        <div class="stat-label">Connexion WhatsApp</div>
+        <div class="stat-label">État de ${escapeHtml(config.botName)}</div>
         <div class="stat-value">
-          <span class="dot ${connectedCount > 0 ? 'dot-ok' : 'dot-off'}"></span>
-          ${connectedCount > 0 ? `${connectedCount} appareil${connectedCount > 1 ? 's' : ''} actif${connectedCount > 1 ? 's' : ''}` : 'Aucun appareil connecté'}
+          <span class="dot ${globalDotClass}"></span>
+          ${escapeHtml(globalHealthText)}
         </div>
       </div>
       <div class="stat-box">
-        <div class="stat-label">Durée de fonctionnement</div>
-        <div class="stat-value">${escapeHtml(uptimeLabel)}</div>
+        <div class="stat-label">Dernière réponse envoyée</div>
+        <div class="stat-value">${escapeHtml(latestTxAt ? formatRelativeTime(latestTxAt) : 'Aucune depuis le démarrage')}</div>
       </div>
       <div class="stat-box">
-        <div class="stat-label">Stockage des données</div>
-        <div class="stat-value">${escapeHtml(storageLabel)}</div>
+        <div class="stat-label">Serveur démarré</div>
+        <div class="stat-value">${escapeHtml(serverStartedLabel)}</div>
       </div>
     </section>
 
@@ -705,7 +822,7 @@ export function startStatusServer(sessionManager) {
     <section class="connect-panel" aria-labelledby="connect-title">
       <div class="connect-header">
         <h2 id="connect-title">Connecter un nouvel appareil</h2>
-        <p>Indiquez votre numéro WhatsApp pour recevoir un <strong>code à 8 chiffres</strong> utilisable sur un seul téléphone, ou laissez le champ vide pour générer un <strong>QR code</strong>.</p>
+        <p>Saisissez votre numéro WhatsApp pour recevoir un <strong>code d’appairage à 8 chiffres</strong> utilisable sur un seul téléphone, ou laissez ce champ vide pour utiliser un <strong>QR code</strong>.</p>
       </div>
       <form method="POST" action="/sessions/add">
         <div class="form-grid">
@@ -714,7 +831,7 @@ export function startStatusServer(sessionManager) {
             <input id="f-label" type="text" name="label" placeholder="Ex : Appareil 1" autocomplete="off" />
           </div>
           <div class="field">
-            <label for="f-phone">Téléphone (code à 8 chiffres)</label>
+            <label for="f-phone">Numéro WhatsApp (optionnel)</label>
             <input id="f-phone" type="text" name="pairingPhone" placeholder="2376XXXXXXXX" autocomplete="off" />
           </div>
           <div class="field">
@@ -723,7 +840,7 @@ export function startStatusServer(sessionManager) {
           </div>
         </div>
         <div class="form-actions">
-          <span class="form-hint">Format international sans <code>+</code> (ex. <code>237652624051</code>).</span>
+          <span class="form-hint">Ce numéro sert uniquement à générer le code d’appairage (format international sans <code>+</code>).</span>
           <button type="submit" class="btn-primary">Connecter l’appareil</button>
         </div>
       </form>
@@ -762,6 +879,19 @@ export function startStatusServer(sessionManager) {
           codeInput.value = '';
           dlg.showModal();
           codeInput.focus();
+        });
+      });
+
+      document.querySelectorAll('[data-copy-id]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const val = btn.getAttribute('data-copy-id') || '';
+          if (!val) return;
+          try {
+            await navigator.clipboard.writeText(val);
+            const prev = btn.textContent;
+            btn.textContent = 'Copié';
+            setTimeout(() => { btn.textContent = prev; }, 1400);
+          } catch {}
         });
       });
 

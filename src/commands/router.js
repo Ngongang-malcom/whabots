@@ -387,11 +387,7 @@ export async function handleIncomingMessage({
     return;
   }
 
-  if (
-    ['yuri', 'hey yuri', 'salut yuri', 'bonjour yuri', 'bonsoir yuri', 'coucou yuri', 'yo yuri'].includes(
-      normFull
-    )
-  ) {
+  if (normFull === 'yuri') {
     if (isBanned) {
       await sendMessage(
         chatJid,
@@ -417,11 +413,20 @@ export async function handleIncomingMessage({
   const COMPLIMENT_REGEX =
     /\b(merci|bravo|je t aime|jetaime|t aime|taime|meilleur|meilleure|genial|geniale|incroyable|trop fort|trop forte|tu geres|t es fort|t es forte|mon coeur|mignon|mignonne|bg|boss|champion|magnifique|super|parfait|parfaite|adore|love|bisou|bisous|coeur|chouchou|cool|top)\b/i;
 
-  const yuriPromptMatch = trimmed.match(/^(?:hey\s+|salut\s+|yo\s+)?yuri[\s,:\-?!]+(.+)$/i);
-  const mentionsYuriWithCompliment =
-    /\byuri\b/i.test(normFull) && COMPLIMENT_REGEX.test(normFull);
+  // Yuri répond uniquement lorsque la phrase commence par "Yuri"
+  const yuriPromptMatch = trimmed.match(/^yuri[\s,:\-?!]+(.+)$/i);
 
   if (yuriPromptMatch && yuriPromptMatch[1]?.trim()) {
+    const hasCompliment = COMPLIMENT_REGEX.test(normFull);
+    if (!yuriBrain.isEnabled() && hasCompliment && !isBanned) {
+      const buf =
+        (await scoreRepository.getRandomSticker('amour')) ||
+        (await scoreRepository.getRandomSticker('bravo')) ||
+        (await scoreRepository.getRandomSticker());
+      if (buf) sendSticker(chatJid, buf).catch(() => {});
+      await sendMessage(chatJid, `🥰 Merci beaucoup ${mentionTag(senderJid)} ! Tu gères aussi 🔥`, [senderJid]);
+      return;
+    }
     const [vip, playerStats] = !isOwner && !isBanned
       ? await Promise.all([
           scoreRepository.getPlayerVipStatus(chatJid, senderJid).catch(() => null),
@@ -444,63 +449,12 @@ export async function handleIncomingMessage({
       ? aiRes.stickerCategory === 'ndem'
         ? 'ndem'
         : null
-      : aiRes.stickerCategory || (mentionsYuriWithCompliment ? 'amour' : null);
+      : aiRes.stickerCategory || (hasCompliment ? 'amour' : null);
     if (chosenCat) {
       const buf =
         (await scoreRepository.getRandomSticker(chosenCat)) ||
         (chosenCat === 'amour' ? await scoreRepository.getRandomSticker('bravo') : null);
       if (buf) await sendSticker(chatJid, buf);
-    }
-    return;
-  }
-
-  // Compliment / mot doux adressé à Yuri (ex: "merci yuri", "je t'aime yuri", "tu gères yuri")
-  if (mentionsYuriWithCompliment) {
-    if (isBanned) {
-      await sendMessage(
-        chatJid,
-        `😒 ${mentionTag(senderJid)}, garde tes compliments pour toi, ça ne te fera pas sortir de la *liste noire*.`,
-        [senderJid]
-      );
-      const ndem = await scoreRepository.getRandomSticker('ndem');
-      if (ndem) await sendSticker(chatJid, ndem);
-      return;
-    }
-    const stickerPromise = (async () => {
-      return (
-        (await scoreRepository.getRandomSticker('amour')) ||
-        (await scoreRepository.getRandomSticker('bravo')) ||
-        (await scoreRepository.getRandomSticker())
-      );
-    })();
-
-    if (yuriBrain.isEnabled()) {
-      const [buf, [vip, playerStats]] = await Promise.all([
-        stickerPromise,
-        !isOwner
-          ? Promise.all([
-              scoreRepository.getPlayerVipStatus(chatJid, senderJid).catch(() => null),
-              scoreRepository.getPlayerProfile(chatJid, senderJid).catch(() => null),
-            ])
-          : Promise.resolve([null, null]),
-      ]);
-      if (buf) sendSticker(chatJid, buf).catch(() => {});
-      const isTop1 = Boolean(vip && (vip.groupRank === 1 || vip.globalRank === 1));
-      const aiRes = await yuriBrain.ask({
-        groupJid: chatJid,
-        senderJid,
-        senderName,
-        isOwner,
-        isBanned: false,
-        isTop1,
-        playerStats,
-        prompt: trimmed,
-      });
-      await sendMessage(chatJid, aiRes.text);
-    } else {
-      const buf = await stickerPromise;
-      if (buf) sendSticker(chatJid, buf).catch(() => {});
-      await sendMessage(chatJid, `🥰 Merci beaucoup ${mentionTag(senderJid)} ! Tu gères aussi 🔥`, [senderJid]);
     }
     return;
   }
@@ -2784,34 +2738,12 @@ export async function handleIncomingMessage({
       messageKey,
     });
   } else if (!isBanned) {
-    const handledDaily = await gameManager.handleDailyChallengeAnswer({
+    await gameManager.handleDailyChallengeAnswer({
       groupJid: chatJid,
       playerJid: senderJid,
       playerName: senderName,
       text: trimmed,
       messageKey,
     });
-    // En discussion privée (MP 1-to-1), répond naturellement à tout message sans exiger le préfixe "Yuri, ..." !
-    if (!handledDaily && !isGroup) {
-      if (yuriBrain.isEnabled()) {
-        const aiRes = await yuriBrain.ask({
-          groupJid: chatJid,
-          senderJid,
-          senderName,
-          isOwner,
-          isBanned: false,
-          isTop1: false,
-          playerStats: null,
-          prompt: trimmed,
-        });
-        await sendMessage(chatJid, aiRes.text);
-        if (aiRes.stickerCategory) {
-          const buf = await scoreRepository.getRandomSticker(aiRes.stickerCategory);
-          if (buf) sendSticker(chatJid, buf).catch(() => {});
-        }
-      } else {
-        await sendMessage(chatJid, `👋 Coucou ! Tape *aide* pour découvrir mes 40 jeux !`);
-      }
-    }
   }
 }

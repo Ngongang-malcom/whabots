@@ -2,6 +2,8 @@ import http from 'node:http';
 import QRCode from 'qrcode';
 import { config } from '../config.js';
 import { scoreRepository } from '../db/repository.js';
+import { GAME_RULES } from '../data/rules.js';
+import { GAME_CATEGORIES, GAMES_CATALOG } from './gamesCatalog.js';
 
 function escapeHtml(str = '') {
   return String(str)
@@ -422,6 +424,41 @@ export function startStatusServer(sessionManager) {
       justify-content: space-between;
       gap: 12px;
       min-height: 44px;
+      flex-wrap: wrap;
+    }
+    .nav-segment {
+      display: inline-flex;
+      background: var(--fill-2);
+      padding: 2px;
+      border-radius: 10px;
+      gap: 2px;
+    }
+    .nav-seg-item {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 36px;
+      min-width: 44px;
+      padding: 0 14px;
+      border-radius: 8px;
+      font-size: 0.9375rem;
+      font-weight: 500;
+      color: var(--label);
+      text-decoration: none;
+    }
+    .nav-seg-item.is-active {
+      background: var(--bg-cell);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+    }
+    @media (prefers-color-scheme: dark) {
+      .nav-seg-item.is-active {
+        background: #636366;
+      }
+    }
+    .nav-seg-item:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
     }
     .brand {
       display: flex;
@@ -845,6 +882,10 @@ export function startStatusServer(sessionManager) {
         </div>
         <span class="brand-name">${escapeHtml(config.botName)} · WhaBots</span>
       </div>
+      <nav class="nav-segment" aria-label="Navigation principale">
+        <a href="/" class="nav-seg-item is-active" aria-current="page">Console</a>
+        <a href="/jeux" class="nav-seg-item">40 Jeux</a>
+      </nav>
       <span class="toolbar-meta">Stockage : ${escapeHtml(storageLabel)}</span>
     </div>
   </header>
@@ -975,6 +1016,511 @@ export function startStatusServer(sessionManager) {
 
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(html);
+      return;
+    }
+
+    if (urlPath === '/jeux') {
+      const prefix = escapeHtml(config.prefix);
+      const categorySectionsHtml = GAME_CATEGORIES.filter((c) => c.id !== 'all')
+        .map((cat) => {
+          const items = GAMES_CATALOG.filter((g) => g.category === cat.id);
+          const rows = items
+            .map((g) => {
+              const ruleEntry = GAME_RULES[g.ruleKey];
+              const rulesJson = escapeHtml(
+                JSON.stringify({
+                  title: ruleEntry?.title || g.name,
+                  cmd: `${config.prefix}${g.cmd}`,
+                  shortcut: `${config.prefix}${g.num}`,
+                  rules: ruleEntry?.rules || [g.desc],
+                })
+              );
+              return `
+                <div class="game-row" data-cat="${escapeHtml(g.category)}" data-search="${escapeHtml((g.name + ' ' + g.cmd + ' ' + g.desc + ' ' + g.num).toLowerCase())}">
+                  <div class="game-main">
+                    <span class="game-num">${g.num}</span>
+                    <div class="game-text">
+                      <div class="game-title">${escapeHtml(g.name)}</div>
+                      <div class="game-desc">${escapeHtml(g.desc)}</div>
+                    </div>
+                  </div>
+                  <div class="game-actions">
+                    <button type="button" class="cmd-chip" data-copy-cmd="${prefix}${escapeHtml(g.cmd)}" title="Copier la commande">${prefix}${escapeHtml(g.cmd)}</button>
+                    <button type="button" class="btn btn-tinted btn-compact" data-rule='${rulesJson}'>Règles</button>
+                  </div>
+                </div>
+              `;
+            })
+            .join('\n');
+
+          return `
+            <section class="cat-section" data-cat-section="${escapeHtml(cat.id)}">
+              <div class="list-header">
+                <span>${escapeHtml(cat.label)}</span>
+                <span>${items.length}</span>
+              </div>
+              <div class="grouped-list">
+                ${rows}
+              </div>
+            </section>
+          `;
+        })
+        .join('\n');
+
+      const segButtonsHtml = GAME_CATEGORIES.map(
+        (c, idx) =>
+          `<button type="button" class="seg-btn ${idx === 0 ? 'is-selected' : ''}" data-filter-cat="${escapeHtml(c.id)}" aria-pressed="${idx === 0 ? 'true' : 'false'}">${escapeHtml(c.label)} (${c.count})</button>`
+      ).join('');
+
+      const gamesHtml = `<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>40 Jeux · ${escapeHtml(config.botName)}</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --accent: #007aff;
+      --accent-fill: #0071ec;
+      --accent-text: #0062ce;
+      --label: #000000;
+      --label-2: rgba(60, 60, 67, 0.73);
+      --placeholder: rgba(60, 60, 67, 0.76);
+      --separator: rgba(60, 60, 67, 0.29);
+      --bg-grouped: #f2f2f7;
+      --bg-cell: #ffffff;
+      --bg-elevated: #f2f2f7;
+      --fill-2: rgba(120, 120, 128, 0.12);
+      --segment-track: rgba(118, 118, 128, 0.12);
+      --segment-selected: #ffffff;
+      --glass-bg: rgba(255, 255, 255, 0.65);
+      --glass-border: rgba(60, 60, 67, 0.16);
+      --glass-highlight: rgba(255, 255, 255, 0.75);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --accent: #0a84ff;
+        --accent-fill: #0974df;
+        --accent-text: #3f9eff;
+        --label: #ffffff;
+        --label-2: rgba(235, 235, 245, 0.68);
+        --placeholder: rgba(235, 235, 245, 0.6);
+        --separator: rgba(84, 84, 88, 0.6);
+        --bg-grouped: #000000;
+        --bg-cell: #1c1c1e;
+        --bg-elevated: #2c2c2e;
+        --fill-2: rgba(120, 120, 128, 0.24);
+        --segment-track: rgba(118, 118, 128, 0.24);
+        --segment-selected: #636366;
+        --glass-bg: rgba(28, 28, 30, 0.62);
+        --glass-border: rgba(255, 255, 255, 0.14);
+        --glass-highlight: rgba(255, 255, 255, 0.12);
+      }
+    }
+    @media (prefers-contrast: more) {
+      :root {
+        --label-2: rgba(60, 60, 67, 0.85);
+        --separator: rgba(60, 60, 67, 0.7);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --label-2: rgba(235, 235, 245, 0.85);
+          --separator: rgba(235, 235, 245, 0.5);
+        }
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg-grouped);
+      color: var(--label);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 1.0625rem;
+      line-height: 1.38;
+      -webkit-font-smoothing: antialiased;
+    }
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--glass-bg);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      backdrop-filter: blur(24px) saturate(180%);
+      border-bottom: 0.5px solid var(--glass-border);
+      box-shadow: inset 0 1px 0 var(--glass-highlight), 0 1px 2px rgba(0, 0, 0, 0.06);
+      padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+    }
+    @media (prefers-reduced-transparency: reduce) {
+      .toolbar {
+        background: var(--bg-elevated);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+      }
+    }
+    .toolbar-inner {
+      max-width: 780px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 44px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: var(--accent-fill); display: grid; place-items: center; flex-shrink: 0;
+    }
+    .brand-name { margin: 0; font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; }
+    .nav-segment {
+      display: inline-flex;
+      background: var(--segment-track);
+      padding: 2px;
+      border-radius: 10px;
+      gap: 2px;
+    }
+    .nav-seg-item {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 36px;
+      min-width: 44px;
+      padding: 0 14px;
+      border-radius: 8px;
+      font-size: 0.9375rem;
+      font-weight: 500;
+      color: var(--label);
+      text-decoration: none;
+    }
+    .nav-seg-item.is-active {
+      background: var(--segment-selected);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+    }
+    .content {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 24px max(16px, env(safe-area-inset-right)) max(56px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    }
+    .page-header { margin-bottom: 18px; }
+    .page-title {
+      margin: 0 0 4px;
+      font-size: 1.75rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.21;
+    }
+    .page-subtitle { margin: 0; font-size: 0.9375rem; color: var(--label-2); }
+    .controls-stack {
+      display: grid;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .search-input {
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 16px;
+      border-radius: 14px;
+      border: none;
+      background: var(--fill-2);
+      color: var(--label);
+      font-family: inherit;
+      font-size: 1rem;
+      line-height: 1.2;
+    }
+    .search-input::placeholder { color: var(--placeholder); }
+    .seg-control {
+      display: flex;
+      background: var(--segment-track);
+      padding: 2px;
+      border-radius: 10px;
+      gap: 2px;
+      overflow-x: auto;
+    }
+    .seg-btn {
+      flex: 1 0 auto;
+      min-height: 36px;
+      min-width: 44px;
+      padding: 6px 12px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--label);
+      font-family: inherit;
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .seg-btn.is-selected {
+      background: var(--segment-selected);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+    }
+    .list-header {
+      padding: 8px 16px;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--label-2);
+      display: flex;
+      justify-content: space-between;
+    }
+    .grouped-list {
+      background: var(--bg-cell);
+      border-radius: 22px;
+      overflow: hidden;
+      margin-bottom: 24px;
+    }
+    .game-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 58px;
+      padding: 12px 16px;
+      position: relative;
+      flex-wrap: wrap;
+    }
+    .game-row + .game-row::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 56px;
+      right: 0;
+      height: 0.5px;
+      background: var(--separator);
+    }
+    .game-main {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      flex: 1 1 260px;
+    }
+    .game-num {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--fill-2);
+      color: var(--label-2);
+      font-size: 0.8125rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .game-text { min-width: 0; }
+    .game-title { font-size: 1rem; font-weight: 600; color: var(--label); }
+    .game-desc { font-size: 0.875rem; color: var(--label-2); }
+    .game-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .cmd-chip {
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 12px;
+      border: none;
+      background: var(--fill-2);
+      color: var(--label);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.8125rem;
+      cursor: pointer;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0 16px;
+      border-radius: 14px;
+      border: none;
+      font-family: inherit;
+      font-size: 0.9375rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .btn:active { transform: scale(0.97); opacity: 0.85; }
+    @media (prefers-reduced-motion: reduce) {
+      .btn { transition: none; }
+      .btn:active { transform: none; }
+    }
+    .btn-tinted { background: var(--fill-2); color: var(--accent-text); }
+    .btn-prominent { background: var(--accent-fill); color: #ffffff; }
+    .btn:focus-visible, .search-input:focus-visible, .seg-btn:focus-visible, .cmd-chip:focus-visible, .nav-seg-item:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .empty-msg {
+      display: none;
+      background: var(--bg-cell);
+      border-radius: 22px;
+      padding: 24px 16px;
+      text-align: center;
+      color: var(--label-2);
+      font-size: 0.9375rem;
+    }
+    dialog {
+      border: none;
+      border-radius: 22px;
+      background: var(--bg-cell);
+      color: var(--label);
+      padding: 20px;
+      width: calc(100% - 32px);
+      max-width: 440px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+    }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+    dialog h3 { margin: 0 0 6px; font-size: 1.125rem; font-weight: 700; }
+    .rule-cmds {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.8125rem;
+      color: var(--accent-text);
+      margin-bottom: 14px;
+    }
+    .rule-list {
+      margin: 0 0 18px;
+      padding-left: 18px;
+      font-size: 0.9375rem;
+      color: var(--label);
+    }
+    .rule-list li + li { margin-top: 6px; }
+    .dialog-actions { display: flex; justify-content: flex-end; }
+  </style>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="toolbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M5 6.5C5 5.12 6.12 4 7.5 4H16.5C17.88 4 19 5.12 19 6.5V14.5C19 15.88 17.88 17 16.5 17H10.2L6.2 20V17H7.5C6.12 17 5 15.88 5 14.5V6.5Z" stroke="#ffffff" stroke-width="1.9" stroke-linejoin="round"/>
+            <path d="M9 8.5L12 11.7L15 8.5M12 11.7V14.2" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <span class="brand-name">${escapeHtml(config.botName)} · WhaBots</span>
+      </div>
+      <nav class="nav-segment" aria-label="Navigation principale">
+        <a href="/" class="nav-seg-item">Console</a>
+        <a href="/jeux" class="nav-seg-item is-active" aria-current="page">40 Jeux</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="content">
+    <div class="page-header">
+      <h1 class="page-title">Catalogue des 40 jeux</h1>
+      <p class="page-subtitle">Touchez une commande pour la copier et l’envoyer dans un groupe WhatsApp.</p>
+    </div>
+
+    <div class="controls-stack">
+      <input id="game-search" type="search" class="search-input" placeholder="Rechercher un jeu ou une commande…" aria-label="Rechercher un jeu" />
+      <div class="seg-control" role="group" aria-label="Filtrer par catégorie">
+        ${segButtonsHtml}
+      </div>
+    </div>
+
+    ${categorySectionsHtml}
+    <div id="empty-msg" class="empty-msg">Aucun jeu ne correspond à votre recherche.</div>
+  </main>
+
+  <dialog id="rule-dialog">
+    <h3 id="rule-title">Règles</h3>
+    <div id="rule-cmds" class="rule-cmds"></div>
+    <ul id="rule-list" class="rule-list"></ul>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-prominent" id="rule-close">Fermer</button>
+    </div>
+  </dialog>
+
+  <script>
+    (function () {
+      let activeCat = 'all';
+      const searchInput = document.getElementById('game-search');
+      const rows = [...document.querySelectorAll('.game-row')];
+      const sections = [...document.querySelectorAll('.cat-section')];
+      const emptyMsg = document.getElementById('empty-msg');
+
+      function applyFilter() {
+        const q = (searchInput.value || '').trim().toLowerCase();
+        let totalVisible = 0;
+        sections.forEach((sec) => {
+          const cat = sec.getAttribute('data-cat-section');
+          const catAllowed = activeCat === 'all' || activeCat === cat;
+          let secVisible = 0;
+          sec.querySelectorAll('.game-row').forEach((row) => {
+            const matches = catAllowed && (!q || (row.getAttribute('data-search') || '').includes(q));
+            row.style.display = matches ? '' : 'none';
+            if (matches) { secVisible += 1; totalVisible += 1; }
+          });
+          sec.style.display = secVisible > 0 ? '' : 'none';
+        });
+        emptyMsg.style.display = totalVisible === 0 ? 'block' : 'none';
+      }
+
+      document.querySelectorAll('[data-filter-cat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeCat = btn.getAttribute('data-filter-cat') || 'all';
+          document.querySelectorAll('[data-filter-cat]').forEach((b) => {
+            const sel = b === btn;
+            b.classList.toggle('is-selected', sel);
+            b.setAttribute('aria-pressed', sel ? 'true' : 'false');
+          });
+          applyFilter();
+        });
+      });
+
+      searchInput.addEventListener('input', applyFilter);
+
+      document.querySelectorAll('[data-copy-cmd]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const val = btn.getAttribute('data-copy-cmd') || '';
+          if (!val) return;
+          try {
+            await navigator.clipboard.writeText(val);
+            const prev = btn.textContent;
+            btn.textContent = 'Copié';
+            setTimeout(() => { btn.textContent = prev; }, 1200);
+          } catch {}
+        });
+      });
+
+      const dlg = document.getElementById('rule-dialog');
+      const rTitle = document.getElementById('rule-title');
+      const rCmds = document.getElementById('rule-cmds');
+      const rList = document.getElementById('rule-list');
+      document.querySelectorAll('[data-rule]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const data = JSON.parse(btn.getAttribute('data-rule') || '{}');
+          rTitle.textContent = data.title || 'Règles';
+          rCmds.textContent = (data.cmd || '') + '  •  Raccourci : ' + (data.shortcut || '');
+          rList.innerHTML = '';
+          (data.rules || []).forEach((line) => {
+            const li = document.createElement('li');
+            li.textContent = String(line).replace(/\\*/g, '');
+            rList.appendChild(li);
+          });
+          dlg.showModal();
+        });
+      });
+      document.getElementById('rule-close').addEventListener('click', () => dlg.close());
+      dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    })();
+  </script>
+</body>
+</html>`;
+
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(gamesHtml);
       return;
     }
 

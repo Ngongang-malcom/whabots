@@ -401,6 +401,14 @@ export const MEGA_QUIZ_QUESTIONS = RAW_MEGA_QUIZ.map(
 );
 
 // ======================== 🔥 +155 VÉRITÉS 18+ SUPPLÉMENTAIRES ========================
+export const HOT_VOA_REFRESH_TRUTHS = [
+  'Si tu es à l’aise, quel bodycount (chiffre exact ou fourchette) serais-tu prêt(e) à partager ? Tu peux aussi passer sans préciser.',
+  'Quel fantasme romantique ou sensuel non explicite aimerais-tu un jour explorer avec un partenaire consentant ?',
+  'As-tu déjà eu un crush réciproque qui aurait pu compliquer une amitié ? Réponds sans donner de nom.',
+  'Quel rebondissement de triangle amoureux fictif te ferait le plus réagir dans une série ?',
+  'Qu’est-ce qui te ferait te sentir en confiance avant de parler d’un sujet intime avec un partenaire ?',
+];
+
 export const MEGA_VOA_TRUTHS = [
   'Quelle est la chose la plus troublante qu’un membre du sexe opposé du groupe pourrait te dire ce soir en privé pour te faire perdre le sommeil ?',
   'As-tu déjà fait exprès de rester le/la dernier(ère) à une soirée uniquement pour te retrouver seul(e) avec quelqu’un ?',
@@ -558,9 +566,17 @@ export const MEGA_VOA_TRUTHS = [
   'Quelle est la folie romantique ou audacieuse que tu dirais "oui" à faire dès ce week-end si la bonne personne te le proposait ?',
   'Si tu devais laisser un message anonyme brûlant à quelqu’un dans cette pièce/ce groupe, que dirait cette phrase ?',
   'Dernière vérité cash : es-tu plutôt ange le jour et démon la nuit, ou l’inverse 😈😇 ?',
+  ...HOT_VOA_REFRESH_TRUTHS,
 ];
 
 // ======================== 🔥 +150 ACTIONS 18+ SUPPLÉMENTAIRES ========================
+export const HOT_VOA_REFRESH_DARES = [
+  'Invente en deux lignes une scène de flirt entre deux personnages fictifs, sans désigner personne du groupe.',
+  'Si tu es à l’aise, partage une envie romantique non explicite que tu aimerais explorer avec un partenaire consentant ; sinon, passe.',
+  'Écris une phrase de flirt élégante que tu pourrais envoyer à un crush, sans l’adresser à quelqu’un ici.',
+  'Invente une phrase de personnage qui rappelle que chacun peut garder un sujet intime pour soi.',
+];
+
 export const MEGA_VOA_DARES = [
   'Envoie une *note vocale* de 10 secondes où tu dis à un membre du sexe opposé du groupe avec ta voix la plus posée et charmeuse : « Si on était seuls ce soir, on ne jouerait clairement pas aux cartes… » !',
   'Envoie une *note vidéo* (rond WhatsApp 5s) où tu regardes ailleurs puis tournes lentement les yeux vers la caméra avec ton sourire le plus dangereux 😏 !',
@@ -713,6 +729,7 @@ export const MEGA_VOA_DARES = [
   'Envoie un *vocal* de 10 secondes où tu fais monter le suspense avant de révéler ton plat ou dessert favori à partager au lit !',
   'Écris la réplique finale parfaite d’un premier rendez-vous sur le pas de la porte pour être sûr(e) d’être invité(e) à entrer !',
   'Conclus en beauté avec un *vocal* ou une *note vidéo* de 6 secondes en lançant ton plus beau baiser ou compliment à un membre du sexe opposé du groupe !',
+  ...HOT_VOA_REFRESH_DARES,
 ];
 
 // ======================== 💌 80 THÈMES D'INSPIRATION CONFESSIONS ANONYMES (#15) ========================
@@ -757,6 +774,9 @@ export const CONFESSION_THEMES = [
   'La fois où tu as stalké quelqu’un comme un agent du FBI avant un premier date…',
   'Un surnom coquin secret qu’on t’a donné en privé…',
   'Une confession cash que personne ici ne pourra jamais relier à ton nom si tu joues bien !',
+  'Un fantasme romantique non explicite, sans nom ni détail qui permettrait d’identifier quelqu’un',
+  'Une fois où tu as préféré une fourchette à un chiffre exact pour parler d’un sujet intime',
+  'Un crush réciproque qui aurait pu compliquer une amitié, raconté sans identifier les personnes',
 ];
 
 // ======================== 🎭 80 THÈMES D'INSPIRATION DUEL DE BLUFF (#25) ========================

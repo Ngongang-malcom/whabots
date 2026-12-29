@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { scoreRepository } from '../db/repository.js';
+import { buildCamfranglaisVocabularyContext } from '../data/camfranglaisVocabulary.js';
 import { shuffle } from '../utils/normalize.js';
 
 const MAX_HISTORY_TURNS = 12;
@@ -341,16 +342,22 @@ class YuriBrain {
 
     const relationshipContext =
       !isOwner ? this.buildRelationshipsContext(senderJid, playerStats) : '';
+    const vocabularyContext = isBanned ? '' : buildCamfranglaisVocabularyContext(prompt);
 
     try {
       const rawReply = await this.callGemini({
         contents,
-        systemInstruction: this.buildSystemInstruction({
-          isOwner,
-          isBanned,
-          isTop1,
-          relationshipContext,
-        }),
+        systemInstruction: [
+          this.buildSystemInstruction({
+            isOwner,
+            isBanned,
+            isTop1,
+            relationshipContext,
+          }),
+          vocabularyContext,
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
       });
 
       const withoutMem = !isOwner && !isBanned

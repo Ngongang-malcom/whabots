@@ -131,6 +131,9 @@ export const MEGA_NEVER_HAVE_I_EVER = [
   'Je n’ai jamais eu l’impression qu’une chanson à la radio racontait mot pour mot mon histoire du moment.',
   'Je n’ai jamais fait un vœu secret sur ma vie amoureuse à minuit le soir du Nouvel An.',
   'Je n’ai jamais hésité avant de voter « oui » ou « non » à une question de Yuri ce soir 👀 !',
+  'Je n’ai jamais préféré donner une fourchette plutôt qu’un chiffre exact quand on m’a demandé mon bodycount.',
+  'Je n’ai jamais écrit un message de drague très direct, puis effacé avant de l’envoyer.',
+  'Je n’ai jamais imaginé le triangle amoureux le plus improbable dans une série.',
 ];
 
 export const MEGA_MOST_LIKELY_TO = [
@@ -233,6 +236,8 @@ export const MEGA_MOST_LIKELY_TO = [
   'Qui est le plus susceptible d’avoir un regard qui dit exactement le contraire de ses paroles ?',
   'Qui est le plus susceptible de préférer un petit-déjeuner salé (BHB / omelette) au lit plutôt que des croissants ?',
   'Qui est le plus susceptible de faire chavirer un cœur cette semaine sans même forcer ?',
+  'Qui est le plus susceptible d’inventer le meilleur scénario de triangle amoureux fictif ?',
+  'Qui est le plus susceptible de défendre le droit de garder un sujet intime privé ?',
   'Qui est le plus susceptible d’avoir le dernier mot ce soir dans ce groupe ?',
 ];
 
@@ -319,6 +324,8 @@ export const MEGA_WOULD_YOU_RATHER = [
   { a: 'Qu’un seul regard suffise à faire comprendre à l’autre qu’il est temps de rentrer', b: 'Lui envoyer un message brûlant sous la table pendant le dîner de groupe' },
   { a: 'Être surpris(e) au réveil avec des billets pour un concert de ton artiste préféré', b: 'Être surpris(e) avec une soirée privée entièrement décorée rien que pour vous deux' },
   { a: 'Un amour calme comme un fleuve tranquille mais incassable', b: 'Un amour intense comme l’océan avec de grandes vagues de passion' },
+  { a: 'Partager ton bodycount exact avec une personne de confiance si tu es à l’aise', b: 'Donner une fourchette ou garder ce nombre privé' },
+  { a: 'Explorer un fantasme romantique en en parlant d’abord clairement', b: 'Inventer ensemble une scène de romance fictive' },
   { a: 'Finir cette partie avec le titre de MVP de la soirée', b: 'Finir cette partie avec une conversation privée très prometteuse 👀🔥' },
 ];
 

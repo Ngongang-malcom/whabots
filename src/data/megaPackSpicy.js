@@ -102,6 +102,9 @@ export const MEGA_BOTTLE_DUO_PROMPTS = [
   'Le Joueur 2 décrit le cocktail ou la boisson fraîche qu’il/elle servirait au Joueur 1 pour commencer la nuit.',
   'Chacun lâche sa note finale d’alchimie sur 20 pour ce tour de bouteille — le groupe valide si la moyenne dépasse 15/20 🔥 !',
   'Le Joueur 1 et le Joueur 2 s’envoient chacun un dernier emoji codé avant de passer la bouteille au prochain duo !',
+  'Si vous êtes tous les deux partants, chacun partage une envie romantique à explorer un jour — sinon, passez au duo suivant sans gage.',
+  'Inventez à deux la première réplique d’une scène de flirt fictive, sans désigner quelqu’un du groupe.',
+  'Chacun choisit : répondre à une question légère sur son bodycount, donner une fourchette ou passer sans préciser.',
 ];
 
 export const MEGA_COMPATIBILITY_QUESTIONS = [
@@ -186,6 +189,8 @@ export const MEGA_COMPATIBILITY_QUESTIONS = [
   { q: 'Ta vision d’un couple complice en soirée avec le groupe :', options: ['Personne ne devine nos messes basses, mais l’alchimie crève les yeux 🔥', 'On joue, on chambre et on rentre ensemble comme des rois 👑', 'Chacun profite de ses amis puis on se retrouve avec encore plus d’envie ✨', 'Toujours côte à côte, partenaires dans tous les jeux 🏆'] },
   { q: 'L’audace par messages vs l’audace en face-à-face :', options: ['Aussi audacieux(se) en vrai que par écrit, j’assume tout 🔥', 'Plus taquin(e) par écrit, plus tendre puis volcanique en vrai 😏', 'Discret(ète) par écrit mais inarrêtable en tête-à-tête ⚡', 'J’adapte mon feu à l’énergie que l’autre m’envoie 🔄'] },
   { q: 'Ton verdict sur le mélange douceur + passion brute :', options: ['C’est exactement la recette de la perfection absolue ❤️‍🔥', '70 % passion intense, 30 % douceur câline 🔥', '70 % douceur sensuelle, 30 % tempête 🕯️', 'Chacun son soir selon l’humeur du couple 😈'] },
+  { q: 'Si une question intime porte sur le bodycount, tu préfères :', options: ['Partager le chiffre exact si je suis à l’aise', 'Donner une fourchette', 'Garder ce nombre privé, sans avoir à me justifier', 'En parler seulement si le sujet vient naturellement'] },
+  { q: 'Pour parler d’un fantasme romantique, le meilleur début selon toi :', options: ['En parler simplement et vérifier que l’autre est à l’aise', 'Commencer par une version fictive et légère', 'Laisser l’autre ouvrir le sujet', 'Ne partager que ce que j’ai envie de raconter'] },
 ];
 
 export const MEGA_FLAG_PROMPTS = [
@@ -294,6 +299,9 @@ export const MEGA_FLAG_PROMPTS = [
   'Aimer tester ensemble de nouvelles expériences sensuelles dans le respect et la complicité.',
   'Être capable d’un simple regard à travers une salle pour faire battre le cœur de sa moitié à 200.',
   'Faire sentir chaque jour à son/sa partenaire qu’il/elle est la personne la plus désirée au monde.',
+  'Poser une question intime en laissant clairement l’autre libre de ne pas répondre.',
+  'Faire semblant d’être jaloux(se) pour tester les sentiments de son/sa partenaire.',
+  'Parler d’un fantasme en respectant le rythme et les limites de chacun.',
 ];
 
 export const MEGA_CHRONO_PROMPTS = [
@@ -382,4 +390,7 @@ export const MEGA_CHRONO_PROMPTS = [
   'Cite 3 promesses romantiques ou chaudes qui donnent des frissons quand elles sont tenues !',
   'Cite 3 façons de clôturer une soirée en amoureux sur une note 10/10 !',
   'Cite 3 vœux secrets pour ta vie amoureuse et passionnelle des prochains mois !',
+  'Cite 3 façons de parler du bodycount sans jugement ni pression !',
+  'Cite 3 idées de fantasmes romantiques non explicites à discuter à deux !',
+  'Cite 3 rebondissements possibles dans un triangle amoureux fictif de série !',
 ];

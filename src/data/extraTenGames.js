@@ -25,6 +25,8 @@ export const PROCES_SCENARIOS = [
   'avoir déjà fantasmé sur un(e) ami(e) proche pendant une soirée arrosée.',
   'avoir supprimé des messages compromettants juste avant de prêter son téléphone.',
   'avoir dit « je suis déjà en route » alors qu’il/elle sortait à peine du lit.',
+  'avoir préféré donner une fourchette plutôt qu’un chiffre exact sur un sujet intime.',
+  'avoir imaginé un triangle amoureux fictif digne d’une série, sans vouloir le vivre en vrai.',
 ];
 
 export const PROCES_GAGES = [
@@ -47,6 +49,9 @@ export const THERMO_SCENARIOS = [
   'Tu découvres que quelqu’un du groupe a déjà fait un rêve très chaud sur toi.',
   'On te propose un jeu de strip-poker ou Action ou Vérité sans limite à deux.',
   'Tu reçois une photo très suggestive avec la légende : « Devines ce que je porte dessous… ».',
+  'Ton crush te demande si tu préfères partager ton bodycount exact, une fourchette ou garder ce nombre privé.',
+  'Tu peux proposer un fantasme romantique non explicite à explorer un jour, mais seulement si l’autre en a envie.',
+  'Une série invente un triangle amoureux entre trois personnages fictifs et chacun doit choisir son rebondissement préféré.',
 ];
 
 export const BAC_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'L', 'M', 'P', 'R', 'S', 'T'];

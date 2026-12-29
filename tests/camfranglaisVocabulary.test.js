@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildCamfranglaisVocabularyContext } from '../src/data/camfranglaisVocabulary.js';
+import { yuriBrain } from '../src/ai/yuriBrain.js';
+
+test('Le lexique complet donne le sens et le contexte des expressions fournies', () => {
+  const context = buildCamfranglaisVocabularyContext('Donne-moi le lexique Camfranglais');
+
+  assert.ok(context.includes('« Débrancher la joie »'));
+  assert.ok(context.includes('« Un kolo »'));
+  assert.ok(context.includes('« Mbinda »'));
+  assert.ok(context.includes('« Ouvrir le dossier »'));
+  assert.ok(context.includes('Contexte :'));
+});
+
+test('Une expression citée apporte son sens et son contexte à la réponse de Yuri', async () => {
+  const originalEnabled = yuriBrain.isEnabled;
+  const originalCallGemini = yuriBrain.callGemini;
+  let systemInstruction = '';
+
+  yuriBrain.isEnabled = () => true;
+  yuriBrain.callGemini = async ({ systemInstruction: instruction }) => {
+    systemInstruction = instruction;
+    return 'Fends, je t’écoute !';
+  };
+
+  try {
+    await yuriBrain.ask({
+      groupJid: 'camfranglais-test@g.us',
+      senderName: 'Test',
+      isOwner: true,
+      prompt: 'Il y a le bois, Yuri !',
+    });
+
+    assert.ok(systemInstruction.includes('« Il y a le bois »'));
+    assert.ok(systemInstruction.includes('gros dossier ou un scandale'));
+    assert.ok(systemInstruction.includes('« Fends ! »'));
+  } finally {
+    yuriBrain.isEnabled = originalEnabled;
+    yuriBrain.callGemini = originalCallGemini;
+    yuriBrain.clearHistory('camfranglais-test@g.us');
+  }
+});

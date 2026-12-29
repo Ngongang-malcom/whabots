@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { config } from '../config.js';
 import { DARES, TRUTHS } from '../data/truthOrDare.js';
+import { HOT_VOA_REFRESH_DARES, HOT_VOA_REFRESH_TRUTHS } from '../data/megaPackQuizAndVoa.js';
 import { ACHIEVEMENTS } from '../data/achievements.js';
 import { computePlayerLevel } from '../utils/levels.js';
 import {
@@ -1123,6 +1124,12 @@ class ScoreRepository {
    */
   async getVoaPrompt(type, excludeIds = new Set()) {
     const safeType = type === 'action' ? 'action' : 'verite';
+    const refreshPrompts = safeType === 'action' ? HOT_VOA_REFRESH_DARES : HOT_VOA_REFRESH_TRUTHS;
+    const supplementalRows = refreshPrompts.map((prompt, idx) => ({
+      id: `voa-refresh-${safeType}-${idx}`,
+      type: safeType,
+      prompt,
+    }));
 
     if (this.useSupabase) {
       const now = Date.now();
@@ -1147,6 +1154,9 @@ class ScoreRepository {
       }
 
       if (Array.isArray(rows) && rows.length > 0) {
+        const storedPrompts = new Set(rows.map((row) => row.prompt));
+        rows = [...rows, ...supplementalRows.filter((row) => !storedPrompts.has(row.prompt))];
+        this.voaCache[safeType] = rows;
         let unseen = rows.filter((row) => !excludeIds.has(`voa-${row.id}`));
         // Fin complète du paquet pour ce type : réinitialise uniquement les IDs de ce paquet !
         if (unseen.length === 0) {

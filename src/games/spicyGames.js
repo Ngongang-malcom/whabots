@@ -87,14 +87,15 @@ export class SpicyGamesController {
     }));
     session.phase = 'collecting';
     session.confessions = new Map(); // playerJid -> text
+    session.confessionResponses = new Set();
     session.currentConfessionIdx = 0;
 
     await this.gm.sendMessage(
       session.groupJid,
       `💌 *CONFESSIONS ANONYMES 18+ LANCÉ !* (${session.players.length} joueurs)\n\n` +
         `📩 *Vérifiez vos messages privés avec Yuri !*\n` +
-        `Chacun m'envoie en privé son secret le plus chaud, un fantasme ou une confession gênante (⏳ *90 secondes*).\n` +
-        `_Tout sera publié 100 % anonymement pour deviner qui a écrit quoi !_`,
+        `Partagez une confession en privé si vous le souhaitez, ou répondez *passe* (⏳ *90 secondes*).\n` +
+        `_Les textes sont affichés sans nom, mais leurs détails peuvent révéler l’auteur ; une bonne déduction le révèle. Évitez les noms et détails identifiants._`,
       session.players.map((p) => p.jid)
     );
 
@@ -109,8 +110,8 @@ export class SpicyGamesController {
       await this.sendDM(
         p,
         `💌 *CONFESSION ANONYME (${session.groupName})*\n\n` +
-          `Écris-moi ici ton secret le plus chaud, un fantasme ou une confession gênante !${themeLine}` +
-          `🤫 _Personne ne saura que c'est toi avant la révélation. Réponds simplement par ton texte (⏳ 90s) !_`
+          `Si tu le souhaites, partage une confession ou un fantasme non explicite, sans nom ni détail identifiant.${themeLine}` +
+          `🤫 _Elle sera publiée sans ton nom, mais les détails peuvent te faire reconnaître et une bonne déduction révélera l’auteur. Réponds *passe* si tu préfères ne rien partager (⏳ 90s)._`
       );
     }
 
@@ -208,7 +209,7 @@ export class SpicyGamesController {
     } else {
       await this.gm.sendMessage(
         session.groupJid,
-        `🕵️‍♂️ *MYSTÈRE TOTAL !* Personne n'a deviné qui a écrit cette confession… son identité reste *100 % secrète* ! 🤫🔥`
+        `🕵️‍♂️ *MYSTÈRE TOTAL !* Personne n'a identifié l’auteur pendant cette manche.`
       );
     }
 
@@ -254,7 +255,7 @@ export class SpicyGamesController {
         `1️⃣ *Joueur 1 :* ${mentionTag(p1.jid)}\n` +
         `2️⃣ *Joueur 2 :* ${mentionTag(p2.jid)}\n\n` +
         `🔥 _${chosen.text}_\n\n` +
-        `👉 Une fois fait, tapez *\`suivant\`* (ou *\`valide\`*) pour relancer la bouteille !`,
+        `👉 Si le duo est partant, faites le défi puis tapez *\`suivant\`* (ou *\`valide\`*). Vous pouvez aussi passer sans gage !`,
       [p1.jid, p2.jid]
     );
   }
@@ -496,16 +497,27 @@ export class SpicyGamesController {
 
     if (session.type === 'confession' && session.phase === 'collecting') {
       const cleanText = (text || '').trim();
+      const normalizedText = normalizeText(cleanText);
+      if (['passe', 'je passe', 'passer', 'skip'].includes(normalizedText)) {
+        session.confessions.delete(player.jid);
+        session.confessionResponses.add(player.jid);
+        await this.sendDM(player, `🛡️ C’est noté : tu passes, aucune confession ne sera publiée et il n’y a aucun gage.`);
+        if (session.confessionResponses.size >= session.players.length) {
+          await this.startConfessionGuessing(session);
+        }
+        return true;
+      }
       if (cleanText.length < 4) {
         await this.sendDM(player, `⚠️ Écris une vraie confession (au moins quelques mots) !`);
         return true;
       }
       session.confessions.set(player.jid, cleanText.slice(0, 350));
+      session.confessionResponses.add(player.jid);
       await this.sendDM(
         player,
-        `✅ Confession enregistrée en mode *100 % anonyme* ! Retourne dans le groupe, les révélations arrivent 🔥`
+        `✅ Confession enregistrée sans ton nom. Évite les détails identifiants ; une bonne déduction peut révéler l’auteur.`
       );
-      if (session.confessions.size >= session.players.length) {
+      if (session.confessionResponses.size >= session.players.length) {
         await this.startConfessionGuessing(session);
       }
       return true;

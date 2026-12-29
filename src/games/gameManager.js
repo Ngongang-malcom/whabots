@@ -24,7 +24,6 @@ import { FLAG_PROMPTS } from '../data/spicyGames.js';
 import { TournamentController } from './tournamentGame.js';
 import { NewGamesController } from './newGames.js';
 import { ExtraTenGamesController } from './extraTenGames.js';
-import { VOA_PENALTY_GAGES } from '../data/newGamesData.js';
 
 const READY_KEYWORDS = new Set([
   'pret',
@@ -84,6 +83,9 @@ const VOA_REFUSE_KEYWORDS = new Set([
   'refus',
   'refuse',
   'je refuse',
+  'passe',
+  'je passe',
+  'passer',
   'abandon',
   'abandonne',
   'j abandonne',
@@ -2429,7 +2431,7 @@ export class GameManager {
       await this.sendMessage(
         session.groupJid,
         `${header}\n\n_${personalized.text}_\n\n` +
-          `✅ _Vote du groupe : *${neededVotes} autre${neededVotes > 1 ? 's' : ''} joueur${neededVotes > 1 ? 's' : ''}* doi${neededVotes > 1 ? 'vent' : 't'} taper *\`valide\`* (ou *\`non valide\`* / *\`refus\`* → Gage de pénalité 😈) !_` +
+          `✅ _Vote du groupe : *${neededVotes} autre${neededVotes > 1 ? 's' : ''} joueur${neededVotes > 1 ? 's' : ''}* doi${neededVotes > 1 ? 'vent' : 't'} taper *\`valide\`*. Tu peux passer sans gage ; deux votes *\`non valide\`* annulent aussi le défi !_` +
           jokerHint,
         mentions
       );
@@ -2566,7 +2568,7 @@ export class GameManager {
         await this.reactMessage(session.groupJid, messageKey, '🚫');
         await this.sendMessage(
           session.groupJid,
-          `🚫 ${mentionTag(playerJid)}, tu ne peux pas t'auto-valider !\n👉 Le groupe doit taper *\`valide\`* pour confirmer que le défi est fait (ou tape *\`refus\`* pour prendre un gage de pénalité).`,
+          `🚫 ${mentionTag(playerJid)}, tu ne peux pas t'auto-valider !\n👉 Le groupe peut taper *\`valide\`* pour confirmer le défi ; tu peux aussi le passer sans gage.`,
           [playerJid]
         );
         return true;
@@ -2603,7 +2605,7 @@ export class GameManager {
       return true;
     }
 
-    // 3. Refus du joueur ciblé OU rejet par le groupe ("non valide" / "pas valide") -> Gage de pénalité !
+    // 3. Refus du joueur ciblé ou rejet par le groupe : le défi est passé sans gage.
     const isGroupReject =
       playerJid !== target.jid &&
       ['non valide', 'pas valide', 'invalide', 'refuse', 'triche', 'mal fait'].includes(norm);
@@ -2617,7 +2619,7 @@ export class GameManager {
       if (session.currentRejections.size < neededRejects) {
         await this.sendMessage(
           session.groupJid,
-          `⚠️ Contesté par ${mentionTag(playerJid)} (*${session.currentRejections.size}/${neededRejects}*) ! Un autre vote *\`non valide\`* déclenchera un Gage de pénalité pour ${mentionTag(target.jid)} !`,
+          `⚠️ Contesté par ${mentionTag(playerJid)} (*${session.currentRejections.size}/${neededRejects}*) ! Un autre vote *\`non valide\`* annulera le défi sans pénalité.`,
           [playerJid, target.jid]
         );
         return true;
@@ -2625,17 +2627,12 @@ export class GameManager {
     }
 
     if (isSelfRefuse || (isGroupReject && (session.currentRejections?.size || 0) >= (session.participants.length >= 3 ? 2 : 1))) {
-      const gagePool = VOA_PENALTY_GAGES.map((text, idx) => ({ id: `gage-${idx}`, text }));
-      const penalty =
-        this.pickFreshItems(session.groupJid, gagePool, 1, (g) => g.id)[0]?.text ||
-        VOA_PENALTY_GAGES[0];
-      await this.reactMessage(session.groupJid, messageKey, '🐔');
+      await this.reactMessage(session.groupJid, messageKey, '🛡️');
       await this.sendMessage(
         session.groupJid,
-        `🐔 *DÉFI NON VALIDÉ POUR ${mentionTag(target.jid)} !*\n\n${penalty}\n\n_On enchaîne avec le joueur suivant !_`,
+        `🛡️ *DÉFI PASSÉ SANS PÉNALITÉ pour ${mentionTag(target.jid)}.*\n_On enchaîne avec le joueur suivant !_`,
         [target.jid]
       );
-      this.sendMoodSticker(session.groupJid, 'ndem');
       session.previousPlayer = currentPlayer;
       session.turnIndex = (session.turnIndex + 1) % session.participants.length;
       session.turnNumber += 1;

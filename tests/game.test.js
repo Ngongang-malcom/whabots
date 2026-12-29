@@ -1031,9 +1031,20 @@ test('5 nouveaux jeux 18+ : Confessions, Bouteille, Compatibilité, Green/Red Fl
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p3.jid, senderAltJid: p3.alt, senderName: p3.name, text: 'moi F', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Hot', senderJid: p1.jid, senderAltJid: p1.alt, senderName: p1.name, text: 'prêt', gameManager, sendMessage });
   for (const p of [p1, p2, p3]) {
-    await handleIncomingMessage({ chatJid: p.alt, groupName: 'DM', senderJid: p.alt, senderName: p.name, text: `Mon secret chaud de ${p.name}`, gameManager, sendMessage });
+    await handleIncomingMessage({
+      chatJid: p.alt,
+      groupName: 'DM',
+      senderJid: p.alt,
+      senderName: p.name,
+      text: p === p2 ? 'passe' : `Mon secret chaud de ${p.name}`,
+      gameManager,
+      sendMessage,
+    });
   }
-  assert.ok(sent.some((m) => m.text.includes('CONFESSION ANONYME 1/3')));
+  assert.ok(sent.some((m) => m.text.includes('CONFESSION ANONYME 1/2')));
+  assert.ok(sent.some((m) => m.text.includes('sans ton nom') && m.text.includes('bonne déduction')));
+  assert.ok(sent.some((m) => m.text.includes('tu passes') && m.text.includes('aucun gage')));
+  assert.equal(gameManager.sessions.get(groupJid).confessions.has(p2.jid), false);
   await gameManager.stopGame(groupJid);
 
   // 2. La Bouteille Hot (!bouteille)
@@ -1599,7 +1610,7 @@ test('5 nouveaux jeux (#21-#25) + Quiz Mort Subite + Vote Groupe VoA + Nouveaux 
   assert.ok(sent.some((m) => m.text.includes('Éclair (+1 XP)')));
   await gameManager.stopGame(groupJid);
 
-  // 6. Action ou Vérité à 3 joueurs : vote à 2 validations + Gage de pénalité sur refus
+  // 6. Action ou Vérité à 3 joueurs : vote à 2 validations + passe sans pénalité
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: '!voa', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p1, senderName: 'Aya', text: 'F', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: p2, senderName: 'Bobo', text: 'moi H', gameManager, sendMessage });
@@ -1611,8 +1622,17 @@ test('5 nouveaux jeux (#21-#25) + Quiz Mort Subite + Vote Groupe VoA + Nouveaux 
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: activeVoa.jid, senderName: activeVoa.name, text: 'action', gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: othersVoa[0].jid, senderName: othersVoa[0].name, text: 'valide', gameManager, sendMessage });
   assert.ok(sent.at(-1).text.includes('1/2'));
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: activeVoa.jid, senderName: activeVoa.name, text: 'refus', gameManager, sendMessage });
-  assert.ok(sent.some((m) => m.text.includes('GAGE DE PÉNALITÉ')));
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: activeVoa.jid, senderName: activeVoa.name, text: 'passe', gameManager, sendMessage });
+  assert.ok(sent.some((m) => m.text.includes('DÉFI PASSÉ SANS PÉNALITÉ')));
+  const nextVoa = voaSession.participants[voaSession.turnIndex % voaSession.participants.length];
+  const rejectors = voaSession.participants.filter((x) => x.jid !== nextVoa.jid);
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: nextVoa.jid, senderName: nextVoa.name, text: 'action', gameManager, sendMessage });
+  for (const rejector of rejectors) {
+    await handleIncomingMessage({ chatJid: groupJid, groupName: 'Show', senderJid: rejector.jid, senderName: rejector.name, text: 'non valide', gameManager, sendMessage });
+  }
+  const skippedVoaChallenges = sent.filter((m) => m.text.includes('DÉFI PASSÉ SANS PÉNALITÉ'));
+  assert.ok(skippedVoaChallenges.length >= 2);
+  assert.ok(!skippedVoaChallenges.at(-1).text.includes('GAGE'));
   await gameManager.stopGame(groupJid);
 
   // 7. Nouveaux rôles Loup-Garou dès 7, 8, 9 joueurs + Série Défi Quotidien + !succes

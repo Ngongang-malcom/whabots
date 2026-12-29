@@ -73,13 +73,13 @@ export const GAME_RULES = {
   voa: {
     title: '🔥 ACTION OU VÉRITÉ (Édition Hot)',
     rules: [
-      'Il faut *au moins 2 joueurs* inscrits avant de lancer la partie.',
+      'Jeu réservé aux adultes (18+). Il faut *au moins 2 joueurs* inscrits avant de lancer la partie.',
       `Pour t’inscrire, tape simplement *moi* (ou *je joue* / *${p}rejoindre*), puis *prêt* (ou *go*).`,
       'À ton tour, choisis entre *vérité*, *action* ou *hasard* (245+ questions & défis hot 18+ en base !).',
       '🚫 *Interdiction de choisir Vérité 2 fois de suite* (mais tu peux enchaîner *Action* autant de fois que tu veux 🔥).',
       'Quand une action ou vérité demande de mentionner quelqu’un du groupe, choisis une personne *du sexe opposé* !',
       '✅ *Vote de validation du groupe* : dès 3+ inscrits, il faut *2 validations* du groupe (`valide`) pour valider le défi (1 validation à 2 joueurs).',
-      '😈 *Gage de pénalité* : si tu tapes `refus` (ou si le groupe vote `non valide` 2 fois), Yuri t’inflige un Gage de Pénalité immédiat !',
+      '🛡️ Tu peux taper `passe` ou `refus` à tout moment : le tour passe au joueur suivant, sans gage. Deux votes `non valide` annulent aussi le défi sans pénalité.',
       '🃏 *1 Carte Joker par joueur/partie* : *`joker renvoi`* 🔄 (renvoie au joueur précédent), *`joker cible @ami`* 🎯 (transfère à un inscrit) ou *`joker bouclier`* 🛡️ (esquive sans pénalité).',
     ],
   },
@@ -142,18 +142,18 @@ export const GAME_RULES = {
   confession: {
     title: '💌 CONFESSIONS ANONYMES 18+',
     rules: [
-      'Il faut *au moins 3 joueurs* inscrits (`moi`) avant qu’un inscrit tape `prêt`.',
-      'Yuri envoie un *message privé* à chacun : réponds-lui ton secret le plus chaud, ton fantasme ou une confession gênante (90s).',
-      'Yuri publie ensuite chaque confession *100 % anonymement* dans le groupe !',
-      'Chacun vote par *chiffre* ou `@mention` pour deviner qui l’a écrite (+1 pt par bonne déduction). Si personne ne trouve, l’auteur reste *100 % secret* !',
+      'Jeu réservé aux adultes (18+). Il faut *au moins 3 joueurs* inscrits (`moi`) avant qu’un inscrit tape `prêt`.',
+      'Yuri envoie un *message privé* à chacun : partage une confession si tu le souhaites, ou réponds `passe` (90s).',
+      'Les textes sont publiés sans nom, mais un détail peut permettre de reconnaître l’auteur ; une bonne déduction le révèle. Évite les noms et détails identifiants.',
+      'Chacun vote par *chiffre* ou `@mention` pour deviner qui l’a écrite (+1 pt par bonne déduction). Aucune confession n’est publiée si tu passes.',
     ],
   },
   bouteille: {
     title: '🍾 LA BOUTEILLE HOT',
     rules: [
-      'Il faut *au moins 2 joueurs* inscrits (`moi`) avant de taper `prêt`.',
+      'Jeu réservé aux adultes (18+). Il faut *au moins 2 joueurs* inscrits (`moi`) avant de taper `prêt`.',
       'Yuri fait tourner la bouteille et désigne *un duo* (2 joueurs) + un défi ou aveu chaud à deux !',
-      'Une fois le défi réalisé, tapez `valide` ou `suivant` pour relancer la bouteille.',
+      'Un duo peut passer sans justification ni gage. Tapez `valide` ou `suivant` pour relancer la bouteille.',
     ],
   },
   compatibilite: {

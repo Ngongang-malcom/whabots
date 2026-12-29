@@ -51,5 +51,5 @@ export const GAMES_CATALOG = [
   { num: 38, category: 'bluff', ruleKey: 'des', name: 'Dés Menteurs', cmd: 'des', desc: '3 dés secrets en MP, enchères et accusations.' },
   { num: 39, category: 'bluff', ruleKey: 'pfc', name: 'Pierre-Feuille-Ciseaux', cmd: 'pfc [@ami]', desc: 'Duel Bo3 contre Yuri ou un ami en MP.' },
   { num: 40, category: 'bluff', ruleKey: 'quitte', name: 'Quitte ou Double', cmd: 'quitte [mise|tout]', desc: 'Mise tes vrais points sur 5 paliers Vrai/Faux (jusqu’à ×32) ou perds ta mise.' },
-  { num: 41, category: 'bluff', ruleKey: 'pari', name: 'Pari de Groupe', cmd: 'pari <mise> [des|@j1 @j2]', desc: 'Roulette, Dés ou Pronostic Duel : les gagnants se partagent toute la cagnotte.' },
+  { num: 41, category: 'bluff', ruleKey: 'pari', name: 'Pari de Groupe & Duel à Mise', cmd: 'pari <mise> • !duel <mise> @ami', desc: 'Roulette, Dés, Pronostic ou Duel 1v1 en 3 manches : le meilleur rafle toute la cagnotte.' },
 ];

@@ -1373,19 +1373,19 @@ export class ExtraTenGamesController {
   }
 
   // =========================================================================
-  // 41. PARI DE GROUPE (!pari <mise> [roulette|des|@j1 @j2]) — CAGNOTTE PvP
+  // 41. PARI DE GROUPE (!pari <mise> [roulette|des|@j1 @j2]) & DUEL À MISE 1v1 (!pari <mise> @ami / !duel <mise> @ami)
   // =========================================================================
-  async startPari(groupJid, groupName, hostJid, hostName, args = [], mentionedJids = []) {
+  async startPari(groupJid, groupName, hostJid, hostName, args = [], mentionedJids = [], forceDuel = false) {
     if (!(await this.gm.ensureGameAllowed(groupJid, 'pari'))) return;
     if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
 
     const cleanHost = cleanJid(hostJid);
     const cleanedMentions = [...new Set((mentionedJids || []).map((j) => cleanJid(j)).filter(Boolean))];
 
-    // Analyse de la mise et du mode (ex: !pari 5, !pari 5 des, !pari 10 @A @B)
+    // Analyse de la mise et du mode (ex: !pari 5, !pari 5 des, !pari 10 @Ami, !pari 10 @A @B)
     let stake = 2;
     let stakeExplicit = false;
-    let mode = 'roulette';
+    let mode = forceDuel ? 'vs' : 'roulette';
 
     for (const raw of args || []) {
       const token = String(raw || '').trim();
@@ -1394,22 +1394,99 @@ export class ExtraTenGamesController {
       if (/^\d+$/.test(norm)) {
         stake = Number.parseInt(norm, 10);
         stakeExplicit = true;
-      } else if (['des', 'de', 'dice', 'pair', 'impair'].includes(norm)) {
+      } else if (!forceDuel && ['des', 'de', 'dice', 'pair', 'impair'].includes(norm)) {
         mode = 'des';
-      } else if (['roulette', 'rouge', 'noir'].includes(norm)) {
+      } else if (!forceDuel && ['roulette', 'rouge', 'noir'].includes(norm)) {
         mode = 'roulette';
       }
     }
 
     if (cleanedMentions.length >= 2) {
       mode = 'duel';
+    } else if (cleanedMentions.length === 1) {
+      mode = 'vs';
     }
 
     if (!Number.isFinite(stake) || stake < 1 || stake > 500) {
       await this.gm.sendMessage(
         groupJid,
         `🎰 Mise invalide ! Choisis une mise entre *1* et *500 pts*.\n` +
-          `Exemples : \`!pari 5\`, \`!pari 5 des\` ou \`!pari 10 @Ami1 @Ami2\`.`
+          `Exemples : \`!pari 5\`, \`!pari 5 des\`, \`!duel 10 @Ami\` ou \`!pari 10 @Ami1 @Ami2\`.`
+      );
+      return;
+    }
+
+    // Mode Duel à Mise 1v1 : deux joueurs misent leurs vrais points et s'affrontent (Bo3)
+    if (mode === 'vs') {
+      const oppJid = cleanedMentions[0];
+      if (!oppJid) {
+        await this.gm.sendMessage(
+          groupJid,
+          `⚔️ Mentionne l'adversaire que tu veux défier !\nExemple : \`!duel 10 @Ami\` ou \`!pari 10 @Ami\`.`
+        );
+        return;
+      }
+      if (oppJid === cleanHost) {
+        await this.gm.sendMessage(
+          groupJid,
+          `⚔️ ${mentionTag(cleanHost)}, tu ne peux pas te défier toi-même ! Mentionne un autre joueur.`,
+          [cleanHost]
+        );
+        return;
+      }
+      const hostProfile = await scoreRepository.getPlayerProfile(groupJid, cleanHost);
+      const hostBalance = Math.max(0, Number(hostProfile?.points) || 0);
+      if (hostBalance < stake) {
+        await this.gm.sendMessage(
+          groupJid,
+          `⚔️ ${mentionTag(cleanHost)}, tu ne peux pas miser *${stake} pts* : ton solde actuel est de *${hostBalance} pt${hostBalance > 1 ? 's' : ''}*.`,
+          [cleanHost]
+        );
+        return;
+      }
+
+      const session = {
+        type: 'pari',
+        status: 'active',
+        mode: 'vs',
+        phase: 'challenge',
+        groupJid,
+        groupName,
+        host: { jid: cleanHost, name: hostName },
+        p1: { jid: cleanHost, name: hostName, wins: 0 },
+        p2: { jid: oppJid, name: mentionTag(oppJid), wins: 0 },
+        stake,
+        bets: new Map(),
+        resolved: false,
+        roundIndex: 0,
+        currentRound: null,
+        scores: new Map(),
+        roundActive: true,
+        startedAt: new Date(),
+        roundTimer: null,
+        hintTimer: null,
+        nextRoundTimer: null,
+      };
+
+      this.gm.sessions.set(groupJid, session);
+      session.roundTimer = setTimeout(async () => {
+        if (!this.gm.sessions.has(groupJid) || session.phase !== 'challenge') return;
+        await this.gm.sendMessage(
+          groupJid,
+          `⏱️ *DÉFI EXPIRÉ* — ${mentionTag(oppJid)} n'a pas répondu à temps. Aucun point débité.`,
+          [cleanHost, oppJid]
+        );
+        await this.gm.finishGame(groupJid);
+      }, 60_000);
+
+      await this.gm.sendMessage(
+        groupJid,
+        `⚔️💰 *DUEL À MISE 1V1 — CAGNOTTE : ${stake * 2} PTS !*\n\n` +
+          `👤 ${mentionTag(cleanHost)} défie ${mentionTag(oppJid)} pour *${stake} pt${stake > 1 ? 's' : ''}* chacun (vrais points) !\n` +
+          `🏆 Duel en *3 manches de rapidité* (Calcul, Vrai/Faux, Anagramme) — le premier à *2 manches* rafle les *${stake * 2} pts* !\n\n` +
+          `👉 ${mentionTag(oppJid)}, réponds *accepter* (ou *oui*) pour relever le défi, ou *refuser* !\n` +
+          `⏱️ _60 secondes pour accepter._`,
+        [cleanHost, oppJid]
       );
       return;
     }
@@ -1505,6 +1582,9 @@ export class ExtraTenGamesController {
 
   async handlePariMessage(session, playerJid, playerName, text, mentionedJids = [], messageKey) {
     if (!session.roundActive || session.resolved) return false;
+    if (session.mode === 'vs') {
+      return this.handlePariVsMessage(session, playerJid, playerName, text, messageKey);
+    }
     const clean = cleanJid(playerJid);
     const norm = normalizeText(text);
 
@@ -1704,5 +1784,320 @@ export class ExtraTenGamesController {
       mentions
     );
     await this.gm.finishGame(session.groupJid);
+  }
+
+  buildPariVsRound(groupJid, roundIndex) {
+    const kindOrder = ['calcul', 'vf', 'anagramme'];
+    const kind = kindOrder[roundIndex % kindOrder.length];
+
+    if (kind === 'calcul') {
+      const a = Math.floor(Math.random() * 14) + 6;
+      const b = Math.floor(Math.random() * 8) + 3;
+      const c = Math.floor(Math.random() * 25) + 5;
+      const add = Math.random() < 0.5;
+      const answer = add ? a * b + c : a * b - c;
+      const expr = `${a} × ${b} ${add ? '+' : '-'} ${c}`;
+      return {
+        kind: 'calcul',
+        title: '🧮 CALCUL ÉCLAIR',
+        prompt: `Combien font *${expr}* ?`,
+        answer: String(answer),
+        hint: 'Réponds juste avec le nombre !',
+      };
+    }
+
+    if (kind === 'vf') {
+      const [item] = this.gm.pickFreshItems(groupJid, QUITTE_QUESTIONS, 1, (q, i) => `pvs:${i}:${q.q}`);
+      return {
+        kind: 'vf',
+        title: '⚡ VRAI OU FAUX (MORT SUBITE)',
+        prompt: `_${item.q}_`,
+        answer: item.answer,
+        explain: item.explain,
+        hint: 'Réponds *vrai* ou *faux* (une erreur donne le point à ton adversaire !).',
+      };
+    }
+
+    const words = [
+      'CHAMPION', 'VICTOIRE', 'CAMEROUN', 'DIAMANT', 'COURONNE', 'MYSTERE',
+      'TONNERRE', 'PANTHERE', 'EQUILIBRE', 'STRATEGIE', 'TRIOMPHE', 'SOLAIRE',
+      'MUSIQUE', 'PLANETE', 'LUMIERE', 'COURAGE', 'AVENIR', 'DESTIN',
+    ];
+    const [word] = this.gm.pickFreshItems(groupJid, words, 1, (w) => `pvsa:${w}`);
+    let scrambled = word;
+    for (let i = 0; i < 8 && scrambled === word; i++) {
+      scrambled = shuffle(word.split('')).join('');
+    }
+    return {
+      kind: 'anagramme',
+      title: '🔤 ANAGRAMME EXPRESS',
+      prompt: `Remets ces lettres dans l'ordre : *${scrambled.split('').join(' ')}*`,
+      answer: word,
+      hint: `Mot de ${word.length} lettres !`,
+    };
+  }
+
+  async promptPariVsRound(session) {
+    if (!this.gm.sessions.has(session.groupJid) || session.resolved) return;
+    this.gm.clearTimers(session);
+
+    if (session.p1.wins >= 2 || session.p2.wins >= 2) {
+      const winner = session.p1.wins >= 2 ? session.p1 : session.p2;
+      const loser = winner.jid === session.p1.jid ? session.p2 : session.p1;
+      await this.finishPariVs(session, winner, loser);
+      return;
+    }
+
+    if (session.roundIndex >= 5) {
+      if (session.p1.wins !== session.p2.wins) {
+        const winner = session.p1.wins > session.p2.wins ? session.p1 : session.p2;
+        const loser = winner.jid === session.p1.jid ? session.p2 : session.p1;
+        await this.finishPariVs(session, winner, loser);
+      } else {
+        await this.refundPariBets(session);
+        await this.gm.sendMessage(
+          session.groupJid,
+          `🤝 *ÉGALITÉ PARFAITE !* (${session.p1.wins}-${session.p2.wins})\n` +
+            `💰 ${mentionTag(session.p1.jid)} et ${mentionTag(session.p2.jid)} récupèrent chacun leur mise de *${session.stake} pt${session.stake > 1 ? 's' : ''}*.`,
+          [session.p1.jid, session.p2.jid]
+        );
+        await this.gm.finishGame(session.groupJid);
+      }
+      return;
+    }
+
+    const round = this.buildPariVsRound(session.groupJid, session.roundIndex);
+    session.currentRound = round;
+    session.roundActive = true;
+
+    const roundNum = session.roundIndex + 1;
+    session.roundTimer = setTimeout(async () => {
+      if (!this.gm.sessions.has(session.groupJid) || session.resolved || session.currentRound !== round) return;
+      session.roundActive = false;
+      await this.gm.sendMessage(
+        session.groupJid,
+        `⏱️ *Temps écoulé !* La bonne réponse était : *${round.answer}*.\nScore inchangé : ${mentionTag(session.p1.jid)} *${session.p1.wins}* — *${session.p2.wins}* ${mentionTag(session.p2.jid)}.`,
+        [session.p1.jid, session.p2.jid]
+      );
+      session.roundIndex += 1;
+      await this.promptPariVsRound(session);
+    }, 25_000);
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `⚔️ *MANCHE ${roundNum} — ${round.title}*\n` +
+        `📊 ${mentionTag(session.p1.jid)} *${session.p1.wins}* — *${session.p2.wins}* ${mentionTag(session.p2.jid)} • 💰 Cagnotte : *${session.stake * 2} pts*\n\n` +
+        `❓ ${round.prompt}\n` +
+        `👉 _${round.hint}_ (25s — seuls les 2 duellistes jouent !)`,
+      [session.p1.jid, session.p2.jid]
+    );
+  }
+
+  async finishPariVs(session, winner, loser) {
+    if (session.resolved) return;
+    this.gm.clearTimers(session);
+    session.resolved = true;
+    session.roundActive = false;
+
+    const totalPot = session.stake * 2;
+    await this.awardPoints(session, winner.jid, winner.name, totalPot);
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🏆⚔️ *VICTOIRE DE ${mentionTag(winner.jid)} !* (${session.p1.wins}-${session.p2.wins})\n\n` +
+        `💰 ${mentionTag(winner.jid)} remporte toute la cagnotte : *+${totalPot} pts* _(gain net : +${session.stake} pt${session.stake > 1 ? 's' : ''})_ !\n` +
+        `💸 ${mentionTag(loser.jid)} perd sa mise de *${session.stake} pt${session.stake > 1 ? 's' : ''}*.`,
+      [winner.jid, loser.jid]
+    );
+    await this.gm.finishGame(session.groupJid);
+  }
+
+  async handlePariVsMessage(session, playerJid, playerName, text, messageKey) {
+    const clean = cleanJid(playerJid);
+    const norm = normalizeText(text);
+
+    // Phase 1 : attente d'acceptation par l'adversaire
+    if (session.phase === 'challenge') {
+      if (clean === session.p1.jid && ['annuler', 'cancel', 'stop'].includes(norm)) {
+        this.gm.clearTimers(session);
+        session.resolved = true;
+        await this.gm.sendMessage(
+          session.groupJid,
+          `🚫 ${mentionTag(session.p1.jid)} a annulé son défi. Aucun point débité.`,
+          [session.p1.jid]
+        );
+        await this.gm.finishGame(session.groupJid);
+        return true;
+      }
+
+      if (clean !== session.p2.jid) return false;
+
+      if (['refuser', 'non', 'no', 'nope', 'decline', 'annuler'].includes(norm)) {
+        this.gm.clearTimers(session);
+        session.resolved = true;
+        await this.gm.reactMessage(session.groupJid, messageKey, '❌');
+        await this.gm.sendMessage(
+          session.groupJid,
+          `🐔 ${mentionTag(session.p2.jid)} a refusé le défi de ${mentionTag(session.p1.jid)} ! Aucun point débité.`,
+          [session.p1.jid, session.p2.jid]
+        );
+        await this.gm.finishGame(session.groupJid);
+        return true;
+      }
+
+      if (!['accepter', 'accept', 'oui', 'yes', 'ok', 'go', 'pret', 'relever', 'jeprends'].includes(norm)) {
+        return false;
+      }
+
+      session.p2.name = playerName;
+
+      // Vérifie les soldes des deux joueurs au moment exact de l'acceptation
+      const [prof1, prof2] = await Promise.all([
+        scoreRepository.getPlayerProfile(session.groupJid, session.p1.jid),
+        scoreRepository.getPlayerProfile(session.groupJid, session.p2.jid),
+      ]);
+      const bal1 = Math.max(0, Number(prof1?.points) || 0);
+      const bal2 = Math.max(0, Number(prof2?.points) || 0);
+
+      if (bal1 < session.stake) {
+        this.gm.clearTimers(session);
+        session.resolved = true;
+        await this.gm.sendMessage(
+          session.groupJid,
+          `⚔️ Défi annulé : ${mentionTag(session.p1.jid)} n'a plus assez de points (*${bal1}/${session.stake} pts*).`,
+          [session.p1.jid]
+        );
+        await this.gm.finishGame(session.groupJid);
+        return true;
+      }
+      if (bal2 < session.stake) {
+        await this.gm.reactMessage(session.groupJid, messageKey, '❌');
+        await this.gm.sendMessage(
+          session.groupJid,
+          `⚔️ ${mentionTag(session.p2.jid)}, tu n'as pas assez de points (*${bal2} pt${bal2 > 1 ? 's' : ''}*) pour suivre la mise de *${session.stake} pts* !`,
+          [session.p2.jid]
+        );
+        return true;
+      }
+
+      // Débit immédiat des deux joueurs + enregistrement dans session.bets (pour remboursement !stop)
+      const [after1, after2] = await Promise.all([
+        scoreRepository.adjustPlayerPoints({
+          groupJid: session.groupJid,
+          groupName: session.groupName,
+          playerJid: session.p1.jid,
+          playerName: session.p1.name,
+          delta: -session.stake,
+        }),
+        scoreRepository.adjustPlayerPoints({
+          groupJid: session.groupJid,
+          groupName: session.groupName,
+          playerJid: session.p2.jid,
+          playerName: session.p2.name,
+          delta: -session.stake,
+        }),
+      ]);
+      if (after1 === null || after2 === null) {
+        await this.gm.sendMessage(session.groupJid, `⚠️ Erreur lors du débit des mises. Réessayez !`);
+        await this.gm.finishGame(session.groupJid);
+        return true;
+      }
+
+      session.bets.set(session.p1.jid, { jid: session.p1.jid, name: session.p1.name, side: '1', order: 1 });
+      session.bets.set(session.p2.jid, { jid: session.p2.jid, name: session.p2.name, side: '2', order: 2 });
+      session.phase = 'playing';
+
+      await this.gm.reactMessage(session.groupJid, messageKey, '🔥');
+      await this.gm.sendMessage(
+        session.groupJid,
+        `⚔️🔥 *DÉFI ACCEPTÉ !* ${mentionTag(session.p1.jid)} vs ${mentionTag(session.p2.jid)}\n` +
+          `💰 *${session.stake * 2} pts* en jeu — Le premier à *2 manches gagnées* rafle tout !`,
+        [session.p1.jid, session.p2.jid]
+      );
+      await this.promptPariVsRound(session);
+      return true;
+    }
+
+    // Phase 2 : duel actif — seuls les 2 duellistes peuvent répondre
+    if (clean !== session.p1.jid && clean !== session.p2.jid) return false;
+    const cur = session.currentRound;
+    if (!cur) return false;
+
+    const responder = clean === session.p1.jid ? session.p1 : session.p2;
+    const opponent = clean === session.p1.jid ? session.p2 : session.p1;
+    responder.name = playerName;
+
+    if (cur.kind === 'calcul') {
+      const cleanedNum = text.trim().replace(/\s+/g, '');
+      if (!/^-?\d+$/.test(cleanedNum)) return false;
+      if (cleanedNum === cur.answer) {
+        this.gm.clearTimers(session);
+        session.roundActive = false;
+        responder.wins += 1;
+        await this.gm.reactMessage(session.groupJid, messageKey, '✅');
+        await this.gm.sendMessage(
+          session.groupJid,
+          `✅ *POINT POUR ${mentionTag(responder.jid)} !* (Réponse : *${cur.answer}*)\n` +
+            `📊 Score : ${mentionTag(session.p1.jid)} *${session.p1.wins}* — *${session.p2.wins}* ${mentionTag(session.p2.jid)}`,
+          [session.p1.jid, session.p2.jid]
+        );
+        session.roundIndex += 1;
+        await this.promptPariVsRound(session);
+        return true;
+      }
+      await this.gm.reactMessage(session.groupJid, messageKey, '❌');
+      return true;
+    }
+
+    if (cur.kind === 'vf') {
+      if (!['vrai', 'faux', 'v', 'f'].includes(norm)) return false;
+      const choice = norm.startsWith('v') ? 'vrai' : 'faux';
+      this.gm.clearTimers(session);
+      session.roundActive = false;
+      if (choice === cur.answer) {
+        responder.wins += 1;
+        await this.gm.reactMessage(session.groupJid, messageKey, '✅');
+        await this.gm.sendMessage(
+          session.groupJid,
+          `✅ *EXACT ${mentionTag(responder.jid)} !* ${cur.explain}\n` +
+            `📊 Score : ${mentionTag(session.p1.jid)} *${session.p1.wins}* — *${session.p2.wins}* ${mentionTag(session.p2.jid)}`,
+          [session.p1.jid, session.p2.jid]
+        );
+      } else {
+        opponent.wins += 1;
+        await this.gm.reactMessage(session.groupJid, messageKey, '💥');
+        await this.gm.sendMessage(
+          session.groupJid,
+          `💥 *ERREUR DE ${mentionTag(responder.jid)} !* ${cur.explain}\n` +
+            `Point attribué à ${mentionTag(opponent.jid)} !\n` +
+            `📊 Score : ${mentionTag(session.p1.jid)} *${session.p1.wins}* — *${session.p2.wins}* ${mentionTag(session.p2.jid)}`,
+          [session.p1.jid, session.p2.jid]
+        );
+      }
+      session.roundIndex += 1;
+      await this.promptPariVsRound(session);
+      return true;
+    }
+
+    if (cur.kind === 'anagramme') {
+      if (isAnswerMatch(text, [cur.answer])) {
+        this.gm.clearTimers(session);
+        session.roundActive = false;
+        responder.wins += 1;
+        await this.gm.reactMessage(session.groupJid, messageKey, '✅');
+        await this.gm.sendMessage(
+          session.groupJid,
+          `✅ *TROUVÉ PAR ${mentionTag(responder.jid)} !* Le mot était *${cur.answer}*.\n` +
+            `📊 Score : ${mentionTag(session.p1.jid)} *${session.p1.wins}* — *${session.p2.wins}* ${mentionTag(session.p2.jid)}`,
+          [session.p1.jid, session.p2.jid]
+        );
+        session.roundIndex += 1;
+        await this.promptPariVsRound(session);
+        return true;
+      }
+      return false;
+    }
+
+    return false;
   }
 }

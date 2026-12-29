@@ -355,11 +355,11 @@ export const GAME_RULES = {
     ],
   },
   pari: {
-    title: '🎰 PARI DE GROUPE',
+    title: '🎰 PARI DE GROUPE & DUEL À MISE',
     rules: [
-      'Ouvre une table de paris avec vrais points : `!pari 5` (Roulette), `!pari 5 des` (Pair/Impair) ou `!pari 5 @Ami1 @Ami2` (Pronostic Duel).',
-      'Chaque parieur écrit son camp (`rouge`/`noir`, `pair`/`impair`, ou `1`/`2`) pour engager sa mise.',
-      'Clôture au bout de 45s (ou `go` par l’hôte dès 2 parieurs) : les gagnants se partagent 100 % de la cagnotte !',
+      'Table de groupe : `!pari 5` (Roulette Rouge/Noir), `!pari 5 des` (Pair/Impair) ou `!pari 5 @Ami1 @Ami2` (Pronostic Duel). Les gagnants se partagent 100 % de la cagnotte !',
+      'Duel à Mise 1v1 : `!duel 10 @Ami` (ou `!pari 10 @Ami`). Les deux joueurs misent leurs vrais points et s’affrontent en 3 manches de rapidité (Calcul, Vrai/Faux, Anagramme) : le meilleur rafle toute la cagnotte !',
+      'Remboursement automatique si le défi est refusé ou si la partie est annulée (`!stop`).',
     ],
   },
 };

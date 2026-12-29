@@ -2045,4 +2045,38 @@ test('Pari de Groupe (#41 !pari) : roulette, dés, pronostic duel, partage de ca
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p1, senderName: 'Alice', text: 'go', gameManager, sendMessage });
   assert.equal(gameManager.sessions.get(groupJid), undefined);
   assert.ok(sent.some((m) => m.text.includes('DUEL DE L\'ARÈNE')));
+
+  // 4. Duel à Mise 1v1 (!duel 6 @Bob) : Bob accepte, Alice gagne 2 manches et rafle +6 pts nets à Bob
+  const balAliceBefore = (await scoreRepository.getPlayerProfile(groupJid, p1)).points;
+  const balBobBefore = (await scoreRepository.getPlayerProfile(groupJid, p2)).points;
+  await handleIncomingMessage({
+    chatJid: groupJid,
+    groupName: 'TestPari',
+    senderJid: p1,
+    senderName: 'Alice',
+    text: '!duel 6 @237622222222',
+    mentionedJids: [p2],
+    gameManager,
+    sendMessage,
+  });
+  const vsSession = gameManager.sessions.get(groupJid);
+  assert.equal(vsSession?.mode, 'vs');
+  assert.equal(vsSession?.phase, 'challenge');
+
+  // Bob accepte -> les deux sont débités de 6 pts
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p2, senderName: 'Bob', text: 'accepter', gameManager, sendMessage });
+  assert.equal(vsSession.phase, 'playing');
+  assert.equal((await scoreRepository.getPlayerProfile(groupJid, p1)).points, balAliceBefore - 6);
+  assert.equal((await scoreRepository.getPlayerProfile(groupJid, p2)).points, balBobBefore - 6);
+
+  // Alice gagne la manche 1 (Calcul) puis la manche 2 (Vrai/Faux)
+  const ans1 = vsSession.currentRound.answer;
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p1, senderName: 'Alice', text: ans1, gameManager, sendMessage });
+  assert.equal(vsSession.p1.wins, 1);
+
+  const ans2 = vsSession.currentRound.answer;
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'TestPari', senderJid: p1, senderName: 'Alice', text: ans2, gameManager, sendMessage });
+  assert.equal(gameManager.sessions.get(groupJid), undefined);
+  assert.equal((await scoreRepository.getPlayerProfile(groupJid, p1)).points, balAliceBefore + 6);
+  assert.equal((await scoreRepository.getPlayerProfile(groupJid, p2)).points, balBobBefore - 6);
 });

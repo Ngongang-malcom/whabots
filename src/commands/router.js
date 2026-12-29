@@ -285,7 +285,7 @@ function buildHelpMessages(filterRaw = '') {
     `3️⃣8️⃣ 🎲 *Dés Menteurs* — \`${p}des\` (ou \`${p}38\`) _(min 2 j.)_\n` +
     `3️⃣9️⃣ 🥊 *Pierre-Feuille-Ciseaux* — \`${p}pfc [@ami]\` (ou \`${p}39\`)\n` +
     `4️⃣0️⃣ 🪙 *Quitte ou Double* — \`${p}quitte [mise|tout]\` (ou \`${p}40\`) _(Solo — vrais points)_\n` +
-    `4️⃣1️⃣ 🎰 *Pari de Groupe* — \`${p}pari <mise> [des|@j1 @j2]\` (ou \`${p}41\`) _(Cagnotte PvP)_\n` +
+    `4️⃣1️⃣ 🎰 *Pari de Groupe & Duel à Mise* — \`${p}pari <mise> [des|@j1 @j2]\` • \`${p}duel <mise> @ami\` (ou \`${p}41\`)\n` +
     `1️⃣1️⃣ ❌⭕ *Morpion 1v1 ou Solo* — \`${p}morpion [@ami]\` (ou \`${p}11\`)\n` +
     `1️⃣2️⃣ 🔴🟡 *Puissance 4 1v1 ou Solo* — \`${p}p4 [@ami]\` (ou \`${p}12\`)\n` +
     `2️⃣0️⃣ 🏟️ *Mini-Tournoi Multi-Jeux 1v1* — \`${p}tournoi\` (ou \`${p}20\`)\n` +
@@ -701,7 +701,7 @@ export async function handleIncomingMessage({
       des: 'des', dés: 'des', liarsdice: 'des', desmenteurs: 'des',
       pfc: 'pfc', chifoumi: 'pfc',
       quitte: 'quitte', pileouface: 'quitte', quitteoudouble: 'quitte',
-      pari: 'pari', parier: 'pari', roulette: 'pari',
+      pari: 'pari', parier: 'pari', roulette: 'pari', duel: 'pari',
     };
     const requestedGame = CMD_TO_GAME[cmd];
     const tournoiSub = normalizeText(args[0] || '');
@@ -1234,7 +1234,7 @@ export async function handleIncomingMessage({
       'bac', 'baccalaureat', 'baccalauréat', 'chaine', 'chainedemots', 'bombe', 'labombe',
       'paroles', 'finilesparoles', 'des', 'dés', 'liarsdice', 'desmenteurs',
       'pfc', 'chifoumi', 'quitte', 'pileouface', 'quitteoudouble',
-      'pari', 'parier', 'roulette',
+      'pari', 'parier', 'roulette', 'duel',
       'defi', 'défi', 'quotidien', 'daily',
       'rejoindre', 'join', 'moi',
       'indice', 'hint', 'skip', 'passer', 'stop', 'arreter',
@@ -1413,6 +1413,7 @@ export async function handleIncomingMessage({
           pari: 'pari',
           parier: 'pari',
           roulette: 'pari',
+          duel: 'pari',
         };
         const resolved = aliasMap[key];
         if (!resolved) {
@@ -1922,7 +1923,11 @@ export async function handleIncomingMessage({
       case 'pari':
       case 'parier':
       case 'roulette':
-        await gameManager.extraGames.startPari(chatJid, groupName, senderJid, senderName, args, mentionedJids);
+        await gameManager.extraGames.startPari(chatJid, groupName, senderJid, senderName, args, mentionedJids, false);
+        return;
+
+      case 'duel':
+        await gameManager.extraGames.startPari(chatJid, groupName, senderJid, senderName, args, mentionedJids, true);
         return;
 
       case 'succes':

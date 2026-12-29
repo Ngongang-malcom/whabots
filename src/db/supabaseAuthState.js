@@ -267,7 +267,13 @@ export async function useSupabaseAuthState(sessionId = 'default') {
 
           if (toUpsert.length === 0 && toDelete.length === 0) return;
 
-          // 2. Persistance séquentielle par petits paquets dans Supabase (zéro URL trop longue)
+          // 2. Persistance séquentielle en arrière-plan par petits paquets dans Supabase.
+          // IMPORTANT : Ne PAS "await keysWriteChain" ici ! Baileys 6.7.16 (addTransactionCapability)
+          // n'utilise pas de mutex entre transactions concurrentes : si state.set() attend le réseau
+          // (300ms-2s), toute transaction Signal concurrente (decrypt/sendMessage) écrit dans `mutations`
+          // qui est aussitôt écrasé par `mutations = {}` dans le bloc `finally` de Baileys (perte de clés Signal / Bad MAC) !
+          // Le cache mémoire `keyCache` étant déjà mis à jour de façon synchrone ci-dessus (0ms),
+          // retourner immédiatement garantit zéro course Signal, tandis que `flushPendingWrites()` attend `keysWriteChain` à l'arrêt.
           keysWriteChain = keysWriteChain
             .then(async () => {
               if (cleared) return;
@@ -294,8 +300,6 @@ export async function useSupabaseAuthState(sessionId = 'default') {
             .catch((err) => {
               console.error(`Erreur Supabase (keys.set ${prefix}):`, err?.message || err);
             });
-
-          await keysWriteChain;
         },
       },
     },

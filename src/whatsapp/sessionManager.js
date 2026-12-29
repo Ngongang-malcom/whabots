@@ -116,8 +116,35 @@ export class SessionManager {
     this.useRemoteAuth = Boolean(config.supabaseUrl && config.supabaseServiceRoleKey);
     this.recentEvents = [];
 
-    // Watchdog 60s : relance toute session tombée OU socket WebSocket zombie (semi-ouvert)
+    // Garde anti-gel Baileys 6.7.16 (toutes les 2s) :
+    // Dans Baileys 6.7.16, `ev.createBufferedFunction` (utilisé par `upsertMessage` sur CB:call, PDO retry,
+    // newsletter, offlineNodeProcessor et `resyncAppState`) active `ev.buffer()` SANS appeler `ev.flush()` dans `finally`.
+    // Si `isBuffering()` reste bloqué à `true` > 2s, tous les `messages.upsert` sont avalés en silence alors que le socket est OPEN !
+    this.bufferUnstickTimer = setInterval(() => {
+      for (const runtime of this.sessions.values()) {
+        if (runtime.stopped || !runtime.connected || !runtime.sock?.ev) continue;
+        const buffering = Boolean(runtime.sock.ev.isBuffering?.());
+        if (buffering) {
+          runtime.bufferingTicks = (runtime.bufferingTicks || 0) + 1;
+          if (runtime.bufferingTicks >= 2) {
+            runtime.bufferingTicks = 0;
+            try {
+              const flushed = runtime.sock.ev.flush?.();
+              if (flushed) {
+                this.logEvent(`[${runtime.label}] buffer-guard: ev.flush() forcé (déblocage messages entrants)`);
+              }
+            } catch {}
+          }
+        } else {
+          runtime.bufferingTicks = 0;
+        }
+      }
+    }, 2000);
+    this.bufferUnstickTimer.unref?.();
+
+    // Watchdog 60s : relance toute session tombée OU socket WebSocket zombie + maintient les pre-keys Signal sur WhatsApp
     this.watchdogTimer = setInterval(() => {
+      const now = Date.now();
       for (const runtime of this.sessions.values()) {
         if (runtime.stopped || runtime.qrPaused || runtime.starting || runtime.reconnectTimer) continue;
         if (runtime.qr || runtime.pairingCode) continue;
@@ -133,10 +160,15 @@ export class SessionManager {
           try {
             runtime.sock.ws?.ping?.();
           } catch {}
+          // Renouvelle les pre-keys Signal sur le serveur WhatsApp toutes les 25 min pour éviter l'épuisement après plusieurs heures
+          if (now - (runtime.lastPreKeyCheckAt || 0) > 25 * 60 * 1000) {
+            runtime.lastPreKeyCheckAt = now;
+            runtime.sock.uploadPreKeysToServerIfRequired?.().catch(() => {});
+          }
           continue;
         }
 
-        const idleMs = Date.now() - (runtime.lastAttemptAt || 0);
+        const idleMs = now - (runtime.lastAttemptAt || 0);
         if (idleMs > 90 * 1000) {
           this.logEvent(`[${runtime.label}] watchdog: relance automatique de la session…`);
           this.scheduleReconnect(runtime, 1000);
@@ -298,8 +330,16 @@ export class SessionManager {
           : await useMultiFileAuthState(path.join(config.authDir, id));
         authBundle = {
           creds: rawAuth.state.creds,
-          cacheableKeys: makeCacheableSignalKeyStore(rawAuth.state.keys, baileyLogger),
+          // useSupabaseAuthState possède déjà un cache mémoire complet synchrone (0ms) ;
+          // éviter makeCacheableSignalKeyStore élimine les délais async superflus et le cache de suppressions null
+          cacheableKeys: this.useRemoteAuth
+            ? rawAuth.state.keys
+            : makeCacheableSignalKeyStore(rawAuth.state.keys, baileyLogger),
           saveCreds: rawAuth.saveCreds,
+          flushPendingWrites:
+            typeof rawAuth.flushPendingWrites === 'function'
+              ? rawAuth.flushPendingWrites
+              : async () => {},
           clearState:
             typeof rawAuth.clearState === 'function'
               ? rawAuth.clearState
@@ -443,17 +483,19 @@ export class SessionManager {
 
     const resolveGroupInfo = async (chatJid) => {
       if (!chatJid.endsWith('@g.us')) return { name: 'Discussion privée', participants: [] };
-      if (runtime.groupNameCache.has(chatJid)) return runtime.groupNameCache.get(chatJid);
+      const cached = runtime.groupNameCache.get(chatJid);
+      if (cached && Date.now() - (cached.ts || 0) < 30 * 60 * 1000) return cached;
       try {
         const metadata = await sock.groupMetadata(chatJid);
         const info = {
           name: metadata?.subject || 'Groupe WhatsApp',
           participants: Array.isArray(metadata?.participants) ? metadata.participants : [],
+          ts: Date.now(),
         };
         runtime.groupNameCache.set(chatJid, info);
         return info;
       } catch {
-        return { name: 'Groupe WhatsApp', participants: [] };
+        return cached || { name: 'Groupe WhatsApp', participants: [] };
       }
     };
 
@@ -471,8 +513,9 @@ export class SessionManager {
       const { connection, lastDisconnect, qr } = update;
 
       if (qr && !runtime.pairingPhone) {
-        // Garde-fou : si la session est réellement enregistrée (registered === true), n'affiche pas un QR parasite
-        if (authBundle.creds?.registered) {
+        // Dans Baileys 6.7.16, l'appairage QR remplit `creds.me.id` (et laisse `creds.registered` à false).
+        // Baileys n'émet `qr` QUE si `!creds.me` ; si `me.id` était présent, on recharge proprement depuis Supabase.
+        if (authBundle.creds?.me?.id || authBundle.creds?.registered) {
           this.logEvent(`[${runtime.label}] QR inattendu sur session enregistrée -> reconnexion propre…`);
           try {
             sock.ev.removeAllListeners();
@@ -494,7 +537,7 @@ export class SessionManager {
         const isLoggedOut = statusCode === DisconnectReason.loggedOut;
         const isReplaced = statusCode === DisconnectReason.connectionReplaced;
         const isBadSession = statusCode === DisconnectReason.badSession;
-        const isRegistered = Boolean(authBundle.creds?.registered);
+        const isRegistered = Boolean(authBundle.creds?.me?.id || authBundle.creds?.registered);
 
         // Si la session n'est PAS encore appairée (attente de scan QR), ne boucle JAMAIS 24h/24 sur code=408 !
         if (!isRegistered && !isLoggedOut) {
@@ -573,13 +616,17 @@ export class SessionManager {
         runtime.qrPaused = false;
         runtime.qr = null;
         runtime.pairingCode = null;
+        runtime.lastPreKeyCheckAt = Date.now();
+        runtime.cipherFailStreak = 0;
         runtime.phoneNumber = sock.user?.id?.split(':')[0]?.split('@')[0] || null;
         this.logEvent(`[${runtime.label}] OPEN (${runtime.phoneNumber || 'OK'})`);
 
         // Met automatiquement en veille tout autre appareil fantôme non appairé pour protéger la session active !
         for (const other of this.sessions.values()) {
           if (other.id === runtime.id || other.connected || other.stopped || other.qrPaused) continue;
-          const otherRegistered = Boolean(other.authBundle?.creds?.registered);
+          const otherRegistered = Boolean(
+            other.authBundle?.creds?.me?.id || other.authBundle?.creds?.registered
+          );
           if (!otherRegistered) {
             other.qrPaused = true;
             other.qr = null;
@@ -632,8 +679,29 @@ export class SessionManager {
         if (!msg?.key?.remoteJid) return;
         if (!msg.message) {
           this.logEvent(`[${runtime.label}] msg sans contenu (stub=${msg.messageStubType ?? 'none'})`);
+          // StubType 2 === CIPHERTEXT (échec de déchiffrement Signal) : Baileys envoie déjà un retry receipt,
+          // mais si 6 messages d'affilée échouent sans aucun message lisible, on recycle le socket proprement (sans effacer l'appairage !)
+          if (msg.messageStubType === 2) {
+            runtime.cipherFailStreak = (runtime.cipherFailStreak || 0) + 1;
+            if (msg.key.remoteJid?.endsWith('@g.us')) {
+              authBundle.cacheableKeys.set?.({ 'sender-key-memory': { [msg.key.remoteJid]: null } }).catch?.(() => {});
+            }
+            if (runtime.cipherFailStreak >= 6 && !runtime.reconnectTimer) {
+              runtime.cipherFailStreak = 0;
+              this.logEvent(`[${runtime.label}] auto-heal: 6 CIPHERTEXT consécutifs -> recyclage propre du socket Signal…`);
+              await authBundle.flushPendingWrites?.().catch(() => {});
+              try {
+                sock.ev.removeAllListeners();
+                sock.ws?.close?.();
+                sock.end?.(undefined);
+              } catch {}
+              runtime.connected = false;
+              this.scheduleReconnect(runtime, 1500);
+            }
+          }
           return;
         }
+        runtime.cipherFailStreak = 0;
         if (msg.key.remoteJid === 'status@broadcast') return;
         if (msg.key.id && runtime.sentBotMessageIds.has(msg.key.id)) return;
 
@@ -743,10 +811,10 @@ export class SessionManager {
 
       const nowSec = Math.floor(Date.now() / 1000);
       for (const msg of ordered) {
-        // Pour type === 'append' (messages re-déchiffrés après retry Signal), n'accepte que les messages récents (< 60s)
+        // Pour type === 'append' (messages re-déchiffrés après retry Signal), accepte les messages récents (< 180s)
         if (type === 'append') {
           const ts = Number(msg.messageTimestamp?.low ?? msg.messageTimestamp ?? 0);
-          if (!ts || nowSec - ts > 60) continue;
+          if (!ts || nowSec - ts > 180) continue;
         }
         await processIncomingMessage(msg, { allowRedelivered: type === 'append' });
       }
@@ -823,6 +891,10 @@ export class SessionManager {
   }
 
   async shutdownAll() {
+    if (this.bufferUnstickTimer) {
+      clearInterval(this.bufferUnstickTimer);
+      this.bufferUnstickTimer = null;
+    }
     if (this.watchdogTimer) {
       clearInterval(this.watchdogTimer);
       this.watchdogTimer = null;

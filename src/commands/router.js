@@ -404,7 +404,10 @@ export async function handleIncomingMessage({
     }
     const yuriSticker = await scoreRepository.getRandomSticker('yuri');
     if (yuriSticker) {
-      await sendSticker(chatJid, yuriSticker);
+      const sentOk = await sendSticker(chatJid, yuriSticker);
+      if (sentOk === false) {
+        await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 40 jeux !`);
+      }
     } else {
       await sendMessage(chatJid, `👋 Oui ? Tape *aide* pour voir les 40 jeux !`);
     }
@@ -2781,12 +2784,34 @@ export async function handleIncomingMessage({
       messageKey,
     });
   } else if (!isBanned) {
-    await gameManager.handleDailyChallengeAnswer({
+    const handledDaily = await gameManager.handleDailyChallengeAnswer({
       groupJid: chatJid,
       playerJid: senderJid,
       playerName: senderName,
       text: trimmed,
       messageKey,
     });
+    // En discussion privée (MP 1-to-1), répond naturellement à tout message sans exiger le préfixe "Yuri, ..." !
+    if (!handledDaily && !isGroup) {
+      if (yuriBrain.isEnabled()) {
+        const aiRes = await yuriBrain.ask({
+          groupJid: chatJid,
+          senderJid,
+          senderName,
+          isOwner,
+          isBanned: false,
+          isTop1: false,
+          playerStats: null,
+          prompt: trimmed,
+        });
+        await sendMessage(chatJid, aiRes.text);
+        if (aiRes.stickerCategory) {
+          const buf = await scoreRepository.getRandomSticker(aiRes.stickerCategory);
+          if (buf) sendSticker(chatJid, buf).catch(() => {});
+        }
+      } else {
+        await sendMessage(chatJid, `👋 Coucou ! Tape *aide* pour découvrir mes 40 jeux !`);
+      }
+    }
   }
 }

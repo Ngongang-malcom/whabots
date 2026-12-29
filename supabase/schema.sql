@@ -190,6 +190,11 @@ create trigger trg_players_updated_at
   before update on public.players
   for each row execute function public.set_updated_at();
 
+drop trigger if exists trg_whatsapp_auth_updated_at on public.whatsapp_auth;
+create trigger trg_whatsapp_auth_updated_at
+  before update on public.whatsapp_auth
+  for each row execute function public.set_updated_at();
+
 drop trigger if exists trg_group_scores_updated_at on public.group_scores;
 create trigger trg_group_scores_updated_at
   before update on public.group_scores

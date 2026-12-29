@@ -12,6 +12,7 @@ import { Boom } from '@hapi/boom';
 import pino from 'pino';
 import qrcode from 'qrcode-terminal';
 import { config } from '../config.js';
+import { scoreRepository } from '../db/repository.js';
 import { GameManager } from '../games/gameManager.js';
 import { handleIncomingMessage } from '../commands/router.js';
 import { SURPRISE_AI_TOPICS } from '../games/weeklyTournament.js';
@@ -206,6 +207,37 @@ export class SessionManager {
     if (this.recentEvents.length > 25) {
       this.recentEvents.shift();
     }
+    this.scheduleTelemetryFlush();
+  }
+
+  scheduleTelemetryFlush() {
+    if (!this.useRemoteAuth || this.telemetryTimer) return;
+    this.telemetryTimer = setTimeout(() => {
+      this.telemetryTimer = null;
+      const snapshot = {
+        ts: new Date().toISOString(),
+        pid: process.pid,
+        uptimeSec: Math.round(process.uptime()),
+        geminiModel: config.geminiModel,
+        devices: this.getSessionsStatus().map((d) => ({
+          id: d.id,
+          label: d.label,
+          connected: d.connected,
+          qrPaused: d.qrPaused,
+          hasQr: Boolean(d.qr),
+        })),
+        events: this.recentEvents.slice(-20).map((e) =>
+          // Masque le contenu des messages pour la confidentialité
+          e.replace(/: ".*"$/, '')
+        ),
+      };
+      scoreRepository.supabase
+        ?.from('whatsapp_auth')
+        .upsert({ key: 'bot::telemetry', value: snapshot }, { onConflict: 'key' })
+        .then(() => {})
+        .catch(() => {});
+    }, 2500);
+    this.telemetryTimer.unref?.();
   }
 
   getSessionsStatus() {
@@ -375,6 +407,8 @@ export class SessionManager {
       connectTimeoutMs: 60_000,
       defaultQueryTimeoutMs: 60_000,
       retryRequestDelayMs: 150,
+      // Évite un appel réseau groupMetadata bloquant sur CHAQUE sock.sendMessage de groupe dans Baileys !
+      cachedGroupMetadata: async (jid) => runtime.groupNameCache.get(jid)?.raw,
       getMessage: async (key) => {
         if (!key?.id) return undefined;
         return runtime.sentMessageStore.get(key.id) || undefined;
@@ -437,14 +471,18 @@ export class SessionManager {
     };
 
     const sendSticker = async (jid, webpBuffer) => {
-      if (!webpBuffer) return;
+      if (!webpBuffer) return false;
       try {
         const sent = await sock.sendMessage(jid, { sticker: webpBuffer });
         if (sent?.key?.id) {
           runtime.sentBotMessageIds.add(sent.key.id);
         }
+        this.logEvent(`[${runtime.label}] TX STICKER OK -> ${jid}`);
+        return true;
       } catch (err) {
+        this.logEvent(`[${runtime.label}] TX STICKER ERR -> ${jid}: ${err?.message || err}`);
         console.warn(`[${runtime.label}] Erreur envoi sticker:`, err?.message || err);
+        return false;
       }
     };
 
@@ -481,6 +519,7 @@ export class SessionManager {
       const info = {
         name: metadata?.subject || 'Groupe WhatsApp',
         participants: Array.isArray(metadata?.participants) ? metadata.participants : [],
+        raw: metadata || undefined,
         ts: Date.now(),
       };
       runtime.groupNameCache.set(chatJid, info);
@@ -636,6 +675,7 @@ export class SessionManager {
                 runtime.groupNameCache.set(gJid, {
                   name: meta.subject || 'Groupe WhatsApp',
                   participants: Array.isArray(meta.participants) ? meta.participants : [],
+                  raw: meta,
                   ts: nowTs,
                 });
               }

@@ -241,56 +241,64 @@ class YuriBrain {
       .trim()
       .replace(/^["']|["']$/g, '')
       .replace(/^models\//i, '')
-      .replace(/[^a-zA-Z0-9._-]/g, '');
-    const model = /^gemini-[a-z0-9.-]+$/i.test(candidate) ? candidate : 'gemini-2.5-flash-lite';
+      .replace(/[^a-zA-Z0-9._-]/g, '')
+      .replace(/^gemini-3\.5/i, 'gemini-2.5');
+    const primaryModel = /^gemini-[a-z0-9.-]+$/i.test(candidate) ? candidate : 'gemini-2.5-flash-lite';
+    const fallbackChain = [...new Set([primaryModel, 'gemini-2.5-flash-lite', 'gemini-2.0-flash'])];
     const apiKey = (config.geminiApiKey || '').trim().replace(/^["']|["']$/g, '');
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
     const isJson = responseMimeType === 'application/json';
-    const isGemini25 = /^gemini-2\.5/i.test(model);
-    const body = {
-      contents,
-      ...(systemInstruction
-        ? { systemInstruction: { parts: [{ text: systemInstruction }] } }
-        : {}),
-      generationConfig: {
-        temperature: isJson ? 0.8 : 0.85,
-        maxOutputTokens: isJson ? 800 : 280,
-        ...(isJson ? { responseMimeType } : {}),
-        // Désactive la phase de "thinking" interne sur Gemini 2.5 pour diviser la latence par 3 à 4 en discussion instantanée
-        ...(isGemini25 ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
-      },
-    };
 
     let lastErr = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(10000),
-      });
+    for (const model of fallbackChain) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const isGemini25 = /^gemini-2\.5/i.test(model);
+      const body = {
+        contents,
+        ...(systemInstruction
+          ? { systemInstruction: { parts: [{ text: systemInstruction }] } }
+          : {}),
+        generationConfig: {
+          temperature: isJson ? 0.8 : 0.85,
+          maxOutputTokens: isJson ? 800 : 280,
+          ...(isJson ? { responseMimeType } : {}),
+          ...(isGemini25 ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+        },
+      };
 
-      if (res.ok) {
-        const data = await res.json();
-        const text = data?.candidates?.[0]?.content?.parts
-          ?.map((p) => p.text || '')
-          .join('')
-          .trim();
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(10000),
+        });
 
-        if (!text) {
-          throw new Error('Réponse vide de Gemini.');
+        if (res.ok) {
+          const data = await res.json();
+          const text = data?.candidates?.[0]?.content?.parts
+            ?.map((p) => p.text || '')
+            .join('')
+            .trim();
+
+          if (!text) {
+            throw new Error('Réponse vide de Gemini.');
+          }
+          return text;
         }
-        return text;
-      }
 
-      const errText = await res.text().catch(() => '');
-      lastErr = new Error(`Gemini HTTP ${res.status}: ${errText.slice(0, 180)}`);
-      if ((res.status === 503 || res.status === 429) && attempt === 0) {
-        await new Promise((r) => setTimeout(r, 1500));
-        continue;
+        const errText = await res.text().catch(() => '');
+        lastErr = new Error(`Gemini (${model}) HTTP ${res.status}: ${errText.slice(0, 180)}`);
+        if ((res.status === 503 || res.status === 429) && attempt === 0) {
+          await new Promise((r) => setTimeout(r, 1000));
+          continue;
+        }
+        // Si le modèle configuré sur Render est introuvable (404) ou invalide (400), bascule immédiatement sur le modèle suivant !
+        if (res.status === 404 || res.status === 400) {
+          console.warn(`⚠️ Modèle Gemini "${model}" rejeté (HTTP ${res.status}) -> bascule auto sur le fallback…`);
+          break;
+        }
+        throw lastErr;
       }
-      throw lastErr;
     }
 
     throw lastErr;

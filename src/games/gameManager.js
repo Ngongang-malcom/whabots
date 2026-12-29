@@ -2663,22 +2663,23 @@ export class GameManager {
       mentions
     );
 
-    // Annulation automatique après 5 minutes si personne ne confirme
+    // Annulation automatique après 8 minutes minimum si personne ne confirme
     this.resetLobbyTimer(
       session,
-      300,
-      `⏰ Partie annulée : personne n'a confirmé être prêt (5 min). Relance quand tu veux !`
+      480,
+      `⏰ Partie annulée : personne n'a confirmé être prêt (8 min). Relance quand tu veux !`
     );
   }
 
   resetLobbyTimer(session, seconds, cancelMessage) {
     this.clearTimers(session);
+    const safeSeconds = Math.max(480, Number(seconds) || 480);
     session.roundTimer = setTimeout(async () => {
       const current = this.sessions.get(session.groupJid);
       if (!current || current.status !== 'waiting_ready') return;
       this.sessions.delete(session.groupJid);
       await this.sendMessage(session.groupJid, cancelMessage);
-    }, seconds * 1000);
+    }, safeSeconds * 1000);
   }
 
   /**
@@ -2969,7 +2970,8 @@ export class GameManager {
 
   resetInactivityTimer(session, seconds) {
     this.clearTimers(session);
-    const label = seconds >= 60 ? `${Math.round(seconds / 60)} min` : `${seconds}s`;
+    const safeSeconds = Math.max(480, Number(seconds) || 480);
+    const label = `${Math.round(safeSeconds / 60)} min`;
     session.roundTimer = setTimeout(async () => {
       if (!this.sessions.has(session.groupJid)) return;
       await this.sendMessage(
@@ -2977,7 +2979,7 @@ export class GameManager {
         `⏰ Partie terminée pour inactivité (${label} sans coup).`
       );
       await this.finishGame(session.groupJid, true);
-    }, seconds * 1000);
+    }, safeSeconds * 1000);
   }
 
   // =========================================================================

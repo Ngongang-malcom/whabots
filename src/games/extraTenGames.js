@@ -499,7 +499,7 @@ export class ExtraTenGamesController {
       status: 'waiting_ready',
       groupJid,
       groupName,
-      totalRounds: Math.min(Math.max(1, rounds), 6),
+      totalRounds: Math.min(Math.max(1, rounds), 30),
       currentRound: 0,
       letter: null,
       categories: [],

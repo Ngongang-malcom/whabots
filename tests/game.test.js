@@ -2135,6 +2135,14 @@ test('Commande !quitter : un joueur quitte une partie en cours sans arrêter le 
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p4, senderName: 'David', text: '!rejoindre', gameManager, sendMessage });
   assert.equal(session.alive.length, 3);
   assert.ok(session.alive.some((p) => p.jid === p4));
+
+  // 1c. L'admin peut retirer un joueur en cours (!kick @David) sans arrêter la partie, mais un non-admin est bloqué
+  const ownerJid = '237693048678@s.whatsapp.net';
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p1, senderName: 'Alice', text: '!kick @237694444444', mentionedJids: [p4], gameManager, sendMessage });
+  assert.equal(session.alive.length, 3, 'Un non-admin ne doit pas pouvoir kick');
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: ownerJid, senderName: 'Malcolm', text: '!kick @237694444444', mentionedJids: [p4], gameManager, sendMessage });
+  assert.equal(session.alive.length, 2, 'L’admin doit pouvoir retirer un joueur sans arrêter la partie');
+  assert.ok(!session.alive.some((p) => p.jid === p4));
   await gameManager.stopGame(groupJid);
 
   // 2. Jeu ouvert (!quiz) : !quitter ne ferme pas la partie

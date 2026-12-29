@@ -4261,7 +4261,7 @@ export class GameManager {
   /**
    * Permet à un joueur de quitter la partie en cours sans arrêter la partie pour les autres.
    */
-  async leaveGame(groupJid, playerJid, playerName) {
+  async leaveGame(groupJid, playerJid, playerName, { kickedByAdmin = false } = {}) {
     const session = this.sessions.get(groupJid);
     if (!session) {
       await this.sendMessage(groupJid, 'ℹ️ Aucune partie en cours dans ce groupe.');
@@ -4270,6 +4270,8 @@ export class GameManager {
 
     const clean = String(playerJid || '').replace(/:\d+@/, '@');
     const tag = mentionTag(clean);
+    const leaveVerb = kickedByAdmin ? 'a été retiré(e) par l’admin' : 'a quitté';
+    const leaveIcon = kickedByAdmin ? '👢' : '👋';
 
     // 1. Jeux ouverts à tout le groupe (sans liste fixe de participants)
     const openGames = new Set([
@@ -4428,7 +4430,7 @@ export class GameManager {
       }
       await this.sendMessage(
         groupJid,
-        `👋 ${tag} quitte la partie (${session.alive.length} joueur${session.alive.length > 1 ? 's' : ''} restant${session.alive.length > 1 ? 's' : ''}) — on continue !`,
+        `${leaveIcon} ${tag} ${leaveVerb} de la partie (${session.alive.length} joueur${session.alive.length > 1 ? 's' : ''} restant${session.alive.length > 1 ? 's' : ''}) — on continue !`,
         [clean]
       );
       if (wasCurrent || session.alive.length <= 1) {
@@ -4466,7 +4468,7 @@ export class GameManager {
 
     await this.sendMessage(
       groupJid,
-      `👋 ${tag} a quitté la partie (${remaining} joueurs restants). La partie continue sans interruption !`,
+      `${leaveIcon} ${tag} ${leaveVerb} de la partie (${remaining} joueurs restants). La partie continue sans interruption !`,
       [clean]
     );
 

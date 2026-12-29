@@ -176,6 +176,7 @@ function buildAdminHelpMessage() {
     `• \`${p}resetscores\` — Remettre à zéro les scores de ce groupe\n` +
     `• \`${p}resetscores global\` — Remettre à zéro TOUS les scores\n` +
     `• \`${p}forcerstop\` — Couper immédiatement la partie en cours\n` +
+    `• \`${p}kick @joueur\` (ou \`${p}retirer @joueur\`) — Retirer un joueur de la partie en cours\n` +
     `• \`${p}ban @joueur [raison]\` — Ajouter un joueur à la liste noire\n` +
     `• \`${p}unban @joueur\` — Retirer un joueur de la liste noire\n` +
     `• \`${p}banlist\` — Voir tous les joueurs sur la liste noire\n` +
@@ -603,6 +604,9 @@ export async function handleIncomingMessage({
       'retirer',
       'resetscores',
       'forcerstop',
+      'kick',
+      'exclure',
+      'virer',
       'statut',
       'botinfo',
       'groupe',
@@ -824,10 +828,26 @@ export async function handleIncomingMessage({
           return;
         }
 
+        case 'kick':
+        case 'exclure':
+        case 'virer': {
+          const targetJid = mentionedJids[0];
+          if (!targetJid) {
+            await sendMessage(chatJid, `⚠️ Usage : \`${p}${cmd} @joueur\``);
+            return;
+          }
+          await gameManager.leaveGame(chatJid, targetJid, targetJid.split('@')[0], { kickedByAdmin: true });
+          return;
+        }
+
         case 'donner':
         case 'retirer': {
           const targetJid = mentionedJids[0];
           const amount = Number(args.find((a) => /^\d+$/.test(a)));
+          if (cmd === 'retirer' && targetJid && (!amount || Number.isNaN(amount))) {
+            await gameManager.leaveGame(chatJid, targetJid, targetJid.split('@')[0], { kickedByAdmin: true });
+            return;
+          }
           if (!targetJid || !amount || amount <= 0) {
             await sendMessage(chatJid, `⚠️ Usage : \`${p}${cmd} @joueur 5\``);
             return;

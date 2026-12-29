@@ -98,95 +98,167 @@ function renderAppShell({
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   ${refreshMeta}
   <title>${escapeHtml(title)}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Fira+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --color-primary: #0F172A;
-      --color-on-primary: #FFFFFF;
-      --color-secondary: #1E293B;
-      --color-background: #020617;
-      --color-foreground: #F8FAFC;
-      --color-card: #0E1223;
-      --color-card-alt: #13192E;
-      --color-muted: #1A1E2F;
-      --color-muted-foreground: #94A3B8;
-      --color-border: #263147;
-      --color-border-strong: #334155;
-      --color-accent: #16A34A;
-      --color-accent-hover: #15803D;
-      --color-accent-soft: rgba(22, 163, 74, 0.16);
-      --color-accent-fg: #4ADE80;
-      --color-amber: #F59E0B;
-      --color-amber-soft: rgba(245, 158, 11, 0.16);
-      --color-amber-fg: #FCD34D;
-      --color-destructive: #DC2626;
-      --color-destructive-soft: rgba(220, 38, 38, 0.16);
-      --color-destructive-fg: #FCA5A5;
-      --color-ring: #38BDF8;
-      --font-sans: "Fira Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      --font-mono: "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color-scheme: light dark;
+      --accent: #007aff;
+      --accent-fill: #0071ec;
+      --accent-text: #0062ce;
+      --red-fill: #de332a;
+      --red: #ff3b30;
+      --orange: #ff9500;
+      --green: #34c759;
+      --gray: #8e8e93;
+      --label: #000000;
+      --label-2: rgba(60, 60, 67, 0.73);
+      --placeholder: rgba(60, 60, 67, 0.76);
+      --separator: rgba(60, 60, 67, 0.29);
+      --bg-grouped: #f2f2f7;
+      --bg-cell: #ffffff;
+      --bg-elevated: #f2f2f7;
+      --fill-2: rgba(120, 120, 128, 0.12);
+      --segment-track: rgba(118, 118, 128, 0.12);
+      --segment-selected: #ffffff;
+      --glass-bg: rgba(255, 255, 255, 0.68);
+      --glass-border: rgba(60, 60, 67, 0.18);
+      --glass-highlight: rgba(255, 255, 255, 0.75);
+      --badge-ok-bg: rgba(52, 199, 89, 0.15);
+      --badge-ok-fg: #006b24;
+      --badge-wait-bg: rgba(255, 149, 0, 0.16);
+      --badge-wait-fg: #8f4e00;
+      --badge-err-bg: rgba(222, 51, 42, 0.14);
+      --badge-err-fg: #b41e16;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --accent: #0a84ff;
+        --accent-fill: #0974df;
+        --accent-text: #3f9eff;
+        --red-fill: #d83b31;
+        --red: #ff453a;
+        --orange: #ff9f0a;
+        --green: #30d158;
+        --label: #ffffff;
+        --label-2: rgba(235, 235, 245, 0.68);
+        --placeholder: rgba(235, 235, 245, 0.6);
+        --separator: rgba(84, 84, 88, 0.6);
+        --bg-grouped: #000000;
+        --bg-cell: #1c1c1e;
+        --bg-elevated: #2c2c2e;
+        --fill-2: rgba(120, 120, 128, 0.24);
+        --segment-track: rgba(118, 118, 128, 0.24);
+        --segment-selected: #636366;
+        --glass-bg: rgba(28, 28, 30, 0.62);
+        --glass-border: rgba(255, 255, 255, 0.14);
+        --glass-highlight: rgba(255, 255, 255, 0.12);
+        --badge-ok-bg: rgba(48, 209, 88, 0.18);
+        --badge-ok-fg: #5ce07d;
+        --badge-wait-bg: rgba(255, 159, 10, 0.18);
+        --badge-wait-fg: #ffb340;
+        --badge-err-bg: rgba(255, 69, 58, 0.18);
+        --badge-err-fg: #ff7b72;
+      }
+    }
+
+    @media (prefers-contrast: more) {
+      :root {
+        --label-2: rgba(60, 60, 67, 0.85);
+        --separator: rgba(60, 60, 67, 0.7);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --label-2: rgba(235, 235, 245, 0.85);
+          --separator: rgba(235, 235, 245, 0.5);
+        }
+      }
     }
 
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      background: var(--color-background);
-      color: var(--color-foreground);
+      background: var(--bg-grouped);
+      color: var(--label);
       font-family: var(--font-sans);
-      font-size: 16px;
-      line-height: 1.5;
+      font-size: 1.0625rem;
+      line-height: 1.38;
       -webkit-font-smoothing: antialiased;
     }
 
+    /* App Shell (ui-ux-pro-max) + Liquid Glass navigation layer (apple-design) */
     .app-shell {
       display: grid;
-      grid-template-columns: 248px minmax(0, 1fr);
+      grid-template-columns: 260px minmax(0, 1fr);
       min-height: 100vh;
     }
 
-    /* Sidebar desktop */
     .sidebar {
-      background: var(--color-card);
-      border-right: 1px solid var(--color-border);
-      padding: 20px 14px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
       position: sticky;
       top: 0;
       height: 100vh;
+      padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: var(--glass-bg);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      backdrop-filter: blur(24px) saturate(180%);
+      border-right: 0.5px solid var(--separator);
     }
+
+    .mobile-bar {
+      display: none;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--glass-bg);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      backdrop-filter: blur(24px) saturate(180%);
+      border-bottom: 0.5px solid var(--glass-border);
+      box-shadow: inset 0 1px 0 var(--glass-highlight);
+      padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 52px;
+    }
+
+    @media (prefers-reduced-transparency: reduce) {
+      .sidebar, .mobile-bar {
+        background: var(--bg-elevated);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+      }
+    }
+
     .brand {
       display: flex;
       align-items: center;
       gap: 12px;
-      padding: 4px 8px 18px;
-      border-bottom: 1px solid var(--color-border);
-      margin-bottom: 16px;
+      padding: 4px 4px 16px;
+      border-bottom: 0.5px solid var(--separator);
+      margin-bottom: 14px;
     }
     .brand-icon {
       width: 38px;
       height: 38px;
       border-radius: 10px;
-      background: var(--color-accent-soft);
-      border: 1px solid rgba(22, 163, 74, 0.45);
+      background: var(--accent-fill);
       display: grid;
       place-items: center;
       flex-shrink: 0;
     }
     .brand-name {
-      margin: 0;
-      font-size: 16px;
-      font-weight: 700;
+      font-size: 1.0625rem;
+      font-weight: 600;
       letter-spacing: -0.01em;
-      color: var(--color-foreground);
+      color: var(--label);
     }
     .brand-sub {
-      margin: 1px 0 0;
-      font-size: 12px;
-      color: var(--color-muted-foreground);
+      font-size: 0.75rem;
+      color: var(--label-2);
     }
 
     .nav-list {
@@ -197,144 +269,145 @@ function renderAppShell({
     .nav-link {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
       min-height: 44px;
-      padding: 0 12px;
-      border-radius: 8px;
-      color: var(--color-muted-foreground);
+      padding: 8px 12px;
+      border-radius: 10px;
       text-decoration: none;
-      font-size: 14.5px;
-      font-weight: 500;
+      font-size: 1rem;
+      font-weight: 400;
+      color: var(--label);
       cursor: pointer;
-      transition: background-color 0.18s ease, color 0.18s ease;
+      transition: background-color 0.15s ease, color 0.15s ease;
     }
-    .nav-link:hover {
-      background: var(--color-muted);
-      color: var(--color-foreground);
-    }
+    .nav-link:hover { background: var(--fill-2); }
     .nav-link.is-active {
-      background: var(--color-secondary);
-      color: var(--color-foreground);
+      background: var(--fill-2);
+      color: var(--accent-text);
       font-weight: 600;
-      border: 1px solid var(--color-border-strong);
     }
     .nav-badge {
       margin-left: auto;
       font-family: var(--font-mono);
-      font-size: 12px;
-      padding: 1px 7px;
+      font-size: 0.75rem;
+      padding: 2px 8px;
       border-radius: 999px;
-      background: var(--color-muted);
-      color: var(--color-muted-foreground);
+      background: var(--bg-cell);
+      color: var(--label-2);
     }
 
     .sidebar-foot {
-      border-top: 1px solid var(--color-border);
-      padding: 14px 8px 0;
+      border-top: 0.5px solid var(--separator);
+      padding-top: 14px;
       display: grid;
-      gap: 8px;
-      font-size: 12.5px;
-      color: var(--color-muted-foreground);
+      gap: 6px;
+      font-size: 0.8125rem;
+      color: var(--label-2);
     }
     .sidebar-health {
       display: flex;
       align-items: center;
       gap: 8px;
-      color: var(--color-foreground);
+      color: var(--label);
       font-weight: 500;
     }
 
-    /* Mobile topbar (< 900px) */
-    .mobile-bar {
-      display: none;
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      background: var(--color-card);
-      border-bottom: 1px solid var(--color-border);
-      padding: 10px 14px;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
+    .nav-segment {
+      display: inline-flex;
+      background: var(--segment-track);
+      padding: 2px;
+      border-radius: 9px;
+      gap: 2px;
     }
-    .mobile-nav {
-      display: flex;
-      gap: 6px;
-    }
-    .mobile-tab {
+    .nav-seg-item {
       display: inline-flex;
       align-items: center;
-      min-height: 44px;
+      justify-content: center;
+      min-height: 36px;
+      min-width: 44px;
       padding: 0 12px;
-      border-radius: 8px;
-      text-decoration: none;
-      font-size: 14px;
+      border-radius: 7px;
+      font-size: 0.9375rem;
       font-weight: 500;
-      color: var(--color-muted-foreground);
-      border: 1px solid transparent;
+      color: var(--label);
+      text-decoration: none;
+      cursor: pointer;
     }
-    .mobile-tab.is-active {
-      background: var(--color-secondary);
-      color: var(--color-foreground);
-      border-color: var(--color-border-strong);
+    .nav-seg-item.is-active {
+      background: var(--segment-selected);
       font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
     }
 
+    /* Content layer: standard opaque surfaces, never glass */
     .main-area {
       min-width: 0;
-      padding: 28px 28px 64px;
+      padding: 28px max(20px, env(safe-area-inset-right)) max(56px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
     }
     .main-inner {
-      max-width: 960px;
+      max-width: 820px;
       margin: 0 auto;
     }
 
-    .page-head {
-      display: flex;
-      align-items: flex-end;
-      justify-content: space-between;
-      gap: 16px;
-      flex-wrap: wrap;
-      margin-bottom: 22px;
-    }
+    .page-head { margin-bottom: 20px; }
     .page-title {
       margin: 0 0 4px;
-      font-size: 24px;
+      font-size: 1.75rem;
       font-weight: 700;
       letter-spacing: -0.02em;
+      line-height: 1.21;
     }
     .page-desc {
       margin: 0;
-      font-size: 14.5px;
-      color: var(--color-muted-foreground);
+      font-size: 0.9375rem;
+      color: var(--label-2);
     }
 
-    /* Status strip */
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: 1.35fr 1fr 1fr;
-      gap: 14px;
-      margin-bottom: 26px;
-    }
-    .kpi-card {
-      background: var(--color-card);
-      border: 1px solid var(--color-border);
-      border-radius: 10px;
-      padding: 14px 16px;
-    }
-    .kpi-label {
-      font-size: 12.5px;
-      color: var(--color-muted-foreground);
-      margin-bottom: 6px;
-    }
-    .kpi-val {
-      font-size: 15px;
+    .list-header {
+      padding: 8px 16px;
+      font-size: 0.8125rem;
       font-weight: 600;
-      color: var(--color-foreground);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--label-2);
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+
+    .grouped-list {
+      background: var(--bg-cell);
+      border-radius: 22px;
+      overflow: hidden;
+      margin-bottom: 24px;
+    }
+    .list-row {
       display: flex;
       align-items: center;
-      gap: 8px;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 44px;
+      padding: 12px 16px;
+      position: relative;
+    }
+    .list-row + .list-row::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 16px;
+      right: 0;
+      height: 0.5px;
+      background: var(--separator);
+    }
+    .row-label { font-size: 1rem; color: var(--label); }
+    .row-value {
+      font-size: 0.9375rem;
+      color: var(--label-2);
       font-variant-numeric: tabular-nums;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      text-align: right;
     }
 
     .dot {
@@ -344,171 +417,137 @@ function renderAppShell({
       display: inline-block;
       flex-shrink: 0;
     }
-    .dot-ok { background: var(--color-accent); box-shadow: 0 0 8px rgba(22, 163, 74, 0.65); }
-    .dot-wait { background: var(--color-amber); }
-    .dot-err { background: var(--color-destructive); }
-    .dot-muted { background: var(--color-muted-foreground); }
+    .dot-ok, .tone-ok .dot { background: var(--green); }
+    .dot-wait, .tone-wait .dot { background: var(--orange); }
+    .dot-err, .tone-err .dot { background: var(--red); }
+    .dot-muted, .tone-muted .dot { background: var(--gray); }
 
-    .alert-box {
-      background: var(--color-destructive-soft);
-      border: 1px solid rgba(220, 38, 38, 0.45);
-      color: var(--color-destructive-fg);
-      border-radius: 8px;
+    .alert-banner {
+      background: var(--badge-err-bg);
+      color: var(--badge-err-fg);
+      border-radius: 14px;
       padding: 12px 16px;
-      font-size: 14px;
+      font-size: 0.9375rem;
+      font-weight: 500;
       margin-bottom: 20px;
     }
 
-    .section-head {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 12px;
-    }
-    .section-title {
-      margin: 0;
-      font-size: 14px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--color-muted-foreground);
-    }
-    .section-meta {
-      font-family: var(--font-mono);
-      font-size: 12.5px;
-      color: var(--color-muted-foreground);
-    }
-
-    /* Device cards */
-    .devices-grid {
+    .cards-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
       gap: 16px;
-      margin-bottom: 26px;
+      margin-bottom: 24px;
     }
-    .device-card {
-      background: var(--color-card);
-      border: 1px solid var(--color-border);
-      border-radius: 10px;
+    .card {
+      background: var(--bg-cell);
+      border-radius: 22px;
+      padding: 16px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
     }
-    .device-head {
+    .card-head {
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
       gap: 12px;
-      padding: 16px 18px 12px;
-      border-bottom: 1px solid var(--color-border);
+      margin-bottom: 12px;
     }
-    .device-title {
-      margin: 0;
-      font-size: 16px;
-      font-weight: 600;
-    }
-    .device-phone {
-      margin: 3px 0 0;
-      font-family: var(--font-mono);
-      font-size: 13px;
-      color: var(--color-muted-foreground);
-    }
-    .pill {
+    .card-title { margin: 0; font-size: 1.0625rem; font-weight: 600; line-height: 1.3; }
+    .card-sub { margin: 2px 0 0; font-size: 0.875rem; color: var(--label-2); font-family: var(--font-mono); }
+
+    .status-badge {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 4px 10px;
+      padding: 5px 11px;
       border-radius: 999px;
-      font-size: 12.5px;
+      font-size: 0.8125rem;
       font-weight: 600;
       white-space: nowrap;
     }
-    .tone-ok { background: var(--color-accent-soft); color: var(--color-accent-fg); }
-    .tone-ok .dot { background: var(--color-accent); }
-    .tone-wait { background: var(--color-amber-soft); color: var(--color-amber-fg); }
-    .tone-wait .dot { background: var(--color-amber); }
-    .tone-err { background: var(--color-destructive-soft); color: var(--color-destructive-fg); }
-    .tone-err .dot { background: var(--color-destructive); }
-    .tone-muted { background: var(--color-muted); color: var(--color-muted-foreground); }
-    .tone-muted .dot { background: var(--color-muted-foreground); }
+    .tone-ok { background: var(--badge-ok-bg); color: var(--badge-ok-fg); }
+    .tone-wait { background: var(--badge-wait-bg); color: var(--badge-wait-fg); }
+    .tone-err { background: var(--badge-err-bg); color: var(--badge-err-fg); }
+    .tone-muted { background: var(--fill-2); color: var(--label-2); }
 
-    .device-body { padding: 16px 18px; flex: 1; }
-    .metric-table {
-      background: var(--color-background);
-      border: 1px solid var(--color-border);
-      border-radius: 8px;
+    .card-body { flex: 1; }
+    .grouped-inset {
+      background: var(--bg-grouped);
+      border-radius: 14px;
       overflow: hidden;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
-    .metric-row {
+    .inset-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 10px 12px;
-      font-size: 13.5px;
+      min-height: 44px;
+      padding: 10px 14px;
+      position: relative;
+      font-size: 0.9375rem;
     }
-    .metric-row + .metric-row { border-top: 1px solid var(--color-border); }
-    .metric-k { color: var(--color-muted-foreground); }
-    .metric-v { font-family: var(--font-mono); font-size: 13px; color: var(--color-foreground); text-align: right; }
+    .inset-row + .inset-row::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 14px;
+      right: 0;
+      height: 0.5px;
+      background: var(--separator);
+    }
+    .inset-key { color: var(--label-2); }
+    .inset-val { color: var(--label); font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
 
-    .pair-panel {
-      background: var(--color-background);
-      border: 1px solid var(--color-border);
-      border-radius: 8px;
-      padding: 14px;
-    }
-    .pair-label {
-      font-size: 11.5px;
+    .pair-pad { padding: 14px; }
+    .caption-upper {
+      font-size: 0.75rem;
       font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--color-muted-foreground);
+      letter-spacing: 0.04em;
+      color: var(--label-2);
       margin-bottom: 8px;
     }
     .pair-code {
       font-family: var(--font-mono);
-      font-size: 24px;
+      font-size: 1.5rem;
       font-weight: 700;
       letter-spacing: 0.16em;
-      background: var(--color-muted);
-      border: 1px solid var(--color-border-strong);
-      border-radius: 8px;
+      background: var(--bg-cell);
+      border-radius: 10px;
       padding: 10px 14px;
       display: inline-block;
       margin-bottom: 10px;
     }
     .qr-wrap { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-    .qr-img { background: #ffffff; padding: 8px; border-radius: 8px; display: block; }
-    .qr-steps { margin: 0; padding-left: 18px; font-size: 13.5px; color: var(--color-muted-foreground); }
+    .qr-img { background: #ffffff; padding: 8px; border-radius: 12px; display: block; }
+    .qr-steps { margin: 0; padding-left: 18px; font-size: 0.875rem; color: var(--label-2); }
     .qr-steps li + li { margin-top: 4px; }
 
-    .note-text { margin: 0; font-size: 13.5px; color: var(--color-muted-foreground); }
-    .err-text { color: var(--color-destructive-fg); }
+    .footnote { margin: 0; font-size: 0.8125rem; color: var(--label-2); line-height: 1.38; }
+    .err-text { color: var(--badge-err-fg); }
     code {
       font-family: var(--font-mono);
-      font-size: 12.5px;
-      background: var(--color-muted);
-      border: 1px solid var(--color-border);
-      padding: 1px 6px;
-      border-radius: 4px;
-      color: var(--color-foreground);
+      background: var(--fill-2);
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 0.8125rem;
     }
 
-    .device-foot {
-      padding: 12px 18px;
-      border-top: 1px solid var(--color-border);
+    .card-foot {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 0.5px solid var(--separator);
       flex-wrap: wrap;
     }
-    .foot-actions { display: flex; align-items: center; gap: 8px; }
+    .card-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .inline-form { margin: 0; }
 
-    /* Buttons & Inputs (min 44px touch target) */
     .btn {
       display: inline-flex;
       align-items: center;
@@ -516,89 +555,67 @@ function renderAppShell({
       gap: 8px;
       min-height: 44px;
       min-width: 44px;
-      padding: 0 16px;
-      border-radius: 8px;
+      padding: 0 18px;
+      border-radius: 14px;
+      border: none;
       font-family: inherit;
-      font-size: 14px;
+      font-size: 0.9375rem;
       font-weight: 600;
       cursor: pointer;
-      border: 1px solid transparent;
-      transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.15s ease;
+      transition: transform 0.15s ease, opacity 0.15s ease, background-color 0.15s ease;
     }
-    .btn:active { transform: scale(0.98); }
-    .btn-primary {
-      background: var(--color-accent);
-      color: #052e16;
-      border-color: var(--color-accent);
-    }
-    .btn-primary:hover { background: var(--color-accent-hover); color: #ffffff; }
-    .btn-secondary {
-      background: var(--color-secondary);
-      color: var(--color-foreground);
-      border-color: var(--color-border-strong);
-    }
-    .btn-secondary:hover { background: var(--color-muted); }
-    .btn-danger-ghost {
-      background: transparent;
-      color: var(--color-muted-foreground);
-      padding: 0 12px;
-    }
-    .btn-danger-ghost:hover {
-      background: var(--color-destructive-soft);
-      color: var(--color-destructive-fg);
-      border-color: rgba(220, 38, 38, 0.45);
-    }
+    .btn:active { transform: scale(0.97); opacity: 0.85; }
+    .btn-prominent { background: var(--accent-fill); color: #ffffff; }
+    .btn-tinted { background: var(--fill-2); color: var(--accent-text); }
+    .btn-plain-danger { background: transparent; color: var(--red-fill); padding: 0 12px; font-weight: 500; }
+
     .id-chip {
       min-height: 36px;
-      padding: 4px 8px;
-      border-radius: 6px;
-      border: 1px solid transparent;
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: none;
       background: transparent;
-      color: var(--color-muted-foreground);
+      color: var(--label-2);
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 0.75rem;
       cursor: pointer;
     }
-    .id-chip:hover {
-      background: var(--color-muted);
-      border-color: var(--color-border);
-      color: var(--color-foreground);
-    }
+    .id-chip:hover { background: var(--fill-2); }
 
-    .connect-card {
-      background: var(--color-card);
-      border: 1px solid var(--color-border-strong);
-      border-radius: 10px;
-      padding: 20px;
+    .form-card {
+      background: var(--bg-cell);
+      border-radius: 22px;
+      padding: 20px 16px;
     }
-    .connect-card h2 { margin: 0 0 4px; font-size: 17px; font-weight: 600; }
-    .connect-card p { margin: 0 0 16px; font-size: 14px; color: var(--color-muted-foreground); }
+    .form-intro { margin: 0 0 16px; font-size: 0.9375rem; color: var(--label-2); }
     .fields-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 14px;
+      gap: 12px;
       margin-bottom: 16px;
     }
     .field label {
       display: block;
-      font-size: 13px;
+      font-size: 0.8125rem;
       font-weight: 500;
-      color: var(--color-foreground);
+      color: var(--label-2);
       margin-bottom: 6px;
+      padding-left: 4px;
     }
     .field input, .search-input {
       width: 100%;
       min-height: 44px;
-      padding: 10px 12px;
-      background: var(--color-background);
-      border: 1px solid var(--color-border-strong);
-      border-radius: 8px;
-      color: var(--color-foreground);
+      padding: 10px 14px;
+      border-radius: 14px;
+      border: none;
+      background: var(--fill-2);
+      color: var(--label);
       font-family: inherit;
-      font-size: 14.5px;
+      font-size: 1rem;
+      line-height: 1.2;
     }
-    .field input::placeholder, .search-input::placeholder { color: var(--color-muted-foreground); }
-    .form-foot {
+    .field input::placeholder, .search-input::placeholder { color: var(--placeholder); }
+    .form-footer {
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -607,128 +624,127 @@ function renderAppShell({
     }
 
     /* /jeux catalog */
-    .filter-bar {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 12px;
-      margin-bottom: 20px;
-      align-items: center;
-    }
-    .cat-tabs {
+    .controls-stack { display: grid; gap: 12px; margin-bottom: 20px; }
+    .seg-control {
       display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
+      background: var(--segment-track);
+      padding: 2px;
+      border-radius: 10px;
+      gap: 2px;
+      overflow-x: auto;
     }
-    .cat-tab {
-      min-height: 44px;
-      padding: 0 14px;
+    .seg-btn {
+      flex: 1 0 auto;
+      min-height: 36px;
+      min-width: 44px;
+      padding: 6px 12px;
+      border: none;
       border-radius: 8px;
-      border: 1px solid var(--color-border);
-      background: var(--color-card);
-      color: var(--color-muted-foreground);
+      background: transparent;
+      color: var(--label);
       font-family: inherit;
-      font-size: 13.5px;
+      font-size: 0.875rem;
       font-weight: 500;
       cursor: pointer;
-      transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+      white-space: nowrap;
     }
-    .cat-tab:hover { color: var(--color-foreground); border-color: var(--color-border-strong); }
-    .cat-tab.is-selected {
-      background: var(--color-secondary);
-      border-color: var(--color-border-strong);
-      color: var(--color-foreground);
+    .seg-btn.is-selected {
+      background: var(--segment-selected);
       font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
     }
-    .games-table {
-      background: var(--color-card);
-      border: 1px solid var(--color-border);
-      border-radius: 10px;
-      overflow: hidden;
-      margin-bottom: 24px;
-    }
+
     .game-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
-      padding: 13px 16px;
+      gap: 12px;
+      min-height: 58px;
+      padding: 12px 16px;
+      position: relative;
       flex-wrap: wrap;
       transition: background-color 0.15s ease;
     }
-    .game-row + .game-row { border-top: 1px solid var(--color-border); }
-    .game-row:hover { background: var(--color-card-alt); }
+    .game-row + .game-row::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 56px;
+      right: 0;
+      height: 0.5px;
+      background: var(--separator);
+    }
+    .game-row:hover { background: var(--fill-2); }
     .game-main {
       display: flex;
       align-items: center;
       gap: 12px;
-      flex: 1 1 280px;
       min-width: 0;
+      flex: 1 1 260px;
     }
     .game-num {
-      width: 30px;
-      height: 30px;
-      border-radius: 7px;
-      background: var(--color-muted);
-      border: 1px solid var(--color-border);
-      color: var(--color-muted-foreground);
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--fill-2);
+      color: var(--label-2);
       font-family: var(--font-mono);
-      font-size: 12.5px;
+      font-size: 0.8125rem;
       font-weight: 600;
       display: grid;
       place-items: center;
       flex-shrink: 0;
     }
-    .game-title { font-size: 15px; font-weight: 600; color: var(--color-foreground); }
-    .game-desc { font-size: 13.5px; color: var(--color-muted-foreground); }
-    .game-actions { display: flex; align-items: center; gap: 8px; }
+    .game-title { font-size: 1rem; font-weight: 600; color: var(--label); }
+    .game-desc { font-size: 0.875rem; color: var(--label-2); }
+    .game-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
     .cmd-chip {
       min-height: 44px;
       padding: 0 12px;
-      border-radius: 8px;
-      border: 1px solid var(--color-border-strong);
-      background: var(--color-background);
-      color: var(--color-foreground);
+      border-radius: 12px;
+      border: none;
+      background: var(--fill-2);
+      color: var(--label);
       font-family: var(--font-mono);
-      font-size: 12.5px;
+      font-size: 0.8125rem;
       cursor: pointer;
     }
-    .cmd-chip:hover { border-color: var(--color-accent); }
 
-    .btn:focus-visible, input:focus-visible, .cat-tab:focus-visible, .cmd-chip:focus-visible, .nav-link:focus-visible, .mobile-tab:focus-visible, .id-chip:focus-visible {
-      outline: 2px solid var(--color-ring);
+    .btn:focus-visible, input:focus-visible, .seg-btn:focus-visible, .cmd-chip:focus-visible, .nav-link:focus-visible, .nav-seg-item:focus-visible, .id-chip:focus-visible {
+      outline: 3px solid var(--accent);
       outline-offset: 2px;
     }
 
     dialog {
-      background: var(--color-card);
-      color: var(--color-foreground);
-      border: 1px solid var(--color-border-strong);
-      border-radius: 12px;
-      padding: 22px;
+      border: none;
+      border-radius: 22px;
+      background: var(--bg-cell);
+      color: var(--label);
+      padding: 20px;
       width: calc(100% - 32px);
       max-width: 430px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
     }
-    dialog::backdrop { background: rgba(2, 6, 23, 0.78); }
-    dialog h3 { margin: 0 0 6px; font-size: 17px; font-weight: 700; }
-    dialog p { margin: 0 0 14px; font-size: 14px; color: var(--color-muted-foreground); }
-    .rule-cmds { font-family: var(--font-mono); font-size: 13px; color: var(--color-accent-fg); margin-bottom: 12px; }
-    .rule-list { margin: 0 0 18px; padding-left: 18px; font-size: 14px; }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+    dialog h3 { margin: 0 0 6px; font-size: 1.0625rem; font-weight: 700; }
+    dialog p { margin: 0 0 16px; font-size: 0.9375rem; color: var(--label-2); }
+    .rule-cmds { font-family: var(--font-mono); font-size: 0.8125rem; color: var(--accent-text); margin-bottom: 14px; }
+    .rule-list { margin: 0 0 18px; padding-left: 18px; font-size: 0.9375rem; color: var(--label); }
     .rule-list li + li { margin-top: 6px; }
-    .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { transition: none !important; }
+      .btn:active { transform: none; }
     }
 
-    @media (max-width: 900px) {
+    @media (max-width: 899px) {
       .app-shell { grid-template-columns: 1fr; }
       .sidebar { display: none; }
       .mobile-bar { display: flex; }
-      .main-area { padding: 20px 14px 52px; }
-      .kpi-grid { grid-template-columns: 1fr; }
+      .main-area { padding: 20px max(16px, env(safe-area-inset-right)) max(56px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
       .fields-grid { grid-template-columns: 1fr; }
-      .filter-bar { grid-template-columns: 1fr; }
-      .btn-primary { width: 100%; }
+      .btn-prominent { width: 100%; }
     }
   </style>
 </head>
@@ -739,21 +755,21 @@ function renderAppShell({
         <div class="brand">
           <div class="brand-icon" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-              <path d="M5 6.5C5 5.12 6.12 4 7.5 4H16.5C17.88 4 19 5.12 19 6.5V14.5C19 15.88 17.88 17 16.5 17H10.2L6.2 20V17H7.5C6.12 17 5 15.88 5 14.5V6.5Z" stroke="#4ADE80" stroke-width="1.85" stroke-linejoin="round"/>
-              <path d="M9 8.5L12 11.7L15 8.5M12 11.7V14.2" stroke="#F8FAFC" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M5 6.5C5 5.12 6.12 4 7.5 4H16.5C17.88 4 19 5.12 19 6.5V14.5C19 15.88 17.88 17 16.5 17H10.2L6.2 20V17H7.5C6.12 17 5 15.88 5 14.5V6.5Z" stroke="#ffffff" stroke-width="1.9" stroke-linejoin="round"/>
+              <path d="M9 8.5L12 11.7L15 8.5M12 11.7V14.2" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </div>
           <div>
             <div class="brand-name">${botName} · WhaBots</div>
-            <div class="brand-sub">Ops &amp; Jeux WhatsApp</div>
+            <div class="brand-sub">Animation WhatsApp</div>
           </div>
         </div>
         <nav class="nav-list">
-          <a href="/" class="nav-link ${activeNav === 'console' ? 'is-active' : ''}">
+          <a href="/" class="nav-link ${activeNav === 'console' ? 'is-active' : ''}" ${activeNav === 'console' ? 'aria-current="page"' : ''}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M8 20h8M12 16v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
             Console
           </a>
-          <a href="/jeux" class="nav-link ${activeNav === 'jeux' ? 'is-active' : ''}">
+          <a href="/jeux" class="nav-link ${activeNav === 'jeux' ? 'is-active' : ''}" ${activeNav === 'jeux' ? 'aria-current="page"' : ''}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3" stroke="currentColor" stroke-width="1.8"/><path d="M7 12h4M9 10v4M15.5 11h.01M17.5 13h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
             Catalogue des jeux
             <span class="nav-badge">40</span>
@@ -771,18 +787,18 @@ function renderAppShell({
 
     <div>
       <header class="mobile-bar">
-        <div class="brand" style="padding:0;border:0;margin:0;">
-          <div class="brand-icon" style="width:32px;height:32px;" aria-hidden="true">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div class="brand-icon" style="width:32px;height:32px;border-radius:9px;" aria-hidden="true">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none">
-              <path d="M5 6.5C5 5.12 6.12 4 7.5 4H16.5C17.88 4 19 5.12 19 6.5V14.5C19 15.88 17.88 17 16.5 17H10.2L6.2 20V17H7.5C6.12 17 5 15.88 5 14.5V6.5Z" stroke="#4ADE80" stroke-width="1.85" stroke-linejoin="round"/>
-              <path d="M9 8.5L12 11.7L15 8.5M12 11.7V14.2" stroke="#F8FAFC" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M5 6.5C5 5.12 6.12 4 7.5 4H16.5C17.88 4 19 5.12 19 6.5V14.5C19 15.88 17.88 17 16.5 17H10.2L6.2 20V17H7.5C6.12 17 5 15.88 5 14.5V6.5Z" stroke="#ffffff" stroke-width="1.9" stroke-linejoin="round"/>
+              <path d="M9 8.5L12 11.7L15 8.5M12 11.7V14.2" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </div>
           <span class="brand-name">${botName}</span>
         </div>
-        <nav class="mobile-nav" aria-label="Navigation">
-          <a href="/" class="mobile-tab ${activeNav === 'console' ? 'is-active' : ''}">Console</a>
-          <a href="/jeux" class="mobile-tab ${activeNav === 'jeux' ? 'is-active' : ''}">40 Jeux</a>
+        <nav class="nav-segment" aria-label="Navigation">
+          <a href="/" class="nav-seg-item ${activeNav === 'console' ? 'is-active' : ''}" ${activeNav === 'console' ? 'aria-current="page"' : ''}>Console</a>
+          <a href="/jeux" class="nav-seg-item ${activeNav === 'jeux' ? 'is-active' : ''}" ${activeNav === 'jeux' ? 'aria-current="page"' : ''}>40 Jeux</a>
         </nav>
       </header>
 
@@ -927,30 +943,30 @@ export function startStatusServer(sessionManager) {
             const txText = dev.lastTxAt ? formatRelativeTime(dev.lastTxAt) : 'Aucune depuis le démarrage';
 
             bodyBlock = `
-              <div class="metric-table">
-                <div class="metric-row">
-                  <span class="metric-k">Dernier message reçu</span>
-                  <span class="metric-v">${escapeHtml(rxText)}</span>
+              <div class="grouped-inset">
+                <div class="inset-row">
+                  <span class="inset-key">Dernier message reçu</span>
+                  <span class="inset-val">${escapeHtml(rxText)}</span>
                 </div>
-                <div class="metric-row">
-                  <span class="metric-k">Dernière réponse envoyée</span>
-                  <span class="metric-v">${escapeHtml(txText)}</span>
+                <div class="inset-row">
+                  <span class="inset-key">Dernière réponse envoyée</span>
+                  <span class="inset-val">${escapeHtml(txText)}</span>
                 </div>
               </div>
               ${
                 devHasErr && dev.lastTxErrMsg
-                  ? `<p class="note-text err-text">Dernière erreur : ${escapeHtml(dev.lastTxErrMsg)}</p>`
-                  : `<p class="note-text">Commandes actives : <code>${escapeHtml(config.prefix)}aide</code> ou <code>${escapeHtml(config.botName)} …</code></p>`
+                  ? `<p class="footnote err-text">Dernière erreur : ${escapeHtml(dev.lastTxErrMsg)}</p>`
+                  : `<p class="footnote">Envoyez <code>${escapeHtml(config.prefix)}aide</code> ou commencez par <code>${escapeHtml(config.botName)}</code>.</p>`
               }
             `;
           } else if (dev.pairingCode) {
             tone = 'wait';
             statusLabel = 'Code prêt';
             bodyBlock = `
-              <div class="pair-panel">
-                <div class="pair-label">Code d’appairage à 8 chiffres</div>
+              <div class="grouped-inset pair-pad">
+                <div class="caption-upper">Code d’appairage à 8 chiffres</div>
                 <div class="pair-code">${escapeHtml(dev.pairingCode)}</div>
-                <p class="note-text">WhatsApp → Appareils connectés → Connecter un appareil → Connecter avec le numéro de téléphone.</p>
+                <p class="footnote">WhatsApp → Appareils connectés → Connecter un appareil → Connecter avec le numéro de téléphone.</p>
               </div>
             `;
           } else if (dev.qr) {
@@ -959,13 +975,13 @@ export function startStatusServer(sessionManager) {
             const dataUrl = await QRCode.toDataURL(dev.qr, {
               width: 220,
               margin: 1,
-              color: { dark: '#020617', light: '#ffffff' },
+              color: { dark: '#000000', light: '#ffffff' },
             });
             bodyBlock = `
-              <div class="pair-panel qr-wrap">
-                <img src="${dataUrl}" alt="QR WhatsApp" class="qr-img" width="176" height="176" />
+              <div class="grouped-inset pair-pad qr-wrap">
+                <img src="${dataUrl}" alt="Code QR WhatsApp" class="qr-img" width="176" height="176" />
                 <div>
-                  <div class="pair-label">Connexion par QR</div>
+                  <div class="caption-upper">Connexion par QR</div>
                   <ol class="qr-steps">
                     <li>Ouvrir WhatsApp sur le téléphone</li>
                     <li>Appareils connectés &gt; Connecter un appareil</li>
@@ -977,36 +993,34 @@ export function startStatusServer(sessionManager) {
           } else if (dev.qrPaused) {
             tone = 'muted';
             statusLabel = 'En veille';
-            bodyBlock = `
-              <p class="note-text">Appairage en pause après expiration. Cliquez sur <strong>Relancer l’appairage</strong> pour générer un nouveau code.</p>
-            `;
+            bodyBlock = `<p class="footnote">Appairage en pause après expiration. Touchez <strong>Relancer l’appairage</strong> pour générer un nouveau code.</p>`;
           } else {
-            bodyBlock = `<p class="note-text">Préparation de la connexion WhatsApp…</p>`;
+            bodyBlock = `<p class="footnote">Préparation de la connexion WhatsApp…</p>`;
           }
 
           const resetBtnHtml = dev.connected
-            ? `<button type="button" class="btn btn-secondary" data-modal-action="${actionPathReset}" data-modal-title="Réinitialiser ${escapeHtml(dev.label)}" data-modal-desc="La session WhatsApp actuelle sera déconnectée pour générer un nouveau code d’appairage.">Réinitialiser</button>`
-            : `<form method="POST" action="${actionPathReset}" class="inline-form"><button type="submit" class="btn btn-secondary">Relancer l’appairage</button></form>`;
+            ? `<button type="button" class="btn btn-tinted" data-modal-action="${actionPathReset}" data-modal-title="Réinitialiser ${escapeHtml(dev.label)}" data-modal-desc="La session WhatsApp actuelle sera déconnectée pour générer un nouveau code d’appairage.">Réinitialiser</button>`
+            : `<form method="POST" action="${actionPathReset}" class="inline-form"><button type="submit" class="btn btn-tinted">Relancer l’appairage</button></form>`;
 
           return `
-            <article class="device-card">
-              <div class="device-head">
+            <article class="card">
+              <div class="card-head">
                 <div>
-                  <h3 class="device-title">${escapeHtml(dev.label)}</h3>
-                  <p class="device-phone">${phoneFormatted ? escapeHtml(phoneFormatted) : 'Numéro non associé'}</p>
+                  <h3 class="card-title">${escapeHtml(dev.label)}</h3>
+                  <p class="card-sub">${phoneFormatted ? escapeHtml(phoneFormatted) : 'Numéro non associé'}</p>
                 </div>
-                <span class="pill tone-${tone}">
+                <span class="status-badge tone-${tone}">
                   <span class="dot" aria-hidden="true"></span>
                   ${statusLabel}
                 </span>
               </div>
-              <div class="device-body">${bodyBlock}</div>
-              <div class="device-foot">
-                <div class="foot-actions">
+              <div class="card-body">${bodyBlock}</div>
+              <div class="card-foot">
+                <div class="card-actions">
                   ${resetBtnHtml}
-                  <button type="button" class="btn btn-danger-ghost" data-modal-action="${actionPathDelete}" data-modal-title="Supprimer ${escapeHtml(dev.label)}" data-modal-desc="Cette action supprime définitivement la session et ses clés locales.">Supprimer</button>
+                  <button type="button" class="btn btn-plain-danger" data-modal-action="${actionPathDelete}" data-modal-title="Supprimer ${escapeHtml(dev.label)}" data-modal-desc="Cette action supprime définitivement la session et ses clés locales.">Supprimer</button>
                 </div>
-                <button type="button" class="id-chip" data-copy-id="${safeId}" title="Copier l’identifiant">${safeId}</button>
+                <button type="button" class="id-chip" data-copy-id="${safeId}" aria-label="Copier l’identifiant ${safeId}" title="Copier l’identifiant">${safeId}</button>
               </div>
             </article>
           `;
@@ -1015,43 +1029,41 @@ export function startStatusServer(sessionManager) {
 
       const bodyHtml = `
         <div class="page-head">
-          <div>
-            <h1 class="page-title">Console ${escapeHtml(config.botName)}</h1>
-            <p class="page-desc">Supervision en direct de la connexion WhatsApp et gestion des appareils.</p>
-          </div>
+          <h1 class="page-title">Console ${escapeHtml(config.botName)}</h1>
+          <p class="page-desc">Supervision de la connexion WhatsApp et gestion des appareils.</p>
         </div>
 
-        ${authDenied ? '<div class="alert-box" role="alert">Code d’accès refusé. Vérifiez votre code ou numéro administrateur.</div>' : ''}
+        ${authDenied ? '<div class="alert-banner" role="alert">Code d’accès refusé. Vérifiez votre code ou numéro administrateur.</div>' : ''}
 
-        <section class="kpi-grid" aria-label="État du service">
-          <div class="kpi-card">
-            <div class="kpi-label">État de ${escapeHtml(config.botName)}</div>
-            <div class="kpi-val"><span class="dot dot-${globalTone}" aria-hidden="true"></span>${escapeHtml(globalHealthText)}</div>
+        <div class="list-header"><span>Santé du service</span></div>
+        <section class="grouped-list" aria-label="État du service">
+          <div class="list-row">
+            <span class="row-label">État de ${escapeHtml(config.botName)}</span>
+            <span class="row-value"><span class="dot dot-${globalTone}" aria-hidden="true"></span>${escapeHtml(globalHealthText)}</span>
           </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Dernière réponse envoyée</div>
-            <div class="kpi-val">${escapeHtml(latestTxAt ? formatRelativeTime(latestTxAt) : 'Aucune depuis le démarrage')}</div>
+          <div class="list-row">
+            <span class="row-label">Dernière réponse envoyée</span>
+            <span class="row-value">${escapeHtml(latestTxAt ? formatRelativeTime(latestTxAt) : 'Aucune depuis le démarrage')}</span>
           </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Serveur démarré</div>
-            <div class="kpi-val">${escapeHtml(serverStartedLabel)}</div>
+          <div class="list-row">
+            <span class="row-label">Serveur démarré</span>
+            <span class="row-value">${escapeHtml(serverStartedLabel)}</span>
           </div>
         </section>
 
-        <div class="section-head">
-          <h2 class="section-title">Appareils enregistrés</h2>
-          <span class="section-meta">${devices.length} / 5 max</span>
+        <div class="list-header">
+          <span>Appareils enregistrés</span>
+          <span>${devices.length} / 5</span>
         </div>
-
         ${
           devices.length > 0
-            ? `<section class="devices-grid">${cardsHtml.join('\n')}</section>`
-            : '<div class="device-card" style="padding:20px;margin-bottom:26px;"><p class="note-text">Aucun appareil configuré. Utilisez le formulaire ci-dessous pour connecter WhatsApp.</p></div>'
+            ? `<section class="cards-grid" aria-label="Appareils">${cardsHtml.join('\n')}</section>`
+            : '<div class="card" style="margin-bottom:24px;"><p class="footnote">Aucun appareil configuré. Utilisez le formulaire ci-dessous pour connecter WhatsApp.</p></div>'
         }
 
-        <section class="connect-card" aria-labelledby="connect-title">
-          <h2 id="connect-title">Connecter un nouvel appareil</h2>
-          <p>Saisissez votre numéro WhatsApp pour recevoir un <strong>code d’appairage à 8 chiffres</strong> sur un seul téléphone, ou laissez ce champ vide pour utiliser un <strong>QR code</strong>.</p>
+        <div class="list-header"><span>Connecter un nouvel appareil</span></div>
+        <section class="form-card" aria-label="Connecter un nouvel appareil">
+          <p class="form-intro">Saisissez votre numéro WhatsApp pour recevoir un <strong>code d’appairage à 8 chiffres</strong> sur un seul téléphone, ou laissez le champ vide pour générer un <strong>QR code</strong>.</p>
           <form method="POST" action="/sessions/add">
             <div class="fields-grid">
               <div class="field">
@@ -1067,9 +1079,9 @@ export function startStatusServer(sessionManager) {
                 <input id="f-code" type="password" name="adminCode" placeholder="Code ou numéro admin" required autocomplete="current-password" />
               </div>
             </div>
-            <div class="form-foot">
-              <span class="note-text">Ce numéro sert uniquement à générer le code d’appairage (format international sans <code>+</code>).</span>
-              <button type="submit" class="btn btn-primary">Connecter l’appareil</button>
+            <div class="form-footer">
+              <span class="footnote">Ce numéro sert uniquement à obtenir le code d’appairage (format international sans <code>+</code>).</span>
+              <button type="submit" class="btn btn-prominent">Connecter l’appareil</button>
             </div>
           </form>
         </section>
@@ -1083,8 +1095,8 @@ export function startStatusServer(sessionManager) {
               <input id="confirm-code" type="password" name="adminCode" required />
             </div>
             <div class="dialog-actions">
-              <button type="button" class="btn btn-secondary" id="confirm-cancel">Annuler</button>
-              <button type="submit" class="btn btn-primary">Confirmer</button>
+              <button type="button" class="btn btn-tinted" id="confirm-cancel">Annuler</button>
+              <button type="submit" class="btn btn-prominent">Confirmer</button>
             </div>
           </form>
         </dialog>
@@ -1127,7 +1139,7 @@ export function startStatusServer(sessionManager) {
       `;
 
       const html = renderAppShell({
-        title: `${config.botName} · WhaBots Console`,
+        title: `${config.botName} · WhaBots`,
         activeNav: 'console',
         refreshMeta: anyWaiting ? '<meta http-equiv="refresh" content="6" />' : '',
         storageLabel,
@@ -1143,9 +1155,9 @@ export function startStatusServer(sessionManager) {
 
     if (urlPath === '/jeux') {
       const prefix = escapeHtml(config.prefix);
-      const catTabsHtml = GAME_CATEGORIES.map(
+      const segButtonsHtml = GAME_CATEGORIES.map(
         (c, idx) =>
-          `<button type="button" class="cat-tab ${idx === 0 ? 'is-selected' : ''}" data-filter-cat="${escapeHtml(c.id)}" aria-pressed="${idx === 0 ? 'true' : 'false'}">${escapeHtml(c.label)} (${c.count})</button>`
+          `<button type="button" class="seg-btn ${idx === 0 ? 'is-selected' : ''}" data-filter-cat="${escapeHtml(c.id)}" aria-pressed="${idx === 0 ? 'true' : 'false'}">${escapeHtml(c.label)} (${c.count})</button>`
       ).join('');
 
       const sectionsHtml = GAME_CATEGORIES.filter((c) => c.id !== 'all')
@@ -1173,7 +1185,7 @@ export function startStatusServer(sessionManager) {
                   </div>
                   <div class="game-actions">
                     <button type="button" class="cmd-chip" data-copy-cmd="${prefix}${escapeHtml(g.cmd)}" title="Copier la commande">${prefix}${escapeHtml(g.cmd)}</button>
-                    <button type="button" class="btn btn-secondary" data-rule='${rulesJson}'>Règles</button>
+                    <button type="button" class="btn btn-tinted" data-rule='${rulesJson}'>Règles</button>
                   </div>
                 </div>
               `;
@@ -1182,11 +1194,11 @@ export function startStatusServer(sessionManager) {
 
           return `
             <section class="cat-section" data-cat-section="${escapeHtml(cat.id)}">
-              <div class="section-head">
-                <h2 class="section-title">${escapeHtml(cat.label)}</h2>
-                <span class="section-meta">${items.length} jeux</span>
+              <div class="list-header">
+                <span>${escapeHtml(cat.label)}</span>
+                <span>${items.length}</span>
               </div>
-              <div class="games-table">${rows}</div>
+              <div class="grouped-list">${rows}</div>
             </section>
           `;
         })
@@ -1194,26 +1206,24 @@ export function startStatusServer(sessionManager) {
 
       const bodyHtml = `
         <div class="page-head">
-          <div>
-            <h1 class="page-title">Catalogue des 40 jeux</h1>
-            <p class="page-desc">Cliquez sur une commande pour la copier, ou ouvrez les règles complètes d’un jeu.</p>
-          </div>
+          <h1 class="page-title">Catalogue des 40 jeux</h1>
+          <p class="page-desc">Touchez une commande pour la copier, ou consultez les règles d’un jeu.</p>
         </div>
 
-        <div class="filter-bar">
+        <div class="controls-stack">
           <input id="game-search" type="search" class="search-input" placeholder="Rechercher un jeu, un thème ou une commande…" aria-label="Rechercher un jeu" />
-          <div class="cat-tabs" role="group" aria-label="Filtrer par catégorie">${catTabsHtml}</div>
+          <div class="seg-control" role="group" aria-label="Filtrer par catégorie">${segButtonsHtml}</div>
         </div>
 
         ${sectionsHtml}
-        <div id="empty-msg" class="device-card" style="display:none;padding:24px;text-align:center;"><p class="note-text">Aucun jeu ne correspond à votre recherche.</p></div>
+        <div id="empty-msg" class="card" style="display:none;text-align:center;"><p class="footnote">Aucun jeu ne correspond à votre recherche.</p></div>
 
         <dialog id="rule-dialog">
           <h3 id="rule-title">Règles</h3>
           <div id="rule-cmds" class="rule-cmds"></div>
           <ul id="rule-list" class="rule-list"></ul>
           <div class="dialog-actions">
-            <button type="button" class="btn btn-primary" id="rule-close">Fermer</button>
+            <button type="button" class="btn btn-prominent" id="rule-close">Fermer</button>
           </div>
         </dialog>
       `;

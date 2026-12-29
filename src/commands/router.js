@@ -284,7 +284,7 @@ function buildHelpMessages(filterRaw = '') {
     `2️⃣8️⃣ 📖 *Cadavre Exquis* — \`${p}cadavre\` (ou \`${p}28\`) _(min 2 j.)_\n` +
     `3️⃣8️⃣ 🎲 *Dés Menteurs* — \`${p}des\` (ou \`${p}38\`) _(min 2 j.)_\n` +
     `3️⃣9️⃣ 🥊 *Pierre-Feuille-Ciseaux* — \`${p}pfc [@ami]\` (ou \`${p}39\`)\n` +
-    `4️⃣0️⃣ 🪙 *Quitte ou Double* — \`${p}quitte\` (ou \`${p}40\`) _(Solo)_\n` +
+    `4️⃣0️⃣ 🪙 *Quitte ou Double* — \`${p}quitte [mise|tout]\` (ou \`${p}40\`) _(Solo — vrais points)_\n` +
     `1️⃣1️⃣ ❌⭕ *Morpion 1v1 ou Solo* — \`${p}morpion [@ami]\` (ou \`${p}11\`)\n` +
     `1️⃣2️⃣ 🔴🟡 *Puissance 4 1v1 ou Solo* — \`${p}p4 [@ami]\` (ou \`${p}12\`)\n` +
     `2️⃣0️⃣ 🏟️ *Mini-Tournoi Multi-Jeux 1v1* — \`${p}tournoi\` (ou \`${p}20\`)\n` +
@@ -1909,7 +1909,7 @@ export async function handleIncomingMessage({
       case 'quitte':
       case 'pileouface':
       case 'quitteoudouble':
-        await gameManager.extraGames.startQuitte(chatJid, groupName, senderJid, senderName);
+        await gameManager.extraGames.startQuitte(chatJid, groupName, senderJid, senderName, args[0]);
         return;
 
       case 'succes':

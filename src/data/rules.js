@@ -349,9 +349,9 @@ export const GAME_RULES = {
   quitte: {
     title: '🪙 QUITTE OU DOUBLE',
     rules: [
-      'Jeu solo rapide en 5 paliers Vrai/Faux.',
-      'À chaque bonne réponse, ta cagnotte double : 1 → 2 → 4 → 8 → 16 pts !',
-      'Écris *encaisser* pour sécuriser tes points avant une erreur fatale.',
+      'Mise tes VRAIS points du groupe : `!quitte 5`, `!quitte 20` ou `!quitte tout` (par défaut : 1 pt).',
+      '5 paliers Vrai/Faux : chaque bonne réponse double ta cagnotte (jusqu’à ×32) !',
+      'Écris *encaisser* pour sécuriser ta cagnotte ; une erreur et tu perds réellement ta mise.',
     ],
   },
 };

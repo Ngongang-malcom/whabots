@@ -50,5 +50,5 @@ export const GAMES_CATALOG = [
   { num: 28, category: 'bluff', ruleKey: 'cadavre', name: 'Cadavre Exquis', cmd: 'cadavre', desc: 'Écrire une histoire collective phrase par phrase.' },
   { num: 38, category: 'bluff', ruleKey: 'des', name: 'Dés Menteurs', cmd: 'des', desc: '3 dés secrets en MP, enchères et accusations.' },
   { num: 39, category: 'bluff', ruleKey: 'pfc', name: 'Pierre-Feuille-Ciseaux', cmd: 'pfc [@ami]', desc: 'Duel Bo3 contre Yuri ou un ami en MP.' },
-  { num: 40, category: 'bluff', ruleKey: 'quitte', name: 'Quitte ou Double', cmd: 'quitte', desc: '5 paliers Vrai/Faux jusqu’à 16 pts ou encaisser.' },
+  { num: 40, category: 'bluff', ruleKey: 'quitte', name: 'Quitte ou Double', cmd: 'quitte [mise|tout]', desc: 'Mise tes vrais points sur 5 paliers Vrai/Faux (jusqu’à ×32) ou perds ta mise.' },
 ];

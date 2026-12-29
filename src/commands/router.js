@@ -212,59 +212,60 @@ function buildHelpMessages(filterRaw = '') {
   const msgHot =
     `🎮 *${config.botName.toUpperCase()} — 41 JEUX (1/4)*\n` +
     `✨ *Comment jouer ?*\n` +
-    `1. Choisis un jeu ci-dessous\n` +
-    `2. Envoie son numéro (ex: \`${p}6\`)\n` +
-    `3. Pour arrêter : \`${p}stop\`\n\n` +
+    `1. Envoie le numéro ou le nom du jeu (ex: \`${p}6\` ou \`${p}quiz\`)\n` +
+    `2. Tu peux ajouter un nombre, un niveau ou \`@ami\` (ex: \`${p}jnj 10\`, \`${p}calcul facile\`)\n` +
+    `3. Pour arrêter une partie : \`${p}stop\`\n\n` +
     `🔥 *JEUX HOT & SOIRÉE 18+* _(13 jeux)_\n\n` +
-    `• \`${p}1\` 🔥 *Action ou Vérité* — Réponds vrai ou fais un défi.\n` +
-    `• \`${p}2\` 🍻 *Je n'ai jamais* — Dis \`oui\` ou \`non\` si tu l'as déjà fait.\n` +
-    `• \`${p}3\` 👀 *Qui est le plus…* — Vote pour la personne du groupe qui correspond.\n` +
-    `• \`${p}4\` 💋 *Kiss / Marry / Kill* — Choisis qui embrasser, marier ou éliminer.\n` +
-    `• \`${p}5\` ⚖️ *Tu préfères ?* — Choisis entre \`A\` ou \`B\`.\n` +
-    `• \`${p}15\` 💌 *Confessions* — Envoie un secret en privé, le groupe devine qui c'est.\n` +
-    `• \`${p}16\` 🍾 *La Bouteille* — La bouteille choisit deux personnes pour un défi.\n` +
-    `• \`${p}17\` ❤️‍🔥 *Compatibilité* — Teste votre score en % avec quelqu'un.\n` +
-    `• \`${p}18\` 🚦 *Green ou Red Flag* — Vote \`green\` (bien) ou \`red\` (mauvais).\n` +
-    `• \`${p}19\` ⚡ *Chrono Hot* — Donne 3 réponses chaudes en 25 secondes.\n` +
-    `• \`${p}31\` ⚖️ *Le Procès* — Le groupe juge quelqu'un et lui donne un gage.\n` +
-    `• \`${p}32\` 🌡️ *Thermomètre* — Devine la note secrète (de 1 à 10) d'un joueur.\n` +
-    `• \`${p}33\` 💘 *Match Secret* — Dis ton crush en privé, révélé seulement si c'est réciproque.`;
+    `• \`${p}1\` 🔥 *Action ou Vérité* (\`${p}voa\`) — Réponds vrai ou fais un défi.\n` +
+    `• \`${p}2\` 🍻 *Je n'ai jamais* (\`${p}jnj\`) — Vote \`oui\` ou \`non\` _(ex: \`${p}jnj 10\` pour 10 tours)_.\n` +
+    `• \`${p}3\` 👀 *Qui est le plus…* (\`${p}qui\`) — Vote pour quelqu'un _(ex: \`${p}qui 8\` pour 8 tours)_.\n` +
+    `• \`${p}4\` 💋 *Kiss / Marry / Kill* (\`${p}kmk\`) — Choisis qui embrasser, marier ou éliminer.\n` +
+    `• \`${p}5\` ⚖️ *Tu préfères ?* (\`${p}tp\`) — Vote \`A\` ou \`B\` _(ex: \`${p}tp 10\` pour 10 dilemmes)_.\n` +
+    `• \`${p}15\` 💌 *Confessions* (\`${p}confession\`) — Envoie un secret en privé, le groupe devine qui c'est.\n` +
+    `• \`${p}16\` 🍾 *La Bouteille* (\`${p}bouteille\`) — Tire deux personnes au hasard pour un défi chaud.\n` +
+    `• \`${p}17\` ❤️‍🔥 *Compatibilité* (\`${p}compat\`) — Score en % _(ex: \`${p}compat @ami\` avec une personne)_.\n` +
+    `• \`${p}18\` 🚦 *Green ou Red Flag* (\`${p}flag\`) — Vote \`green\` ou \`red\` _(ex: \`${p}flag 10\` pour 10 tours)_.\n` +
+    `• \`${p}19\` ⚡ *Chrono Hot* (\`${p}chrono\`) — Donne 3 réponses chaudes en 25 secondes.\n` +
+    `• \`${p}31\` ⚖️ *Le Procès* (\`${p}proces\`) — Le groupe juge quelqu'un et lui donne un gage.\n` +
+    `• \`${p}32\` 🌡️ *Thermomètre* (\`${p}thermo\`) — Devine la note secrète (1 à 10) d'un joueur.\n` +
+    `• \`${p}33\` 💘 *Match Secret* (\`${p}match\`) — Dis ton crush en privé, révélé seulement si c'est réciproque.`;
 
   const msgCulture =
     `🧠 *CULTURE, MUSIQUE & MOTS (2/4)* _(17 jeux)_\n` +
-    `_Envoie le numéro pour lancer le jeu !_\n\n` +
-    `• \`${p}6\` 🎯 *Quiz* — Réponds aux questions (\`${p}quiz ms\` : 1 erreur = dehors).\n` +
-    `• \`${p}7\` 🧩 *Devinettes* — Trouve la réponse grâce aux indices.\n` +
-    `• \`${p}8\` 🪢 *Le Pendu* — Devine le mot lettre par lettre.\n` +
-    `• \`${p}9\` 🔤 *Anagrammes* — Remets les lettres dans le bon ordre.\n` +
-    `• \`${p}10\` 🧮 *Calcul Rapide* — Sois le premier à donner le bon résultat.\n` +
-    `• \`${p}21\` 🎵 *Blind Test* — Trouve le chanteur ou le titre de la chanson.\n` +
-    `• \`${p}22\` 💰 *Le Juste Prix* — Devine le prix en FCFA (plus ou moins).\n` +
-    `• \`${p}23\` 🏆 *Champion* — 4 manches de plus en plus dures.\n` +
-    `• \`${p}24\` 🟩 *Motus* — Trouve le mot caché en 6 essais.\n` +
-    `• \`${p}26\` 🚫 *Mots Interdits* — Fais deviner un mot sans dire les mots interdits.\n` +
-    `• \`${p}27\` 😎 *Emoji Mystère* — Devine ce que veulent dire les emojis.\n` +
-    `• \`${p}29\` 🧠 *Mémoire* — Retiens les emojis puis réécris-les dans l'ordre.\n` +
-    `• \`${p}30\` 🎭 *2 Vérités, 1 Mensonge* — Trouve la seule phrase fausse.\n` +
-    `• \`${p}34\` 🗺️ *Baccalauréat* — Trouve 3 mots qui commencent par la même lettre.\n` +
-    `• \`${p}35\` 🔗 *Chaîne de Mots* — Ton mot commence par la dernière lettre du précédent.\n` +
-    `• \`${p}36\` 💣 *La Bombe* — Donne vite un mot avec la syllabe avant que ça explose.\n` +
-    `• \`${p}37\` 🎤 *Finis les Paroles* — Complète les mots qui manquent dans la chanson.`;
+    `_Envoie le numéro ou la commande pour jouer !_\n\n` +
+    `• \`${p}6\` 🎯 *Quiz* (\`${p}quiz\`) — Questions rapides _(ex: \`${p}quiz foot 5\` pour un thème, \`${p}quiz ms\` : 1 erreur = dehors)_.\n` +
+    `• \`${p}7\` 🧩 *Devinettes* (\`${p}devinette\`) — Trouve grâce aux indices _(ex: \`${p}devinette 5\` ou \`${p}devinette mangas 5\`)_.\n` +
+    `• \`${p}8\` 🪢 *Le Pendu* (\`${p}pendu\`) — Devine le mot lettre par lettre (6 vies).\n` +
+    `• \`${p}9\` 🔤 *Anagrammes* (\`${p}anagramme\`) — Remets les lettres dans l'ordre _(ex: \`${p}anagramme 5\` pour 5 mots)_.\n` +
+    `• \`${p}10\` 🧮 *Calcul Rapide* (\`${p}calcul\`) — Premier bon résultat gagne _(ex: \`${p}calcul facile\` ou \`${p}calcul difficile\`)_.\n` +
+    `• \`${p}21\` 🎵 *Blind Test* (\`${p}blindtest\`) — Trouve le chanteur ou le titre _(ex: \`${p}blindtest 8\` pour 8 sons)_.\n` +
+    `• \`${p}22\` 💰 *Le Juste Prix* (\`${p}justeprix\`) — Devine le prix en FCFA _(ex: \`${p}justeprix 5\` pour 5 objets)_.\n` +
+    `• \`${p}23\` 🏆 *Champion* (\`${p}qpc\`) — 4 manches de plus en plus dures.\n` +
+    `• \`${p}24\` 🟩 *Motus* (\`${p}motus\`) — Trouve le mot caché en 6 essais.\n` +
+    `• \`${p}26\` 🚫 *Mots Interdits* (\`${p}motsinterdits\`) — Fais deviner un mot sans dire les mots interdits.\n` +
+    `• \`${p}27\` 😎 *Emoji Mystère* (\`${p}emojimystere\`) — Devine ce que veulent dire les emojis.\n` +
+    `• \`${p}29\` 🧠 *Mémoire* (\`${p}memoire\`) — Retiens les emojis puis réécris-les dans l'ordre.\n` +
+    `• \`${p}30\` 🎭 *2 Vérités, 1 Mensonge* (\`${p}2verites\`) — Trouve la seule phrase fausse.\n` +
+    `• \`${p}34\` 🗺️ *Baccalauréat* (\`${p}bac\`) — Trouve 3 mots par la même lettre _(ex: \`${p}bac 5\` pour 5 manches)_.\n` +
+    `• \`${p}35\` 🔗 *Chaîne de Mots* (\`${p}chaine\`) — Ton mot commence par la dernière lettre du précédent.\n` +
+    `• \`${p}36\` 💣 *La Bombe* (\`${p}bombe\`) — Donne vite un mot avec la syllabe avant que ça explose.\n` +
+    `• \`${p}37\` 🎤 *Finis les Paroles* (\`${p}paroles\`) — Complète la chanson _(ex: \`${p}paroles 5\` pour 5 refrains)_.`;
 
   const msgBluffDuels =
     `⚔️ *BLUFF, DUELS & PARIS (3/4)* _(11 jeux)_\n` +
-    `_Envoie le numéro pour lancer le jeu !_\n\n` +
-    `• \`${p}11\` ❌ *Morpion* — Aligne 3 symboles (\`${p}morpion @ami\` pour un duel).\n` +
-    `• \`${p}12\` 🔴 *Puissance 4* — Aligne 4 jetons (\`${p}p4 @ami\` pour un duel).\n` +
-    `• \`${p}13\` 🐺 *Loup-Garou* — Trouve les loups cachés dans le village (dès 4 joueurs).\n` +
-    `• \`${p}14\` 🕵️ *L'Infiltré* — Un joueur a un mot différent : trouvez-le (dès 3 joueurs).\n` +
-    `• \`${p}20\` 🏟️ *Mini-Tournoi* — Plusieurs jeux à la suite pour sacrer le champion.\n` +
-    `• \`${p}25\` 🎭 *Duel de Bluff* — Invente un truc sur toi, piège le groupe.\n` +
-    `• \`${p}28\` 📖 *Cadavre Exquis* — Inventez une histoire drôle phrase par phrase.\n` +
-    `• \`${p}38\` 🎲 *Dés Menteurs* — Bluffe sur les dés cachés des joueurs.\n` +
-    `• \`${p}39\` 🥊 *Pierre-Feuille-Ciseaux* — Contre Yuri ou un ami (\`${p}pfc @ami\`).\n` +
-    `• \`${p}40\` 🪙 *Quitte ou Double* — Mise tes vrais points (\`${p}quitte 5\`) et double-les !\n` +
-    `• \`${p}41\` 🎰 *Pari & Duel* — Parie tes points (\`${p}pari 5\`, \`${p}pari 5 des\`, \`${p}pari 5 @A @B\` ou \`${p}duel 5 @ami\`).`;
+    `_Envoie le numéro ou la commande pour jouer !_\n\n` +
+    `• \`${p}11\` ❌ *Morpion* (\`${p}morpion\`) — Aligne 3 symboles _(solo ou \`${p}morpion @ami\` en 1v1)_.\n` +
+    `• \`${p}12\` 🔴 *Puissance 4* (\`${p}p4\`) — Aligne 4 jetons _(solo ou \`${p}p4 @ami\` en 1v1)_.\n` +
+    `• \`${p}13\` 🐺 *Loup-Garou* (\`${p}lg\`) — Trouve les loups cachés dans le village (dès 4 joueurs).\n` +
+    `• \`${p}14\` 🕵️ *L'Infiltré* (\`${p}infiltre\`) — Un joueur a un mot différent : démasquez-le (dès 3 joueurs).\n` +
+    `• \`${p}20\` 🏟️ *Mini-Tournoi* (\`${p}tournoi\`) — Plusieurs jeux à la suite pour sacrer le champion.\n` +
+    `• \`${p}25\` 🎭 *Duel de Bluff* (\`${p}bluff\`) — Invente un truc sur toi, piège le groupe.\n` +
+    `• \`${p}28\` 📖 *Cadavre Exquis* (\`${p}cadavre\`) — Inventez une histoire drôle phrase par phrase.\n` +
+    `• \`${p}38\` 🎲 *Dés Menteurs* (\`${p}des\`) — Bluffe sur les dés cachés des joueurs.\n` +
+    `• \`${p}39\` 🥊 *Pierre-Feuille-Ciseaux* (\`${p}pfc\`) — Contre Yuri ou un ami _(ex: \`${p}pfc @ami\`)_.\n` +
+    `• \`${p}40\` 🪙 *Quitte ou Double* (\`${p}quitte\`) — Mise tes vrais points _(ex: \`${p}quitte 5\` ou \`${p}quitte tout\`)_.\n` +
+    `• \`${p}41\` 🎰 *Pari & Duel* (\`${p}pari\`) — Mise tes points :\n` +
+    `   _\`${p}pari 5\` (roulette) • \`${p}pari 5 des\` (dés) • \`${p}pari 5 @A @B\` (vrai duel) • \`${p}duel 5 @ami\` (1v1)_.`;
 
   const msgUtils =
     `⚙️ *COMMANDES UTILES (4/4)*\n\n` +

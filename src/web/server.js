@@ -155,7 +155,6 @@ export function startStatusServer(sessionManager) {
       const storageLabel = scoreRepository.getMode() === 'supabase' ? 'Supabase (PostgreSQL)' : 'Mémoire locale';
       const serverStartedLabel = formatDuration(process.uptime());
 
-      // Santé globale réelle : distingue "connecté" de "répond"
       const latestRxAt = Math.max(0, ...devices.map((d) => d.lastRxAt || 0));
       const latestTxAt = Math.max(0, ...devices.map((d) => d.lastTxAt || 0));
       const hasTxError = connectedDevices.some(
@@ -163,20 +162,20 @@ export function startStatusServer(sessionManager) {
       );
 
       let globalHealthText = 'Hors ligne';
-      let globalDotClass = 'dot-off';
+      let globalTone = 'muted';
       if (connectedCount > 0) {
         if (hasTxError) {
           globalHealthText = 'Connecté · Erreur d’envoi';
-          globalDotClass = 'dot-err';
+          globalTone = 'err';
         } else if (latestTxAt > 0) {
           globalHealthText = 'Connecté · Répond';
-          globalDotClass = 'dot-ok';
+          globalTone = 'ok';
         } else if (latestRxAt > 0) {
-          globalHealthText = 'Connecté · Reçoit (aucune réponse envoyée)';
-          globalDotClass = 'dot-wait';
+          globalHealthText = 'Connecté · Reçoit sans réponse';
+          globalTone = 'wait';
         } else {
-          globalHealthText = 'Connecté · En attente de messages';
-          globalDotClass = 'dot-wait';
+          globalHealthText = 'Connecté · En attente';
+          globalTone = 'wait';
         }
       }
 
@@ -187,20 +186,20 @@ export function startStatusServer(sessionManager) {
           const actionPathDelete = `/sessions/${encodeURIComponent(dev.id)}/delete`;
           const phoneFormatted = formatPhone(dev.phoneNumber);
 
-          let pillClass = 'pill-wait';
+          let tone = 'wait';
           let statusLabel = 'Initialisation';
           let bodyBlock = '';
 
           if (dev.connected) {
             const devHasErr = dev.lastTxErrAt && (!dev.lastTxAt || dev.lastTxErrAt > dev.lastTxAt);
             if (devHasErr) {
-              pillClass = 'pill-err';
+              tone = 'err';
               statusLabel = 'Erreur d’envoi';
             } else if (dev.lastTxAt) {
-              pillClass = 'pill-ok';
+              tone = 'ok';
               statusLabel = 'Répond';
             } else {
-              pillClass = 'pill-wait';
+              tone = 'wait';
               statusLabel = 'Connecté · En attente';
             }
 
@@ -208,94 +207,92 @@ export function startStatusServer(sessionManager) {
             const txText = dev.lastTxAt ? formatRelativeTime(dev.lastTxAt) : 'Aucune depuis le démarrage';
 
             bodyBlock = `
-              <div class="activity-grid">
-                <div class="activity-row">
-                  <span class="activity-label">Dernier message reçu</span>
-                  <span class="activity-val">${escapeHtml(rxText)}</span>
+              <div class="grouped-inset">
+                <div class="inset-row">
+                  <span class="inset-key">Dernier message reçu</span>
+                  <span class="inset-val">${escapeHtml(rxText)}</span>
                 </div>
-                <div class="activity-row">
-                  <span class="activity-label">Dernière réponse envoyée</span>
-                  <span class="activity-val">${escapeHtml(txText)}</span>
+                <div class="inset-row">
+                  <span class="inset-key">Dernière réponse envoyée</span>
+                  <span class="inset-val">${escapeHtml(txText)}</span>
                 </div>
               </div>
               ${
                 devHasErr && dev.lastTxErrMsg
-                  ? `<p class="tx-error">Dernière erreur : ${escapeHtml(dev.lastTxErrMsg)}</p>`
-                  : `<p class="card-note">Envoyez <code>${escapeHtml(config.prefix)}aide</code> ou commencez un message par <code>${escapeHtml(config.botName)}</code>.</p>`
+                  ? `<p class="footnote err-text">Dernière erreur : ${escapeHtml(dev.lastTxErrMsg)}</p>`
+                  : `<p class="footnote">Envoyez <code>${escapeHtml(config.prefix)}aide</code> ou commencez par <code>${escapeHtml(config.botName)}</code>.</p>`
               }
             `;
           } else if (dev.pairingCode) {
-            pillClass = 'pill-wait';
+            tone = 'wait';
             statusLabel = 'Code prêt';
             bodyBlock = `
-              <div class="pair-box">
-                <div class="pair-label">Code à 8 caractères</div>
+              <div class="grouped-inset pair-pad">
+                <div class="caption-upper">Code d’appairage à 8 chiffres</div>
                 <div class="pair-code">${escapeHtml(dev.pairingCode)}</div>
-                <p class="pair-help">Sur votre téléphone : <strong>WhatsApp → Appareils connectés → Connecter un appareil → Connecter avec le numéro de téléphone</strong>.</p>
+                <p class="footnote">WhatsApp → Appareils connectés → Connecter un appareil → Connecter avec le numéro de téléphone.</p>
               </div>
             `;
           } else if (dev.qr) {
-            pillClass = 'pill-wait';
+            tone = 'wait';
             statusLabel = 'Attente de scan';
             const dataUrl = await QRCode.toDataURL(dev.qr, {
               width: 220,
               margin: 1,
-              color: { dark: '#09090b', light: '#ffffff' },
+              color: { dark: '#000000', light: '#ffffff' },
             });
             bodyBlock = `
-              <div class="pair-box qr-layout">
-                <img src="${dataUrl}" alt="QR WhatsApp" class="qr-img" width="180" height="180" />
+              <div class="grouped-inset pair-pad qr-wrap">
+                <img src="${dataUrl}" alt="Code QR WhatsApp" class="qr-img" width="176" height="176" />
                 <div>
-                  <div class="pair-label">Connexion par QR code</div>
-                  <ol class="pair-steps">
-                    <li>Ouvrez WhatsApp sur le téléphone</li>
+                  <div class="caption-upper">Connexion par QR</div>
+                  <ol class="qr-steps">
+                    <li>Ouvrir WhatsApp sur le téléphone</li>
                     <li>Appareils connectés &gt; Connecter un appareil</li>
-                    <li>Scannez ce code avec la caméra</li>
+                    <li>Pointer la caméra vers ce code</li>
                   </ol>
                 </div>
               </div>
             `;
           } else if (dev.qrPaused) {
-            pillClass = 'pill-muted';
+            tone = 'muted';
             statusLabel = 'En veille';
             bodyBlock = `
-              <p class="card-note">L’appairage est en pause après expiration. Cliquez sur <strong>Relancer l’appairage</strong> ci-dessous pour générer un nouveau code.</p>
+              <p class="footnote">Appairage en pause après expiration. Touchez <strong>Relancer l’appairage</strong> pour générer un nouveau code.</p>
             `;
           } else {
             bodyBlock = `
-              <p class="card-note">Préparation de la connexion WhatsApp en cours…</p>
+              <p class="footnote">Préparation de la connexion WhatsApp…</p>
             `;
           }
 
           const resetBtnHtml = dev.connected
-            ? `<button type="button" class="btn-secondary" data-modal-action="${actionPathReset}" data-modal-title="Réinitialiser ${escapeHtml(dev.label)}" data-modal-desc="La session WhatsApp actuelle sera déconnectée pour générer un nouveau code d’appairage.">Réinitialiser</button>`
-            : `<form method="POST" action="${actionPathReset}" class="inline-form"><button type="submit" class="btn-secondary">Relancer l’appairage</button></form>`;
+            ? `<button type="button" class="btn btn-tinted" data-modal-action="${actionPathReset}" data-modal-title="Réinitialiser ${escapeHtml(dev.label)}" data-modal-desc="La session WhatsApp actuelle sera déconnectée pour générer un nouveau code d’appairage.">Réinitialiser</button>`
+            : `<form method="POST" action="${actionPathReset}" class="inline-form"><button type="submit" class="btn btn-tinted">Relancer l’appairage</button></form>`;
 
           return `
-            <article class="device-card">
-              <div class="device-head">
+            <article class="card">
+              <div class="card-head">
                 <div>
-                  <h3 class="device-name">${escapeHtml(dev.label)}</h3>
-                  <div class="device-meta">
-                    ${phoneFormatted ? `<span class="device-phone">${escapeHtml(phoneFormatted)}</span>` : '<span class="device-phone muted-text">Numéro non associé</span>'}
-                  </div>
+                  <h3 class="card-title">${escapeHtml(dev.label)}</h3>
+                  <p class="card-sub ${phoneFormatted ? 'mono' : ''}">${phoneFormatted ? escapeHtml(phoneFormatted) : 'Numéro non associé'}</p>
                 </div>
-                <span class="status-pill ${pillClass}">
-                  <span class="dot"></span>
+                <span class="status-badge tone-${tone}">
+                  <span class="status-dot" aria-hidden="true"></span>
                   ${statusLabel}
                 </span>
               </div>
 
-              <div class="device-body">
+              <div class="card-body">
                 ${bodyBlock}
               </div>
 
-              <div class="device-footer">
-                <div class="footer-actions">
+              <div class="card-foot">
+                <div class="card-actions">
                   ${resetBtnHtml}
-                  <button type="button" class="btn-danger-ghost" data-modal-action="${actionPathDelete}" data-modal-title="Supprimer ${escapeHtml(dev.label)}" data-modal-desc="Cette action supprime définitivement la session et ses clés locales.">Supprimer</button>
+                  <button type="button" class="btn btn-plain-danger" data-modal-action="${actionPathDelete}" data-modal-title="Supprimer ${escapeHtml(dev.label)}" data-modal-desc="Cette action supprime définitivement la session et ses clés locales.">Supprimer</button>
                 </div>
-                <button type="button" class="id-copy" data-copy-id="${safeId}" title="Copier l’identifiant technique">${safeId}</button>
+                <button type="button" class="id-chip" data-copy-id="${safeId}" aria-label="Copier l’identifiant ${safeId}" title="Copier l’identifiant">${safeId}</button>
               </div>
             </article>
           `;
@@ -308,261 +305,344 @@ export function startStatusServer(sessionManager) {
 <html lang="fr">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   ${refreshMeta}
   <title>${escapeHtml(config.botName)} · WhaBots</title>
   <style>
     :root {
-      --bg: #0b0d11;
-      --surface: #12161d;
-      --surface-elevated: #191f28;
-      --border: #252c38;
-      --border-strong: #364050;
-      --text: #f3f5f8;
-      --text-secondary: #c7ceda;
-      --text-muted: #98a2b3;
-      --accent: #14b8a6;
-      --accent-ink: #042f2e;
-      --accent-soft: rgba(20, 184, 166, 0.14);
-      --amber: #f59e0b;
-      --amber-soft: rgba(245, 158, 11, 0.14);
-      --danger: #fb7185;
-      --danger-soft: rgba(251, 113, 133, 0.12);
+      color-scheme: light dark;
+      --accent: #007aff;
+      --accent-fill: #0071ec;
+      --accent-text: #0062ce;
+      --red-fill: #de332a;
+      --red: #ff3b30;
+      --orange: #ff9500;
+      --green: #34c759;
+      --gray: #8e8e93;
+      --label: #000000;
+      --label-2: rgba(60, 60, 67, 0.73);
+      --placeholder: rgba(60, 60, 67, 0.76);
+      --separator: rgba(60, 60, 67, 0.29);
+      --bg: #ffffff;
+      --bg-grouped: #f2f2f7;
+      --bg-cell: #ffffff;
+      --bg-elevated: #f2f2f7;
+      --fill: rgba(120, 120, 128, 0.2);
+      --fill-2: rgba(120, 120, 128, 0.12);
+      --glass-bg: rgba(255, 255, 255, 0.65);
+      --glass-border: rgba(60, 60, 67, 0.16);
+      --glass-highlight: rgba(255, 255, 255, 0.75);
+      --badge-ok-bg: rgba(52, 199, 89, 0.15);
+      --badge-ok-fg: #006b24;
+      --badge-wait-bg: rgba(255, 149, 0, 0.16);
+      --badge-wait-fg: #8f4e00;
+      --badge-err-bg: rgba(222, 51, 42, 0.14);
+      --badge-err-fg: #b41e16;
     }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --accent: #0a84ff;
+        --accent-fill: #0974df;
+        --accent-text: #3f9eff;
+        --red-fill: #d83b31;
+        --red: #ff453a;
+        --orange: #ff9f0a;
+        --green: #30d158;
+        --label: #ffffff;
+        --label-2: rgba(235, 235, 245, 0.68);
+        --placeholder: rgba(235, 235, 245, 0.6);
+        --separator: rgba(84, 84, 88, 0.6);
+        --bg: #000000;
+        --bg-grouped: #000000;
+        --bg-cell: #1c1c1e;
+        --bg-elevated: #2c2c2e;
+        --fill: rgba(120, 120, 128, 0.36);
+        --fill-2: rgba(120, 120, 128, 0.24);
+        --glass-bg: rgba(28, 28, 30, 0.62);
+        --glass-border: rgba(255, 255, 255, 0.14);
+        --glass-highlight: rgba(255, 255, 255, 0.12);
+        --badge-ok-bg: rgba(48, 209, 88, 0.18);
+        --badge-ok-fg: #5ce07d;
+        --badge-wait-bg: rgba(255, 159, 10, 0.18);
+        --badge-wait-fg: #ffb340;
+        --badge-err-bg: rgba(255, 69, 58, 0.18);
+        --badge-err-fg: #ff7b72;
+      }
+    }
+
+    @media (prefers-contrast: more) {
+      :root {
+        --label-2: rgba(60, 60, 67, 0.85);
+        --separator: rgba(60, 60, 67, 0.7);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --label-2: rgba(235, 235, 245, 0.85);
+          --separator: rgba(235, 235, 245, 0.5);
+        }
+      }
+    }
+
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-      font-size: 15px;
-      line-height: 1.55;
+      background: var(--bg-grouped);
+      color: var(--label);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 1.0625rem;
+      line-height: 1.38;
       -webkit-font-smoothing: antialiased;
     }
-    .shell {
-      max-width: 920px;
-      margin: 0 auto;
-      padding: 28px 20px 64px;
+
+    /* Couche navigation : Liquid Glass uniquement sur la barre supérieure */
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--glass-bg);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      backdrop-filter: blur(24px) saturate(180%);
+      border-bottom: 0.5px solid var(--glass-border);
+      box-shadow: inset 0 1px 0 var(--glass-highlight), 0 1px 2px rgba(0, 0, 0, 0.06);
+      padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
     }
-    .header {
+    @media (prefers-reduced-transparency: reduce) {
+      .toolbar {
+        background: var(--bg-elevated);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+      }
+    }
+    .toolbar-inner {
+      max-width: 780px;
+      margin: 0 auto;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      padding-bottom: 20px;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 22px;
-      flex-wrap: wrap;
+      gap: 12px;
+      min-height: 44px;
     }
     .brand {
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: 12px;
     }
-    .brand-mark {
-      width: 44px;
-      height: 44px;
-      border-radius: 11px;
-      background: linear-gradient(145deg, #162229 0%, #11171f 100%);
-      border: 1px solid rgba(20, 184, 166, 0.45);
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--accent-fill);
       display: grid;
       place-items: center;
       flex-shrink: 0;
     }
-    .brand-title {
+    .brand-name {
       margin: 0;
-      font-size: 20px;
+      font-size: 1.0625rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .toolbar-meta {
+      font-size: 0.8125rem;
+      color: var(--label-2);
+      text-align: right;
+    }
+
+    /* Couche contenu : matériaux standards, jamais de verre */
+    .content {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 24px max(16px, env(safe-area-inset-right)) max(56px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    }
+    .page-header {
+      margin-bottom: 20px;
+    }
+    .page-title {
+      margin: 0 0 4px;
+      font-size: 1.75rem;
       font-weight: 700;
       letter-spacing: -0.02em;
-      color: var(--text);
+      line-height: 1.21;
     }
-    .brand-sub {
-      margin: 2px 0 0;
-      font-size: 13.5px;
-      color: var(--text-secondary);
+    .page-subtitle {
+      margin: 0;
+      font-size: 0.9375rem;
+      color: var(--label-2);
     }
-    .header-meta {
-      font-size: 12.5px;
-      color: var(--text-muted);
-    }
-    .status-strip {
-      display: grid;
-      grid-template-columns: 1.3fr 1fr 1fr;
-      gap: 12px;
-      margin-bottom: 28px;
-    }
-    .stat-box {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 13px 16px;
-    }
-    .stat-label {
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--text-muted);
-      margin-bottom: 4px;
-    }
-    .stat-value {
-      font-size: 14.5px;
+
+    .list-header {
+      padding: 8px 16px;
+      font-size: 0.8125rem;
       font-weight: 600;
-      color: var(--text);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--label-2);
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+
+    .grouped-list {
+      background: var(--bg-cell);
+      border-radius: 22px;
+      overflow: hidden;
+      margin-bottom: 24px;
+    }
+    .list-row {
       display: flex;
       align-items: center;
-      gap: 8px;
-      font-variant-numeric: tabular-nums;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 44px;
+      padding: 12px 16px;
+      position: relative;
     }
-    .dot {
+    .list-row + .list-row::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 16px;
+      right: 0;
+      height: 0.5px;
+      background: var(--separator);
+    }
+    .row-label {
+      font-size: 1rem;
+      color: var(--label);
+    }
+    .row-value {
+      font-size: 0.9375rem;
+      color: var(--label-2);
+      font-variant-numeric: tabular-nums;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      text-align: right;
+    }
+
+    .status-dot {
       width: 8px;
       height: 8px;
       border-radius: 50%;
       display: inline-block;
       flex-shrink: 0;
     }
-    .dot-ok { background: var(--accent); }
-    .dot-wait { background: var(--amber); }
-    .dot-err { background: var(--danger); }
-    .dot-off { background: var(--text-muted); }
-    .alert {
-      border: 1px solid rgba(251, 113, 133, 0.4);
-      background: var(--danger-soft);
-      color: #fecdd3;
+    .tone-ok .status-dot, .dot-ok { background: var(--green); }
+    .tone-wait .status-dot, .dot-wait { background: var(--orange); }
+    .tone-err .status-dot, .dot-err { background: var(--red); }
+    .tone-muted .status-dot, .dot-muted { background: var(--gray); }
+
+    .alert-banner {
+      background: var(--badge-err-bg);
+      color: var(--badge-err-fg);
+      border-radius: 14px;
       padding: 12px 16px;
-      border-radius: 8px;
-      font-size: 14px;
-      margin-bottom: 22px;
+      font-size: 0.9375rem;
+      font-weight: 500;
+      margin-bottom: 20px;
     }
-    .section-head {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 12px;
-    }
-    .section-title {
-      margin: 0;
-      font-size: 15px;
-      font-weight: 600;
-      color: var(--text);
-    }
-    .section-sub {
-      font-size: 13px;
-      color: var(--text-muted);
-      font-variant-numeric: tabular-nums;
-    }
-    .devices-grid {
+
+    .cards-stack {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
       gap: 16px;
       margin-bottom: 28px;
     }
-    .device-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
+    .card {
+      background: var(--bg-cell);
+      border-radius: 22px;
+      padding: 16px;
     }
-    .device-head {
+    .card-head {
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
       gap: 12px;
-      padding: 16px 18px 12px;
-      border-bottom: 1px solid var(--border);
+      margin-bottom: 12px;
     }
-    .device-name {
+    .card-title {
       margin: 0;
-      font-size: 16px;
+      font-size: 1.0625rem;
       font-weight: 600;
-      color: var(--text);
+      line-height: 1.3;
     }
-    .device-meta {
-      margin-top: 4px;
-      font-size: 13.5px;
+    .card-sub {
+      margin: 2px 0 0;
+      font-size: 0.875rem;
+      color: var(--label-2);
     }
-    .device-phone {
+    .mono {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      color: var(--text-secondary);
-      font-weight: 500;
     }
-    .muted-text {
-      font-family: inherit;
-      color: var(--text-muted);
-      font-weight: 400;
-    }
-    .status-pill {
+    .status-badge {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 4px 10px;
+      padding: 5px 11px;
       border-radius: 999px;
-      font-size: 12.5px;
+      font-size: 0.8125rem;
       font-weight: 600;
       white-space: nowrap;
     }
-    .pill-ok { background: var(--accent-soft); color: #5eead4; }
-    .pill-ok .dot { background: var(--accent); }
-    .pill-wait { background: var(--amber-soft); color: #fcd34d; }
-    .pill-wait .dot { background: var(--amber); }
-    .pill-err { background: var(--danger-soft); color: #fecdd3; }
-    .pill-err .dot { background: var(--danger); }
-    .pill-muted { background: var(--surface-elevated); color: var(--text-secondary); }
-    .pill-muted .dot { background: var(--text-muted); }
-    .device-body {
-      padding: 16px 18px;
-      flex: 1;
+    .tone-ok { background: var(--badge-ok-bg); color: var(--badge-ok-fg); }
+    .tone-wait { background: var(--badge-wait-bg); color: var(--badge-wait-fg); }
+    .tone-err { background: var(--badge-err-bg); color: var(--badge-err-fg); }
+    .tone-muted { background: var(--fill-2); color: var(--label-2); }
+
+    .grouped-inset {
+      background: var(--bg-grouped);
+      border-radius: 14px;
+      overflow: hidden;
+      margin-bottom: 10px;
     }
-    .activity-grid {
-      display: grid;
-      gap: 8px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 11px 13px;
-      margin-bottom: 12px;
-    }
-    .activity-row {
+    .inset-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      font-size: 13.5px;
+      min-height: 44px;
+      padding: 10px 14px;
+      position: relative;
+      font-size: 0.9375rem;
     }
-    .activity-label { color: var(--text-muted); }
-    .activity-val {
-      color: var(--text);
+    .inset-row + .inset-row::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 14px;
+      right: 0;
+      height: 0.5px;
+      background: var(--separator);
+    }
+    .inset-key { color: var(--label-2); }
+    .inset-val {
+      color: var(--label);
       font-weight: 500;
       font-variant-numeric: tabular-nums;
       text-align: right;
     }
-    .tx-error {
-      margin: 0;
-      font-size: 13px;
-      color: #fecdd3;
+
+    .pair-pad { padding: 14px; }
+    .caption-upper {
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--label-2);
+      margin-bottom: 8px;
     }
-    .card-note {
-      margin: 0;
-      font-size: 13.5px;
-      color: var(--text-secondary);
-    }
-    code {
+    .pair-code {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      background: var(--surface-elevated);
-      border: 1px solid var(--border);
-      padding: 1px 6px;
-      border-radius: 4px;
-      color: var(--text);
-      font-size: 12.5px;
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      background: var(--bg-cell);
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: inline-block;
+      margin-bottom: 10px;
     }
-    .pair-box {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 14px;
-    }
-    .qr-layout {
+    .qr-wrap {
       display: flex;
       align-items: center;
       gap: 16px;
@@ -571,261 +651,250 @@ export function startStatusServer(sessionManager) {
     .qr-img {
       background: #ffffff;
       padding: 8px;
-      border-radius: 8px;
+      border-radius: 12px;
       display: block;
     }
-    .pair-label {
-      font-size: 12px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--text-muted);
-      margin-bottom: 8px;
-    }
-    .pair-code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 24px;
-      font-weight: 700;
-      letter-spacing: 0.16em;
-      color: var(--text);
-      background: var(--surface-elevated);
-      border: 1px solid var(--border-strong);
-      border-radius: 8px;
-      padding: 10px 14px;
-      display: inline-block;
-      margin-bottom: 10px;
-    }
-    .pair-help {
-      margin: 0;
-      font-size: 13.5px;
-      color: var(--text-secondary);
-    }
-    .pair-steps {
+    .qr-steps {
       margin: 0;
       padding-left: 18px;
-      color: var(--text-secondary);
-      font-size: 13.5px;
+      font-size: 0.875rem;
+      color: var(--label-2);
     }
-    .pair-steps li + li { margin-top: 4px; }
-    .device-footer {
-      padding: 12px 18px;
-      border-top: 1px solid var(--border);
+    .qr-steps li + li { margin-top: 4px; }
+
+    .footnote {
+      margin: 0;
+      font-size: 0.8125rem;
+      color: var(--label-2);
+      line-height: 1.38;
+    }
+    .err-text { color: var(--badge-err-fg); }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: var(--fill-2);
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 0.8125rem;
+    }
+
+    .card-foot {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 0.5px solid var(--separator);
       flex-wrap: wrap;
     }
-    .footer-actions {
+    .card-actions {
       display: flex;
       align-items: center;
       gap: 8px;
+      flex-wrap: wrap;
     }
     .inline-form { margin: 0; }
-    button {
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0 20px;
+      border-radius: 14px;
+      border: none;
       font-family: inherit;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .btn:active {
+      transform: scale(0.97);
+      opacity: 0.85;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .btn { transition: none; }
+      .btn:active { transform: none; }
+    }
+    .btn-prominent {
+      background: var(--accent-fill);
+      color: #ffffff;
+    }
+    .btn-tinted {
+      background: var(--fill-2);
+      color: var(--accent-text);
+    }
+    .btn-plain-danger {
+      background: transparent;
+      color: var(--red-fill);
+      padding: 0 12px;
+      font-weight: 500;
+    }
+    .btn-destructive {
+      background: var(--red-fill);
+      color: #ffffff;
+    }
+    .btn:focus-visible, input:focus-visible, .id-chip:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .id-chip {
+      min-height: 36px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: none;
+      background: transparent;
+      color: var(--label-2);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.75rem;
       cursor: pointer;
     }
-    .btn-secondary {
-      background: var(--surface-elevated);
-      color: var(--text);
-      border: 1px solid var(--border-strong);
-      padding: 8px 14px;
-      min-height: 38px;
-      border-radius: 7px;
-      font-size: 13.5px;
-      font-weight: 500;
+    .id-chip:hover { background: var(--fill-2); }
+
+    .form-card {
+      background: var(--bg-cell);
+      border-radius: 22px;
+      padding: 20px 16px;
     }
-    .btn-secondary:hover { background: #222936; }
-    .btn-danger-ghost {
-      background: transparent;
-      color: var(--text-muted);
-      border: 1px solid transparent;
-      padding: 8px 12px;
-      min-height: 38px;
-      border-radius: 7px;
-      font-size: 13.5px;
-      font-weight: 500;
+    .form-intro {
+      margin: 0 0 16px;
+      font-size: 0.9375rem;
+      color: var(--label-2);
     }
-    .btn-danger-ghost:hover {
-      color: var(--danger);
-      background: var(--danger-soft);
-      border-color: rgba(251, 113, 133, 0.35);
-    }
-    .id-copy {
-      background: transparent;
-      border: 1px solid transparent;
-      color: var(--text-muted);
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 12px;
-      padding: 4px 7px;
-      border-radius: 5px;
-    }
-    .id-copy:hover {
-      color: var(--text-secondary);
-      border-color: var(--border);
-      background: var(--surface-elevated);
-    }
-    .connect-panel {
-      background: var(--surface);
-      border: 1px solid var(--border-strong);
-      border-radius: 12px;
-      padding: 20px;
-    }
-    .connect-header { margin-bottom: 16px; }
-    .connect-header h2 {
-      margin: 0 0 4px;
-      font-size: 16px;
-      font-weight: 600;
-      color: var(--text);
-    }
-    .connect-header p {
-      margin: 0;
-      font-size: 14px;
-      color: var(--text-secondary);
-    }
-    .form-grid {
+    .fields-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 14px;
+      gap: 12px;
       margin-bottom: 16px;
     }
     .field label {
       display: block;
-      font-size: 13px;
+      font-size: 0.8125rem;
       font-weight: 500;
-      color: var(--text-secondary);
+      color: var(--label-2);
       margin-bottom: 6px;
+      padding-left: 4px;
     }
     .field input {
       width: 100%;
-      min-height: 42px;
-      padding: 9px 12px;
-      background: var(--bg);
-      border: 1px solid var(--border-strong);
-      border-radius: 7px;
-      color: var(--text);
-      font-size: 14px;
+      min-height: 44px;
+      padding: 10px 14px;
+      border-radius: 14px;
+      border: none;
+      background: var(--fill-2);
+      color: var(--label);
       font-family: inherit;
-      outline: none;
+      font-size: 1rem;
+      line-height: 1.2;
     }
-    .field input::placeholder { color: var(--text-muted); }
-    .field input:focus { border-color: var(--accent); }
-    .form-actions {
+    .field input::placeholder { color: var(--placeholder); }
+    .form-footer {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
       flex-wrap: wrap;
     }
-    .form-hint {
-      font-size: 13px;
-      color: var(--text-muted);
+
+    dialog {
+      border: none;
+      border-radius: 22px;
+      background: var(--bg-cell);
+      color: var(--label);
+      padding: 20px;
+      width: calc(100% - 32px);
+      max-width: 390px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
     }
-    .btn-primary {
-      background: var(--accent);
-      color: var(--accent-ink);
-      border: 1px solid var(--accent);
-      padding: 10px 18px;
-      min-height: 42px;
-      border-radius: 7px;
-      font-size: 14px;
+    dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+    dialog h3 {
+      margin: 0 0 6px;
+      font-size: 1.0625rem;
       font-weight: 600;
     }
-    .btn-primary:hover { filter: brightness(1.06); }
-    .empty-card {
-      background: var(--surface);
-      border: 1px dashed var(--border-strong);
-      border-radius: 12px;
-      padding: 28px 20px;
-      text-align: center;
-      color: var(--text-secondary);
-      margin-bottom: 24px;
+    dialog p {
+      margin: 0 0 16px;
+      font-size: 0.9375rem;
+      color: var(--label-2);
     }
-    dialog {
-      background: var(--surface);
-      color: var(--text);
-      border: 1px solid var(--border-strong);
-      border-radius: 12px;
-      padding: 22px;
-      width: calc(100% - 32px);
-      max-width: 400px;
-    }
-    dialog::backdrop { background: rgba(0, 0, 0, 0.72); }
-    dialog h3 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
-    dialog p { margin: 0 0 16px; font-size: 14px; color: var(--text-secondary); }
     .dialog-actions {
       display: flex;
       justify-content: flex-end;
       gap: 10px;
       margin-top: 18px;
     }
+
     @media (max-width: 720px) {
-      .shell { padding: 20px 14px 48px; }
-      .status-strip { grid-template-columns: 1fr; }
-      .form-grid { grid-template-columns: 1fr; }
-      .devices-grid { grid-template-columns: 1fr; }
-      .btn-primary { width: 100%; }
+      .fields-grid { grid-template-columns: 1fr; }
+      .btn-prominent { width: 100%; }
     }
   </style>
 </head>
 <body>
-  <div class="shell">
-    <header class="header">
+  <header class="toolbar">
+    <div class="toolbar-inner">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-            <path d="M5 6.5C5 5.12 6.12 4 7.5 4H16.5C17.88 4 19 5.12 19 6.5V14.5C19 15.88 17.88 17 16.5 17H10.2L6.2 20V17H7.5C6.12 17 5 15.88 5 14.5V6.5Z" stroke="#14b8a6" stroke-width="1.75" stroke-linejoin="round"/>
-            <path d="M9 8.5L12 11.7L15 8.5" stroke="#f3f5f8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M12 11.7V14.2" stroke="#14b8a6" stroke-width="1.8" stroke-linecap="round"/>
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M5 6.5C5 5.12 6.12 4 7.5 4H16.5C17.88 4 19 5.12 19 6.5V14.5C19 15.88 17.88 17 16.5 17H10.2L6.2 20V17H7.5C6.12 17 5 15.88 5 14.5V6.5Z" stroke="#ffffff" stroke-width="1.9" stroke-linejoin="round"/>
+            <path d="M9 8.5L12 11.7L15 8.5M12 11.7V14.2" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </div>
-        <div>
-          <h1 class="brand-title">${escapeHtml(config.botName)} · WhaBots</h1>
-          <p class="brand-sub">Animation WhatsApp et jeux de groupe</p>
-        </div>
+        <span class="brand-name">${escapeHtml(config.botName)} · WhaBots</span>
       </div>
-      <div class="header-meta">Stockage : ${escapeHtml(storageLabel)}</div>
-    </header>
+      <span class="toolbar-meta">Stockage : ${escapeHtml(storageLabel)}</span>
+    </div>
+  </header>
 
-    <section class="status-strip" aria-label="État du service">
-      <div class="stat-box">
-        <div class="stat-label">État de ${escapeHtml(config.botName)}</div>
-        <div class="stat-value">
-          <span class="dot ${globalDotClass}"></span>
+  <main class="content">
+    <div class="page-header">
+      <h1 class="page-title">Console ${escapeHtml(config.botName)}</h1>
+      <p class="page-subtitle">Animation WhatsApp et 40 jeux de groupe</p>
+    </div>
+
+    ${authDenied ? '<div class="alert-banner" role="alert">Code d’accès refusé. Vérifiez votre code ou numéro administrateur.</div>' : ''}
+
+    <div class="list-header">
+      <span>Santé du service</span>
+    </div>
+    <section class="grouped-list" aria-label="État du service">
+      <div class="list-row">
+        <span class="row-label">État de ${escapeHtml(config.botName)}</span>
+        <span class="row-value">
+          <span class="status-dot dot-${globalTone}" aria-hidden="true"></span>
           ${escapeHtml(globalHealthText)}
-        </div>
+        </span>
       </div>
-      <div class="stat-box">
-        <div class="stat-label">Dernière réponse envoyée</div>
-        <div class="stat-value">${escapeHtml(latestTxAt ? formatRelativeTime(latestTxAt) : 'Aucune depuis le démarrage')}</div>
+      <div class="list-row">
+        <span class="row-label">Dernière réponse envoyée</span>
+        <span class="row-value">${escapeHtml(latestTxAt ? formatRelativeTime(latestTxAt) : 'Aucune depuis le démarrage')}</span>
       </div>
-      <div class="stat-box">
-        <div class="stat-label">Serveur démarré</div>
-        <div class="stat-value">${escapeHtml(serverStartedLabel)}</div>
+      <div class="list-row">
+        <span class="row-label">Serveur démarré</span>
+        <span class="row-value">${escapeHtml(serverStartedLabel)}</span>
       </div>
     </section>
 
-    ${authDenied ? '<div class="alert">Code d’accès refusé. Vérifiez votre code ou numéro administrateur.</div>' : ''}
-
-    <div class="section-head">
-      <h2 class="section-title">Appareils enregistrés</h2>
-      <span class="section-sub">${devices.length} / 5 maximum</span>
+    <div class="list-header">
+      <span>Appareils enregistrés</span>
+      <span>${devices.length} / 5</span>
     </div>
-
     ${
       devices.length > 0
-        ? `<div class="devices-grid">${cardsHtml.join('\n')}</div>`
-        : '<div class="empty-card">Aucun appareil configuré pour le moment. Utilisez le formulaire ci-dessous pour connecter votre WhatsApp.</div>'
+        ? `<section class="cards-stack" aria-label="Appareils">${cardsHtml.join('\n')}</section>`
+        : '<div class="card"><p class="footnote">Aucun appareil configuré. Utilisez le formulaire ci-dessous pour connecter votre WhatsApp.</p></div>'
     }
 
-    <section class="connect-panel" aria-labelledby="connect-title">
-      <div class="connect-header">
-        <h2 id="connect-title">Connecter un nouvel appareil</h2>
-        <p>Saisissez votre numéro WhatsApp pour recevoir un <strong>code d’appairage à 8 chiffres</strong> utilisable sur un seul téléphone, ou laissez ce champ vide pour utiliser un <strong>QR code</strong>.</p>
-      </div>
+    <div class="list-header">
+      <span>Connecter un nouvel appareil</span>
+    </div>
+    <section class="form-card" aria-label="Connecter un nouvel appareil">
+      <p class="form-intro">Saisissez votre numéro WhatsApp pour recevoir un <strong>code d’appairage à 8 chiffres</strong> sur un seul téléphone, ou laissez le champ vide pour générer un <strong>QR code</strong>.</p>
       <form method="POST" action="/sessions/add">
-        <div class="form-grid">
+        <div class="fields-grid">
           <div class="field">
             <label for="f-label">Nom de l’appareil</label>
             <input id="f-label" type="text" name="label" placeholder="Ex : Appareil 1" autocomplete="off" />
@@ -839,13 +908,13 @@ export function startStatusServer(sessionManager) {
             <input id="f-code" type="password" name="adminCode" placeholder="Code ou numéro admin" required autocomplete="current-password" />
           </div>
         </div>
-        <div class="form-actions">
-          <span class="form-hint">Ce numéro sert uniquement à générer le code d’appairage (format international sans <code>+</code>).</span>
-          <button type="submit" class="btn-primary">Connecter l’appareil</button>
+        <div class="form-footer">
+          <span class="footnote">Ce numéro sert à obtenir le code d’appairage (format international sans <code>+</code>).</span>
+          <button type="submit" class="btn btn-prominent">Connecter l’appareil</button>
         </div>
       </form>
     </section>
-  </div>
+  </main>
 
   <dialog id="confirm-dialog">
     <form method="POST" id="confirm-form">
@@ -856,8 +925,8 @@ export function startStatusServer(sessionManager) {
         <input id="confirm-code" type="password" name="adminCode" required />
       </div>
       <div class="dialog-actions">
-        <button type="button" class="btn-secondary" id="confirm-cancel">Annuler</button>
-        <button type="submit" class="btn-primary">Confirmer</button>
+        <button type="button" class="btn btn-tinted" id="confirm-cancel">Annuler</button>
+        <button type="submit" class="btn btn-prominent">Confirmer</button>
       </div>
     </form>
   </dialog>

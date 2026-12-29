@@ -93,7 +93,7 @@ export class NewGamesController {
     if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
 
     const countArg = args.find((a) => /^\d+$/.test(a));
-    const count = Math.min(15, Math.max(1, Number(countArg) || 5));
+    const count = Math.min(30, Math.max(1, Number(countArg) || 5));
 
     const items = this.gm.pickFreshItems(groupJid, BLIND_TEST_SONGS, count, (s) => s.id);
 
@@ -213,7 +213,7 @@ export class NewGamesController {
     if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
 
     const countArg = args.find((a) => /^\d+$/.test(a));
-    const count = Math.min(10, Math.max(1, Number(countArg) || 5));
+    const count = Math.min(30, Math.max(1, Number(countArg) || 5));
 
     const items = this.gm.pickFreshItems(groupJid, JUSTE_PRIX_ITEMS, count, (i) => i.id);
 

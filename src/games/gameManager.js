@@ -1023,7 +1023,7 @@ export class GameManager {
     for (const arg of args) {
       const clean = normalizeText(arg);
       if (/^\d+$/.test(clean)) {
-        roundCount = Math.min(20, Math.max(1, Number(clean)));
+        roundCount = Math.min(30, Math.max(1, Number(clean)));
       } else if (['mortsubite', 'ms', 'mort', 'suddendeath'].includes(clean)) {
         suddenDeath = true;
       } else if (QUIZ_CATEGORIES[clean] && customTopicParts.length === 0) {
@@ -1134,7 +1134,7 @@ export class GameManager {
     for (const arg of args) {
       const clean = normalizeText(arg);
       if (/^\d+$/.test(clean) && topicParts.length > 0) {
-        roundCount = Math.min(10, Math.max(1, Number(clean)));
+        roundCount = Math.min(30, Math.max(1, Number(clean)));
       } else if (['facile', 'normal', 'moyen', 'difficile'].includes(clean) && topicParts.length > 0) {
         difficulty = clean === 'moyen' ? 'normal' : clean;
       } else {
@@ -1203,7 +1203,7 @@ export class GameManager {
     const topicParts = [];
     for (const arg of args) {
       if (/^\d+$/.test(arg)) {
-        roundCount = Math.min(10, Math.max(1, Number(arg)));
+        roundCount = Math.min(30, Math.max(1, Number(arg)));
       } else {
         topicParts.push(arg);
       }
@@ -1259,7 +1259,7 @@ export class GameManager {
 
     let roundCount = 5;
     if (args[0] && /^\d+$/.test(args[0])) {
-      roundCount = Math.min(15, Math.max(1, Number(args[0])));
+      roundCount = Math.min(30, Math.max(1, Number(args[0])));
     }
 
     const words = this.pickFreshItems(groupJid, ANAGRAM_WORDS, roundCount, (w) => `ana-${w.word}`);
@@ -1306,7 +1306,7 @@ export class GameManager {
     for (const arg of args) {
       const clean = normalizeText(arg);
       if (/^\d+$/.test(clean)) {
-        roundCount = Math.min(15, Math.max(1, Number(clean)));
+        roundCount = Math.min(30, Math.max(1, Number(clean)));
       } else if (['facile', 'normal', 'moyen', 'difficile'].includes(clean)) {
         difficulty = clean === 'moyen' ? 'normal' : clean;
       }
@@ -1493,7 +1493,7 @@ export class GameManager {
 
     let roundCount = 7;
     if (args[0] && /^\d+$/.test(args[0])) {
-      roundCount = Math.min(20, Math.max(2, Number(args[0])));
+      roundCount = Math.min(30, Math.max(2, Number(args[0])));
     }
 
     const pool = NEVER_HAVE_I_EVER.map((text, idx) => ({ id: `jnj-${idx}`, text }));
@@ -1532,7 +1532,7 @@ export class GameManager {
 
     let roundCount = 6;
     if (args[0] && /^\d+$/.test(args[0])) {
-      roundCount = Math.min(15, Math.max(2, Number(args[0])));
+      roundCount = Math.min(30, Math.max(2, Number(args[0])));
     }
 
     const pool = MOST_LIKELY_TO.map((text, idx) => ({ id: `qui-${idx}`, text }));
@@ -1600,7 +1600,7 @@ export class GameManager {
 
     let roundCount = 5;
     if (args[0] && /^\d+$/.test(args[0])) {
-      roundCount = Math.min(15, Math.max(1, Number(args[0])));
+      roundCount = Math.min(30, Math.max(1, Number(args[0])));
     }
 
     const pool = WOULD_YOU_RATHER.map((item, idx) => ({ id: `tp-${idx}`, ...item }));
@@ -1988,7 +1988,7 @@ export class GameManager {
       return;
     }
     const countArg = args.find((a) => /^\d+$/.test(a));
-    const count = Math.min(15, Math.max(3, Number(countArg) || 6));
+    const count = Math.min(30, Math.max(3, Number(countArg) || 6));
     await this.ensureRecentQuestionsLoaded();
     const flagPool = FLAG_PROMPTS.map((text, idx) => ({ id: `flag-${idx}`, text }));
     const items = this.pickFreshItems(groupJid, flagPool, count, (x) => x.id).map((x) => x.text);

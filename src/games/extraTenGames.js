@@ -116,7 +116,7 @@ export class ExtraTenGamesController {
       minPlayers: 2,
       banner: `⚖️🔥 *LE PROCÈS HOT PRÉPARÉ !* (${rounds} manches)\nUn accusé, un dossier compromettant, et le groupe tranche : *Coupable* ou *Innocent* !`,
       extra: {
-        totalRounds: Math.min(Math.max(1, rounds), 6),
+        totalRounds: Math.min(Math.max(1, rounds), 30),
         currentRound: 0,
         phase: 'lobby', // 'voting'
         accused: null,
@@ -223,7 +223,7 @@ export class ExtraTenGamesController {
       minPlayers: 2,
       banner: `🌡️🔥 *THERMOMÈTRE DU DÉSIR PRÉPARÉ !* (${rounds} manches)\nUn joueur fixe en secret son niveau d'audace (1 à 10) en MP, les autres devinent !`,
       extra: {
-        totalRounds: Math.min(Math.max(1, rounds), 6),
+        totalRounds: Math.min(Math.max(1, rounds), 30),
         currentRound: 0,
         phase: 'lobby', // 'waiting_dm' | 'guessing'
         master: null,
@@ -770,7 +770,7 @@ export class ExtraTenGamesController {
     if (!(await this.gm.ensureGameAllowed(groupJid, 'paroles'))) return;
     if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
 
-    const count = Math.min(Math.max(1, rounds), PAROLES_BANK.length);
+    const count = Math.min(Math.max(1, rounds), Math.min(30, PAROLES_BANK.length));
     const items = this.gm.pickFreshItems(groupJid, PAROLES_BANK, count, (x) => x.id);
     const session = {
       type: 'paroles',

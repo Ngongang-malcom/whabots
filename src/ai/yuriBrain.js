@@ -6,6 +6,10 @@ import { shuffle } from '../utils/normalize.js';
 const MAX_HISTORY_TURNS = 12;
 const MAX_STORED_RELATIONSHIPS = 150;
 
+function isTransientFetchError(error) {
+  return error instanceof TypeError || ['AbortError', 'TimeoutError'].includes(error?.name);
+}
+
 const PERMANENT_RELATIONSHIPS = {
   '83056849326305@lid': {
     jid: '83056849326305@lid',
@@ -267,12 +271,24 @@ class YuriBrain {
       };
 
       for (let attempt = 0; attempt < 2; attempt++) {
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-          signal: AbortSignal.timeout(10000),
-        });
+        let res;
+        try {
+          res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(10000),
+          });
+        } catch (err) {
+          if (!isTransientFetchError(err)) throw err;
+          lastErr = err;
+          if (attempt === 0) {
+            await new Promise((r) => setTimeout(r, 500));
+            continue;
+          }
+          console.warn(`⚠️ Échec réseau Gemini (${model}) -> essai du modèle de secours…`);
+          break;
+        }
 
         if (res.ok) {
           const data = await res.json();
@@ -289,13 +305,16 @@ class YuriBrain {
 
         const errText = await res.text().catch(() => '');
         lastErr = new Error(`Gemini (${model}) HTTP ${res.status}: ${errText.slice(0, 180)}`);
-        if ((res.status === 503 || res.status === 429) && attempt === 0) {
-          await new Promise((r) => setTimeout(r, 1000));
-          continue;
-        }
-        // Si le modèle configuré sur Render est introuvable (404) ou invalide (400), bascule immédiatement sur le modèle suivant !
-        if (res.status === 404 || res.status === 400) {
+        if (res.status === 400 || res.status === 404) {
           console.warn(`⚠️ Modèle Gemini "${model}" rejeté (HTTP ${res.status}) -> bascule auto sur le fallback…`);
+          break;
+        }
+        if (res.status === 408 || res.status === 429 || res.status >= 500) {
+          if (attempt === 0) {
+            await new Promise((r) => setTimeout(r, 1000));
+            continue;
+          }
+          console.warn(`⚠️ Gemini (${model}) temporairement indisponible (HTTP ${res.status}) -> essai du modèle de secours…`);
           break;
         }
         throw lastErr;

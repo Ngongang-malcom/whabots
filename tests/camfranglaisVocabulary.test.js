@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { config } from '../src/config.js';
 import { buildCamfranglaisVocabularyContext } from '../src/data/camfranglaisVocabulary.js';
 import { yuriBrain } from '../src/ai/yuriBrain.js';
 
@@ -39,5 +40,48 @@ test('Une expression citée apporte son sens et son contexte à la réponse de Y
     yuriBrain.isEnabled = originalEnabled;
     yuriBrain.callGemini = originalCallGemini;
     yuriBrain.clearHistory('camfranglais-test@g.us');
+  }
+});
+
+test('Yuri essaie un modèle Gemini de secours après les erreurs temporaires du modèle principal', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalApiKey = config.geminiApiKey;
+  const originalModel = config.geminiModel;
+  const calledModels = [];
+  let primaryAttempts = 0;
+
+  globalThis.fetch = async (url) => {
+    const model = new URL(url).pathname.split('/models/')[1].split(':')[0];
+    calledModels.push(model);
+    if (model === 'gemini-test-primary' && primaryAttempts++ < 2) {
+      return {
+        ok: false,
+        status: 503,
+        text: async () => 'temporarily unavailable',
+      };
+    }
+
+    return {
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: 'Réponse de secours' }] } }],
+      }),
+    };
+  };
+  config.geminiApiKey = 'test-key';
+  config.geminiModel = 'gemini-test-primary';
+
+  try {
+    const reply = await yuriBrain.callGemini({
+      contents: [{ role: 'user', parts: [{ text: 'test' }] }],
+    });
+
+    assert.equal(reply, 'Réponse de secours');
+    assert.equal(primaryAttempts, 2);
+    assert.ok(calledModels.includes('gemini-2.5-flash-lite'));
+  } finally {
+    globalThis.fetch = originalFetch;
+    config.geminiApiKey = originalApiKey;
+    config.geminiModel = originalModel;
   }
 });

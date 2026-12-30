@@ -953,19 +953,33 @@ export class NewGamesController {
   // =========================================================================
   // 26. MOTS INTERDITS (!motsinterdits)
   // =========================================================================
-  async startTaboo(groupJid, groupName) {
+  // 26. MOTS INTERDITS (!motsinterdits [nb]) — MOT SECRET EN MP À L'ORATEUR
+  // =========================================================================
+  async startTaboo(groupJid, groupName, hostJid = '', hostName = 'Hôte', hostAltJid = '', countArg = '') {
     if (!(await this.gm.ensureGameAllowed(groupJid, 'motsinterdits'))) return;
     if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
 
-    const [item] = this.gm.pickFreshItems(groupJid, TABOO_WORDS, 1, (x) => x.id);
+    const requestedCount = Number.parseInt(countArg, 10);
+    const totalRounds = Number.isFinite(requestedCount) && requestedCount >= 1
+      ? Math.min(30, requestedCount)
+      : 5;
+    const items = this.gm.pickFreshItems(groupJid, TABOO_WORDS, totalRounds, (x) => x.id);
+    const cleanHost = String(hostJid || '').replace(/:\d+@/, '@');
+    const dmHost = String(hostAltJid || cleanHost || '').replace(/:\d+@/, '@');
+    const participants = cleanHost ? [{ jid: cleanHost, dmJid: dmHost, name: hostName }] : [];
+
     const session = {
       type: 'motsinterdits',
       status: 'waiting_ready',
       groupJid,
       groupName,
-      item,
-      itemIndex: 0,
-      items: [item],
+      minPlayers: 2,
+      participants,
+      turnIndex: 0,
+      currentIndex: 0,
+      items,
+      item: items[0],
+      describer: null,
       scores: new Map(),
       roundActive: false,
       startedAt: new Date(),
@@ -975,48 +989,156 @@ export class NewGamesController {
     };
     await this.gm.enterReadyLobby(
       session,
-      `🚫 *MOTS INTERDITS PRÉPARÉ !*\nFais deviner le mot sans prononcer les mots interdits.`
+      `🚫 *MOTS INTERDITS PRÉPARÉ !* (${items.length} manches)\n` +
+        `Yuri envoie le *mot secret + les 3 mots interdits en MP* à l'orateur du tour, et le groupe doit deviner !\n\n` +
+        `👥 *Inscrit (1/2 min) :* ${cleanHost ? mentionTag(cleanHost) : ''}\n` +
+        `👉 Tapez *\`moi\`* pour rejoindre, puis *\`prêt\`* pour démarrer !`,
+      cleanHost ? [cleanHost] : []
     );
   }
 
   async sendTabooRound(session) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+    this.gm.clearTimers(session);
+
+    if (session.currentIndex >= session.items.length || session.participants.length < 2) {
+      await this.gm.finishGame(session.groupJid);
+      return;
+    }
+
+    const item = session.items[session.currentIndex];
+    const describer = session.participants[session.turnIndex % session.participants.length];
+    session.item = item;
+    session.describer = describer;
     session.roundActive = true;
-    this.gm.resetInactivityTimer(session, 300);
+
+    const roundNum = session.currentIndex + 1;
+    const total = session.items.length;
+
+    // Envoi STRICTEMENT EN MP à l'orateur (JAMAIS dans le groupe !)
+    const targetDm = describer.dmJid || describer.jid;
+    await this.gm.sendMessage(
+      targetDm,
+      `🚫 *MOTS INTERDITS — C'EST TON TOUR !* (Manche ${roundNum}/${total})\n\n` +
+        `🎯 *Mot secret à faire deviner :* *${item.word}*\n` +
+        `📂 Catégorie : *${item.category}*\n` +
+        `⛔ *Mots INTERDITS :* ${item.forbidden.map((w) => `*${w}*`).join(', ')}\n\n` +
+        `👉 Retourne dans le groupe *${session.groupName}* et décris le mot sans jamais écrire le mot secret ni les mots interdits !`
+    );
+
+    // Annonce dans le groupe SANS révéler le mot ni les mots interdits
     await this.gm.sendMessage(
       session.groupJid,
-      `🚫 *MOTS INTERDITS*\n\n` +
-        `🎯 Fais deviner : *${session.item.word}*\n` +
-        `⛔ Interdits : ${session.item.forbidden.map((w) => `*${w}*`).join(', ')}\n\n` +
-        `Le premier joueur qui envoie *« trouvé ${session.item.word} »* gagne 2 pts.`
+      `🚫 *MOTS INTERDITS — Manche ${roundNum}/${total}*\n\n` +
+        `🎙️ Orateur : ${mentionTag(describer.jid)} _(mot secret envoyé en MP ! 📩)_\n` +
+        `📂 Catégorie : *${item.category}*\n\n` +
+        `👉 ${mentionTag(describer.jid)}, donne tes indices ici ! Les autres, écrivez directement le mot pour deviner (*+2 pts* devineur, *+1 pt* orateur • ⏳ 60s) !`,
+      [describer.jid]
     );
+
+    session.roundTimer = setTimeout(async () => {
+      if (!session.roundActive) return;
+      session.roundActive = false;
+      await this.gm.sendMessage(
+        session.groupJid,
+        `⏰ *Temps écoulé !* Le mot secret était : *${item.word}* (mots interdits : ${item.forbidden.join(', ')}).`
+      );
+      await this.advanceTabooRound(session);
+    }, 60 * 1000);
+  }
+
+  async advanceTabooRound(session) {
+    session.currentIndex += 1;
+    session.turnIndex += 1;
+    if (session.currentIndex >= session.items.length) {
+      session.nextRoundTimer = setTimeout(() => this.gm.finishGame(session.groupJid), 1500);
+    } else {
+      session.nextRoundTimer = setTimeout(() => this.sendTabooRound(session), 2200);
+    }
   }
 
   async handleTabooGuess(session, playerJid, playerName, text, messageKey) {
+    if (!session.roundActive || !session.item || !session.describer) return false;
+    const clean = String(playerJid || '').replace(/:\d+@/, '@');
     const norm = normalizeText(text);
-    if (!norm.includes(normalizeText(session.item.word))) return false;
-    if (!norm.includes('trouve') && !norm.includes('trouvé')) return false;
+    if (!norm) return false;
+
+    const padded = ` ${norm} `;
+    const secretNorm = normalizeText(session.item.word);
+
+    // 1. Si c'est l'ORATEUR qui parle : vérifier qu'il ne dit ni le mot secret ni un mot interdit !
+    if (clean === session.describer.jid) {
+      const forbiddenList = [session.item.word, ...session.item.forbidden];
+      const violated = forbiddenList.find((w) => {
+        const fw = normalizeText(w);
+        return fw && (padded.includes(` ${fw} `) || norm === fw);
+      });
+      if (violated) {
+        session.roundActive = false;
+        this.gm.clearTimers(session);
+        await this.gm.reactMessage(session.groupJid, messageKey, '🚨');
+        await this.gm.sendMessage(
+          session.groupJid,
+          `🚨 *FAUTE !* ${mentionTag(clean)} a prononcé le mot interdit *« ${violated} »* !\n` +
+            `Le mot à deviner était : *${session.item.word}*. Manche perdue !`,
+          [clean]
+        );
+        await this.advanceTabooRound(session);
+        return true;
+      }
+      // Indice propre donné par l'orateur -> on laisse passer
+      return false;
+    }
+
+    // 2. Si c'est un AUTRE joueur qui devine : accepte le mot directement (ou "trouvé <mot>")
+    const stripped = norm.replace(/^(trouve|c est|le|la|l|un|une|des)\s+/i, '').trim();
+    const matched =
+      isAnswerMatch(stripped, [session.item.word]) ||
+      isAnswerMatch(text, [session.item.word]) ||
+      padded.includes(` ${secretNorm} `);
+    if (!matched) return false;
 
     session.roundActive = false;
     this.gm.clearTimers(session);
     await this.gm.reactMessage(session.groupJid, messageKey, '✅');
-    const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
-    prev.points += 2;
-    prev.correct += 1;
-    session.scores.set(playerJid, prev);
-    await scoreRepository.recordCorrectAnswer({
-      groupJid: session.groupJid,
-      groupName: session.groupName,
-      playerJid,
-      playerName,
-      gameType: 'motsinterdits',
-      points: 2,
-    });
+
+    const prevGuesser = session.scores.get(clean) || { name: playerName, points: 0, correct: 0 };
+    prevGuesser.points += 2;
+    prevGuesser.correct += 1;
+    session.scores.set(clean, prevGuesser);
+
+    const descJid = session.describer.jid;
+    const prevDesc = session.scores.get(descJid) || { name: session.describer.name, points: 0, correct: 0 };
+    prevDesc.points += 1;
+    prevDesc.correct += 1;
+    session.scores.set(descJid, prevDesc);
+
+    await Promise.all([
+      scoreRepository.recordCorrectAnswer({
+        groupJid: session.groupJid,
+        groupName: session.groupName,
+        playerJid: clean,
+        playerName,
+        gameType: 'motsinterdits',
+        points: 2,
+      }),
+      scoreRepository.recordCorrectAnswer({
+        groupJid: session.groupJid,
+        groupName: session.groupName,
+        playerJid: descJid,
+        playerName: session.describer.name,
+        gameType: 'motsinterdits',
+        points: 1,
+      }),
+    ]);
+
     await this.gm.sendMessage(
       session.groupJid,
-      `🚫🎉 *Réussi ${mentionTag(playerJid)} !* Le mot était *${session.item.word}*. (*+2 pts*)`,
-      [playerJid]
+      `🚫✅ *TROUVÉ par ${mentionTag(clean)} !* Le mot secret était *${session.item.word}* !\n` +
+        `🏆 *+2 pts* pour ${mentionTag(clean)} • *+1 pt* pour l'orateur ${mentionTag(descJid)} !`,
+      [clean, descJid]
     );
-    await this.gm.finishGame(session.groupJid);
+    await this.advanceTabooRound(session);
     return true;
   }
 

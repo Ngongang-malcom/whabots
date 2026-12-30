@@ -2165,4 +2165,22 @@ test('Commande !quitter : un joueur quitte une partie en cours sans arrêter le 
   assert.equal(emSession.currentIndex, 1);
   assert.equal(emSession.scores.get(p1)?.points, 2);
   await gameManager.stopGame(groupJid);
+
+  // 4. Mots Interdits (#26) : mot secret envoyé STRICTEMENT en MP à l'orateur, jamais dans le groupe !
+  const beforeTabooLen = sent.length;
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p1, senderName: 'Alice', text: '!motsinterdits 2', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p2, senderName: 'Bob', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p1, senderName: 'Alice', text: 'pret', gameManager, sendMessage });
+  const tabooSession = gameManager.sessions.get(groupJid);
+  assert.equal(tabooSession?.type, 'motsinterdits');
+  const dmMsgs = sent.slice(beforeTabooLen).filter((m) => m.jid === p1);
+  const groupMsgs = sent.slice(beforeTabooLen).filter((m) => m.jid === groupJid);
+  assert.ok(dmMsgs.some((m) => m.text.includes(tabooSession.item.word)), 'Le mot secret doit être envoyé en MP à l’orateur');
+  assert.ok(!groupMsgs.some((m) => m.text.includes(tabooSession.item.word)), 'Le mot secret ne doit JAMAIS être affiché dans le groupe');
+
+  // Bob devine directement le mot -> +2 pts Bob, +1 pt Alice (orateur)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p2, senderName: 'Bob', text: tabooSession.item.word, gameManager, sendMessage });
+  assert.equal(tabooSession.scores.get(p2)?.points, 2);
+  assert.equal(tabooSession.scores.get(p1)?.points, 1);
+  await gameManager.stopGame(groupJid);
 });

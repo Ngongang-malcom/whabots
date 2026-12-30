@@ -237,9 +237,9 @@ export const GAME_RULES = {
   motsinterdits: {
     title: '🚫 MOTS INTERDITS',
     rules: [
-      'Yuri affiche un mot à faire deviner et trois mots interdits.',
-      'Évite absolument les mots interdits dans tes indices.',
-      'Le premier joueur qui publie `trouvé <mot>` gagne *+2 pts*.',
+      'Il faut *au moins 2 joueurs* inscrits (`moi`) avant de taper `prêt` (5 manches par défaut, jusqu’à 30 avec `!motsinterdits 10`).',
+      'Yuri envoie le *mot secret + 3 mots interdits en MP* à l’orateur du tour (jamais dans le groupe).',
+      'L’orateur donne des indices dans le groupe sans prononcer de mot interdit : le premier qui devine gagne *+2 pts* et l’orateur *+1 pt* !',
     ],
   },
   emojimystere: {

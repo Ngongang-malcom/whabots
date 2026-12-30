@@ -1832,7 +1832,7 @@ export async function handleIncomingMessage({
       case 'motsinterdits':
       case 'mots':
       case 'taboo':
-        await gameManager.newGames.startTaboo(chatJid, groupName);
+        await gameManager.newGames.startTaboo(chatJid, groupName, senderJid, senderName, senderAltJid, args[0]);
         return;
 
       case 'emojimystere':

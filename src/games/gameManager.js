@@ -101,6 +101,7 @@ const LOBBY_GAME_TYPES = new Set([
   'loupgarou',
   'infiltre',
   'cadavre',
+  'motsinterdits',
   'confession',
   'bouteille',
   'compatibilite',
@@ -4089,6 +4090,14 @@ export class GameManager {
       return;
     }
 
+    if (session.type === 'motsinterdits' && session.item) {
+      await this.sendMessage(
+        groupJid,
+        `ℹ️ Pas d'indice automatique dans *Mots Interdits* : c'est à l'orateur de vous faire deviner !`
+      );
+      return;
+    }
+
     if (session.type === 'emojimystere' && session.item) {
       if (session.hintUsed) {
         await this.sendMessage(groupJid, '💡 L’indice de cette énigme a déjà été donné.');
@@ -4204,6 +4213,14 @@ export class GameManager {
 
     if (['jenaijamais', 'quiest', 'tupreferes'].includes(session.type)) {
       await this.resolvePartyVoteRound(session);
+      return;
+    }
+
+    if (session.type === 'motsinterdits' && session.item) {
+      session.roundActive = false;
+      this.clearTimers(session);
+      await this.sendMessage(groupJid, `⏭️ Manche passée ! Le mot secret était : *${session.item.word}*`);
+      await this.newGames.advanceTabooRound(session);
       return;
     }
 

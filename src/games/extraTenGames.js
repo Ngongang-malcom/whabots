@@ -647,6 +647,8 @@ export class ExtraTenGamesController {
     );
 
     session.roundTimer = setTimeout(async () => {
+      if (!session.roundActive || this.gm.sessions.get(session.groupJid) !== session) return;
+      session.roundActive = false;
       session.alive.splice(session.turnIndex, 1);
       await this.gm.sendMessage(
         session.groupJid,
@@ -739,6 +741,8 @@ export class ExtraTenGamesController {
     );
 
     session.roundTimer = setTimeout(async () => {
+      if (!session.roundActive || this.gm.sessions.get(session.groupJid) !== session) return;
+      session.roundActive = false;
       session.alive.splice(session.turnIndex, 1);
       await this.gm.sendMessage(
         session.groupJid,
@@ -937,6 +941,8 @@ export class ExtraTenGamesController {
     );
 
     session.roundTimer = setTimeout(async () => {
+      if (!session.roundActive || this.gm.sessions.get(session.groupJid) !== session) return;
+      session.roundActive = false;
       const dice = session.diceMap.get(current.jid) || [];
       dice.pop();
       session.diceMap.set(current.jid, dice);

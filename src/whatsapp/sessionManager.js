@@ -446,6 +446,7 @@ export class SessionManager {
         }
         runtime.lastTxAt = Date.now();
         this.logEvent(`[${runtime.label}] TX OK -> ${jid}`);
+        return sent;
       } catch (err) {
         runtime.lastTxErrAt = Date.now();
         runtime.lastTxErrMsg = String(err?.message || err).slice(0, 80);
@@ -540,10 +541,21 @@ export class SessionManager {
       }
     };
 
+    const deleteMessage = async (jid, messageKey) => {
+      if (!messageKey) return false;
+      try {
+        await sock.sendMessage(jid, { delete: messageKey });
+        return true;
+      } catch (err) {
+        console.warn(`[${runtime.label}] Erreur suppression message:`, err?.message || err);
+        return false;
+      }
+    };
+
     if (!runtime.gameManager) {
-      runtime.gameManager = new GameManager(sendMessage, reactMessage, sendSticker);
+      runtime.gameManager = new GameManager(sendMessage, reactMessage, sendSticker, deleteMessage);
     } else {
-      runtime.gameManager.setTransport(sendMessage, reactMessage, sendSticker);
+      runtime.gameManager.setTransport(sendMessage, reactMessage, sendSticker, deleteMessage);
     }
     const gameManager = runtime.gameManager;
 

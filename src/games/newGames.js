@@ -1357,21 +1357,31 @@ export class NewGamesController {
 
   async sendMemoryRound(session) {
     session.roundActive = true;
-    await this.gm.sendMessage(
+    session.collectingAnswer = false;
+    const seqMsg = await this.gm.sendMessage(
       session.groupJid,
-      `🧠 *MÉMOIRE EXPRESS*\n\nRetenez dans l’ordre :\n${session.sequence.join('  ')}\n\n⏳ Vous avez 12 secondes !`
+      `🧠 *MÉMOIRE EXPRESS*\n\nRetenez dans l’ordre :\n${session.sequence.join('  ')}\n\n⏳ Vous avez *12 secondes* avant suppression !`
     );
+    session.sequenceMessageKey = seqMsg?.key || null;
+
     session.roundTimer = setTimeout(async () => {
       if (!session.roundActive) return;
+      if (session.sequenceMessageKey) {
+        await this.gm.deleteMessage(session.groupJid, session.sequenceMessageKey).catch(() => {});
+        session.sequenceMessageKey = null;
+      }
       await this.gm.sendMessage(
         session.groupJid,
-        `🧠 La suite était cachée. Envoyez-la exactement dans l’ordre en utilisant uniquement les emojis ! (45s)`
+        `🧠 *La suite a été supprimée !* Envoyez-la exactement dans l’ordre en utilisant uniquement les emojis ! (⏳ 45s)`
       );
       session.collectingAnswer = true;
       session.roundTimer = setTimeout(async () => {
         if (!session.roundActive) return;
         session.roundActive = false;
-        await this.gm.sendMessage(session.groupJid, `⏰ Personne n’a reproduit la suite !`);
+        await this.gm.sendMessage(
+          session.groupJid,
+          `⏰ Personne n’a reproduit la suite ! C’était : ${session.sequence.join('  ')}`
+        );
         await this.gm.finishGame(session.groupJid);
       }, 45 * 1000);
     }, 12 * 1000);

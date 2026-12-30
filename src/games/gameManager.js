@@ -433,10 +433,11 @@ function buildDynamicQuizHint(item) {
 }
 
 export class GameManager {
-  constructor(sendMessage, reactMessage = async () => {}, sendSticker = async () => {}) {
+  constructor(sendMessage, reactMessage = async () => {}, sendSticker = async () => {}, deleteMessage = async () => false) {
     this.sendMessage = sendMessage;
     this.reactMessage = reactMessage;
     this.sendSticker = sendSticker;
+    this.deleteMessage = deleteMessage;
     this.sessions = new Map();
     this.dailyChallengeSessions = new Map();
     this.recentIdsByGroup = new Map();
@@ -515,10 +516,11 @@ export class GameManager {
   /**
    * Met à jour les fonctions d'envoi après une reconnexion WhatsApp sans perdre les parties en cours.
    */
-  setTransport(sendMessage, reactMessage = async () => {}, sendSticker = async () => {}) {
+  setTransport(sendMessage, reactMessage = async () => {}, sendSticker = async () => {}, deleteMessage = async () => false) {
     this.sendMessage = sendMessage;
     this.reactMessage = reactMessage;
     this.sendSticker = sendSticker;
+    this.deleteMessage = deleteMessage;
   }
 
   async sendMoodSticker(groupJid, category, { force = false } = {}) {

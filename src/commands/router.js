@@ -244,7 +244,7 @@ function buildHelpMessages(filterRaw = '') {
     `• \`${p}23\` 🏆 *Champion* (\`${p}qpc\`) — 4 manches de plus en plus dures.\n` +
     `• \`${p}24\` 🟩 *Motus* (\`${p}motus\`) — Trouve le mot caché en 6 essais.\n` +
     `• \`${p}26\` 🚫 *Mots Interdits* (\`${p}motsinterdits\`) — Fais deviner un mot sans dire les mots interdits.\n` +
-    `• \`${p}27\` 😎 *Emoji Mystère* (\`${p}emojimystere\`) — Devine ce que veulent dire les emojis.\n` +
+    `• \`${p}27\` 😎 *Emoji Mystère* (\`${p}emojimystere\`) — Devine ce que veulent dire les emojis _(ex: \`${p}emojimystere 8\` pour 8 manches)_.\n` +
     `• \`${p}29\` 🧠 *Mémoire* (\`${p}memoire\`) — Retiens les emojis puis réécris-les dans l'ordre.\n` +
     `• \`${p}30\` 🎭 *2 Vérités, 1 Mensonge* (\`${p}2verites\`) — Trouve la seule phrase fausse.\n` +
     `• \`${p}34\` 🗺️ *Baccalauréat* (\`${p}bac\`) — Trouve 3 mots par la même lettre _(ex: \`${p}bac 5\` pour 5 manches)_.\n` +
@@ -1838,7 +1838,7 @@ export async function handleIncomingMessage({
       case 'emojimystere':
       case 'emojimystère':
       case 'emoji':
-        await gameManager.newGames.startEmojiMystery(chatJid, groupName);
+        await gameManager.newGames.startEmojiMystery(chatJid, groupName, args[0]);
         return;
 
       case 'cadavre':

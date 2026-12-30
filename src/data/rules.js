@@ -245,9 +245,9 @@ export const GAME_RULES = {
   emojimystere: {
     title: '🧩 EMOJI MYSTÈRE',
     rules: [
-      'Yuri affiche une suite d’emojis représentant un film, un artiste ou une situation.',
-      'Écris directement ta réponse dans le groupe pendant 35 secondes.',
-      'Le premier joueur qui trouve gagne *+2 pts*.',
+      'Yuri affiche une suite d’emojis représentant un film, une série, un artiste, un pays ou un plat (5 manches par défaut, jusqu’à 30 avec `!emojimystere 10`).',
+      'Écris directement ta réponse dans le groupe pendant 45 secondes (tape `!indice` si tu bloques ou `!skip` pour passer).',
+      'Le premier joueur qui trouve gagne *+2 pts* et on passe automatiquement à la manche suivante !',
     ],
   },
   cadavre: {

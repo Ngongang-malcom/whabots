@@ -1021,20 +1021,22 @@ export class NewGamesController {
   }
 
   // =========================================================================
-  // 27. EMOJI MYSTERE (!emojimystere)
+  // 27. EMOJI MYSTERE (!emojimystere [nb]) — MULTI-MANCHES + INDICES + SKIP
   // =========================================================================
-  async startEmojiMystery(groupJid, groupName) {
+  async startEmojiMystery(groupJid, groupName, countArg = 5) {
     if (!(await this.gm.ensureGameAllowed(groupJid, 'emojimystere'))) return;
     if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
 
-    const [item] = this.gm.pickFreshItems(groupJid, EMOJI_MYSTERY_ITEMS, 1, (x) => x.id);
+    const count = Math.min(30, Math.max(1, Number.parseInt(countArg, 10) || 5));
+    const items = this.gm.pickFreshItems(groupJid, EMOJI_MYSTERY_ITEMS, count, (x) => x.id);
     const session = {
       type: 'emojimystere',
       status: 'waiting_ready',
       groupJid,
       groupName,
-      item,
-      items: [item],
+      items,
+      currentIndex: 0,
+      item: items[0],
       scores: new Map(),
       roundActive: false,
       startedAt: new Date(),
@@ -1042,26 +1044,70 @@ export class NewGamesController {
       hintTimer: null,
       nextRoundTimer: null,
     };
-    await this.gm.enterReadyLobby(session, `🧩 *EMOJI MYSTÈRE PRÉPARÉ !*`);
+    await this.gm.enterReadyLobby(
+      session,
+      `🧩 *EMOJI MYSTÈRE PRÉPARÉ !*\n🔢 Manches : *${items.length}* | ⏱️ Temps : *45s / énigme*`
+    );
   }
 
   async sendEmojiMysteryRound(session) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+    this.gm.clearTimers(session);
+
+    if (session.currentIndex >= session.items.length) {
+      await this.gm.finishGame(session.groupJid);
+      return;
+    }
+
+    const item = session.items[session.currentIndex];
+    session.item = item;
     session.roundActive = true;
     session.roundStartedAt = Date.now();
+    session.hintUsed = false;
+
+    const roundNum = session.currentIndex + 1;
+    const total = session.items.length;
+
     await this.gm.sendMessage(
       session.groupJid,
-      `🧩 *EMOJI MYSTÈRE*\n\n${session.item.emojis}\n\nCatégorie : *${session.item.category}*\n⏳ Tu as 45 secondes !`
+      `🧩 *EMOJI MYSTÈRE — Manche ${roundNum}/${total}*\n\n` +
+        `${item.emojis}\n\n` +
+        `📂 Catégorie : *${item.category}*\n` +
+        `⏳ Tu as *45 secondes* ! _(Tape \`${config.prefix}indice\` si tu bloques)_`
     );
+
     session.roundTimer = setTimeout(async () => {
       if (!session.roundActive) return;
       session.roundActive = false;
-      await this.gm.sendMessage(session.groupJid, `⏰ Temps écoulé ! C’était : *${session.item.answer}*`);
-      await this.gm.finishGame(session.groupJid);
+      await this.gm.sendMessage(
+        session.groupJid,
+        `⏰ *Temps écoulé !* C’était : *${item.answer}*`
+      );
+      await this.advanceEmojiMystery(session);
     }, 45 * 1000);
   }
 
+  async advanceEmojiMystery(session) {
+    session.currentIndex += 1;
+    if (session.currentIndex >= session.items.length) {
+      session.nextRoundTimer = setTimeout(() => this.gm.finishGame(session.groupJid), 1500);
+    } else {
+      session.nextRoundTimer = setTimeout(() => this.sendEmojiMysteryRound(session), 2200);
+    }
+  }
+
   async handleEmojiMysteryGuess(session, playerJid, playerName, text, messageKey) {
-    if (!isAnswerMatch(text, session.item.answers)) return false;
+    if (!session.roundActive || !session.item) return false;
+    const trimmed = String(text || '').trim();
+    if (!trimmed) return false;
+
+    if (!isAnswerMatch(trimmed, session.item.answers)) {
+      if (trimmed.length <= 45) {
+        await this.gm.reactMessage(session.groupJid, messageKey, '❌');
+      }
+      return false;
+    }
+
     session.roundActive = false;
     this.gm.clearTimers(session);
     await this.gm.reactMessage(session.groupJid, messageKey, '✅');
@@ -1079,10 +1125,10 @@ export class NewGamesController {
     });
     await this.gm.sendMessage(
       session.groupJid,
-      `🧩✅ *Trouvé ${mentionTag(playerJid)} !* C’était *${session.item.answer}*. (*+2 pts*)`,
+      `🧩✅ *Trouvé ${mentionTag(playerJid)} !* C’était *${session.item.answer}* (*+2 pts* — Total : ${prev.points} pts).`,
       [playerJid]
     );
-    await this.gm.finishGame(session.groupJid);
+    await this.advanceEmojiMystery(session);
     return true;
   }
 

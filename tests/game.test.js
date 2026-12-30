@@ -2151,4 +2151,18 @@ test('Commande !quitter : un joueur quitte une partie en cours sans arrêter le 
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p2, senderName: 'Bob', text: '!quitter', gameManager, sendMessage });
   assert.equal(gameManager.sessions.get(groupJid)?.type, 'quiz');
   await gameManager.stopGame(groupJid);
+
+  // 3. Emoji Mystère (#27) multi-manches (!27 2) + !indice + bonne réponse + !skip
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p1, senderName: 'Alice', text: '!27 2', gameManager, sendMessage });
+  const emSession = gameManager.sessions.get(groupJid);
+  assert.equal(emSession?.type, 'emojimystere');
+  assert.equal(emSession.items.length, 2);
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p1, senderName: 'Alice', text: 'pret', gameManager, sendMessage });
+  assert.equal(emSession.roundActive, true);
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p1, senderName: 'Alice', text: '!indice', gameManager, sendMessage });
+  assert.ok(sent.at(-1).text.includes('Indice Emoji Mystère'));
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p1, senderName: 'Alice', text: emSession.item.answer, gameManager, sendMessage });
+  assert.equal(emSession.currentIndex, 1);
+  assert.equal(emSession.scores.get(p1)?.points, 2);
+  await gameManager.stopGame(groupJid);
 });

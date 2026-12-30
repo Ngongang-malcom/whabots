@@ -4089,6 +4089,20 @@ export class GameManager {
       return;
     }
 
+    if (session.type === 'emojimystere' && session.item) {
+      if (session.hintUsed) {
+        await this.sendMessage(groupJid, '💡 L’indice de cette énigme a déjà été donné.');
+        return;
+      }
+      session.hintUsed = true;
+      const firstLetter = session.item.answer.trim()[0] || '?';
+      const hintLine = session.item.hint
+        ? `💡 *Indice Emoji Mystère :* ${session.item.hint}\n🔤 Commence par *${firstLetter}* (${session.item.answer.length} caractères).`
+        : `💡 *Indice Emoji Mystère :* Catégorie *${session.item.category}*, commence par *${firstLetter}* (${session.item.answer.length} caractères).`;
+      await this.sendMessage(groupJid, hintLine);
+      return;
+    }
+
     const item = session.items[session.currentIndex];
     if (session.type === 'quiz') {
       if (session.hintsUsedThisRound >= 1) {
@@ -4190,6 +4204,14 @@ export class GameManager {
 
     if (['jenaijamais', 'quiest', 'tupreferes'].includes(session.type)) {
       await this.resolvePartyVoteRound(session);
+      return;
+    }
+
+    if (session.type === 'emojimystere' && session.item) {
+      session.roundActive = false;
+      this.clearTimers(session);
+      await this.sendMessage(groupJid, `⏭️ Énigme passée ! C’était : *${session.item.answer}*`);
+      await this.newGames.advanceEmojiMystery(session);
       return;
     }
 

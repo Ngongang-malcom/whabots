@@ -4234,6 +4234,19 @@ export class GameManager {
       return;
     }
 
+    if (session.type === 'memoire') {
+      session.roundActive = false;
+      session.collectingAnswer = false;
+      this.clearTimers(session);
+      if (session.sequenceMessageKey) {
+        await this.deleteMessage(groupJid, session.sequenceMessageKey).catch(() => {});
+        session.sequenceMessageKey = null;
+      }
+      await this.sendMessage(groupJid, `⏭️ Manche passée ! La suite était : ${(session.sequence || []).join('  ')}`);
+      await this.newGames.advanceMemoryRound(session);
+      return;
+    }
+
     if (session.type === 'morpion') {
       await this.stopGame(groupJid);
       return;

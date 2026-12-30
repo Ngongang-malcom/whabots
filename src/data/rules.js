@@ -262,9 +262,9 @@ export const GAME_RULES = {
   memoire: {
     title: '🧠 MÉMOIRE EXPRESS',
     rules: [
-      'Yuri affiche une suite d’emojis pendant 12 secondes.',
-      'Reproduis ensuite exactement la même suite sans espaces.',
-      'Le premier joueur qui réussit gagne *+2 pts*.',
+      '5 manches par défaut (jusqu’à 30 avec `!memoire 10`) : Yuri affiche une suite d’emojis pendant 12 secondes puis la supprime automatiquement !',
+      'Reproduis ensuite exactement la même suite dans l’ordre (⏳ 45s).',
+      'Le premier joueur qui réussit gagne *+2 pts* et on passe à la manche suivante.',
     ],
   },
   '2verites': {

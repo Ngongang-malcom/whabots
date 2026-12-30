@@ -245,7 +245,7 @@ function buildHelpMessages(filterRaw = '') {
     `• \`${p}24\` 🟩 *Motus* (\`${p}motus\`) — Trouve le mot caché en 6 essais.\n` +
     `• \`${p}26\` 🚫 *Mots Interdits* (\`${p}motsinterdits\`) — Fais deviner un mot sans dire les mots interdits.\n` +
     `• \`${p}27\` 😎 *Emoji Mystère* (\`${p}emojimystere\`) — Devine ce que veulent dire les emojis _(ex: \`${p}emojimystere 8\` pour 8 manches)_.\n` +
-    `• \`${p}29\` 🧠 *Mémoire* (\`${p}memoire\`) — Retiens les emojis puis réécris-les dans l'ordre.\n` +
+    `• \`${p}29\` 🧠 *Mémoire* (\`${p}memoire\`) — Retiens les emojis avant suppression _(ex: \`${p}memoire 8\` pour 8 manches)_.\n` +
     `• \`${p}30\` 🎭 *2 Vérités, 1 Mensonge* (\`${p}2verites\`) — Trouve la seule phrase fausse.\n` +
     `• \`${p}34\` 🗺️ *Baccalauréat* (\`${p}bac\`) — Trouve 3 mots par la même lettre _(ex: \`${p}bac 5\` pour 5 manches)_.\n` +
     `• \`${p}35\` 🔗 *Chaîne de Mots* (\`${p}chaine\`) — Ton mot commence par la dernière lettre du précédent.\n` +
@@ -1849,7 +1849,7 @@ export async function handleIncomingMessage({
       case 'memoire':
       case 'mémoire':
       case 'memory':
-        await gameManager.newGames.startMemory(chatJid, groupName);
+        await gameManager.newGames.startMemory(chatJid, groupName, args[0]);
         return;
 
       case '2verites':

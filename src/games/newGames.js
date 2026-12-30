@@ -1332,19 +1332,25 @@ export class NewGamesController {
   }
 
   // =========================================================================
-  // 29. MEMOIRE EXPRESS (!memoire)
+  // 29. MEMOIRE EXPRESS (!memoire [nb]) — MULTI-MANCHES + SUPPRESSION AUTO
   // =========================================================================
-  async startMemory(groupJid, groupName) {
+  async startMemory(groupJid, groupName, countArg = 5) {
     if (!(await this.gm.ensureGameAllowed(groupJid, 'memoire'))) return;
     if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
-    const sequence = MEMORY_EMOJIS[Math.floor(Math.random() * MEMORY_EMOJIS.length)];
+
+    const count = Math.min(30, Math.max(1, Number.parseInt(countArg, 10) || 5));
+    const sequences = this.gm.pickFreshItems(groupJid, MEMORY_EMOJIS, count, (seq, i) => `mem:${i}:${seq.join('')}`);
+    const items = sequences.map((sequence, idx) => ({ id: `memory-${idx + 1}`, sequence }));
     const session = {
       type: 'memoire',
       status: 'waiting_ready',
       groupJid,
       groupName,
-      sequence,
-      items: [{ id: 'memory-1', sequence }],
+      items,
+      currentIndex: 0,
+      sequence: items[0].sequence,
+      sequenceMessageKey: null,
+      collectingAnswer: false,
       scores: new Map(),
       roundActive: false,
       startedAt: new Date(),
@@ -1352,15 +1358,32 @@ export class NewGamesController {
       hintTimer: null,
       nextRoundTimer: null,
     };
-    await this.gm.enterReadyLobby(session, `🧠 *MÉMOIRE EXPRESS PRÉPARÉE !*`);
+    await this.gm.enterReadyLobby(
+      session,
+      `🧠 *MÉMOIRE EXPRESS PRÉPARÉE !*\n🔢 Manches : *${items.length}* | 👀 12s pour mémoriser (puis suppression auto) • ⏳ 45s pour répondre`
+    );
   }
 
   async sendMemoryRound(session) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+    this.gm.clearTimers(session);
+
+    if (session.currentIndex >= session.items.length) {
+      await this.gm.finishGame(session.groupJid);
+      return;
+    }
+
+    const current = session.items[session.currentIndex];
+    session.sequence = current.sequence;
     session.roundActive = true;
     session.collectingAnswer = false;
+
+    const roundNum = session.currentIndex + 1;
+    const total = session.items.length;
+
     const seqMsg = await this.gm.sendMessage(
       session.groupJid,
-      `🧠 *MÉMOIRE EXPRESS*\n\nRetenez dans l’ordre :\n${session.sequence.join('  ')}\n\n⏳ Vous avez *12 secondes* avant suppression !`
+      `🧠 *MÉMOIRE EXPRESS — Manche ${roundNum}/${total}*\n\nRetenez dans l’ordre :\n${session.sequence.join('  ')}\n\n⏳ Vous avez *12 secondes* avant suppression !`
     );
     session.sequenceMessageKey = seqMsg?.key || null;
 
@@ -1372,26 +1395,37 @@ export class NewGamesController {
       }
       await this.gm.sendMessage(
         session.groupJid,
-        `🧠 *La suite a été supprimée !* Envoyez-la exactement dans l’ordre en utilisant uniquement les emojis ! (⏳ 45s)`
+        `🧠 *Manche ${roundNum}/${total} — La suite a été supprimée !*\nEnvoyez-la exactement dans l’ordre en utilisant uniquement les emojis ! (⏳ 45s)`
       );
       session.collectingAnswer = true;
       session.roundTimer = setTimeout(async () => {
         if (!session.roundActive) return;
         session.roundActive = false;
+        session.collectingAnswer = false;
         await this.gm.sendMessage(
           session.groupJid,
           `⏰ Personne n’a reproduit la suite ! C’était : ${session.sequence.join('  ')}`
         );
-        await this.gm.finishGame(session.groupJid);
+        await this.advanceMemoryRound(session);
       }, 45 * 1000);
     }, 12 * 1000);
   }
 
+  async advanceMemoryRound(session) {
+    session.currentIndex += 1;
+    if (session.currentIndex >= session.items.length) {
+      session.nextRoundTimer = setTimeout(() => this.gm.finishGame(session.groupJid), 1500);
+    } else {
+      session.nextRoundTimer = setTimeout(() => this.sendMemoryRound(session), 2500);
+    }
+  }
+
   async handleMemoryGuess(session, playerJid, playerName, text, messageKey) {
-    if (!session.collectingAnswer) return false;
+    if (!session.collectingAnswer || !session.roundActive) return false;
     const compact = text.replace(/\s+/g, '');
     if (compact !== session.sequence.join('')) return false;
     session.roundActive = false;
+    session.collectingAnswer = false;
     this.gm.clearTimers(session);
     await this.gm.reactMessage(session.groupJid, messageKey, '✅');
     const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
@@ -1408,10 +1442,10 @@ export class NewGamesController {
     });
     await this.gm.sendMessage(
       session.groupJid,
-      `🧠🏆 *Mémoire parfaite ${mentionTag(playerJid)} !* (*+2 pts*)`,
+      `🧠🏆 *Mémoire parfaite ${mentionTag(playerJid)} !* (*+2 pts* — Total : ${prev.points} pts)`,
       [playerJid]
     );
-    await this.gm.finishGame(session.groupJid);
+    await this.advanceMemoryRound(session);
     return true;
   }
 

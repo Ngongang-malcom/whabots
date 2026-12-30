@@ -461,6 +461,61 @@ class YuriBrain {
   }
 
   /**
+   * Génère à l'infini des questions Vrai/Faux ultra-difficiles, bourrées de pièges et de contresens
+   * pour #40 Quitte ou Double (!quitte).
+   */
+  async generateQuitteQuestions({ count = 5, avoidQuestions = [] } = {}) {
+    if (!this.isEnabled()) return [];
+
+    const safeCount = Math.min(10, Math.max(1, Number(count) || 5));
+    const avoidBlock =
+      Array.isArray(avoidQuestions) && avoidQuestions.length > 0
+        ? `\nNE RÉPÈTE AUCUNE de ces questions ou idées déjà posées :\n- ${avoidQuestions.slice(-20).join('\n- ')}`
+        : '';
+
+    const instruction =
+      `Tu es un créateur d'énigmes et de quiz de niveau EXPERT pour un jeu "Quitte ou Double" hardcore en français. ` +
+      `Génère exactement ${safeCount} affirmations Vrai/Faux INÉDITES, ULTRA-DIFFICILES, bourrées de PIÈGES de logique, de formulation, de contresens scientifiques/historiques/géographiques ou de mythes célèbres que 90 % des gens ratent. ` +
+      `Règles strictes : ` +
+      `1) Environ moitié "vrai" (faits incroyables/contre-intuitifs mais 100 % vrais) et moitié "faux" (pièges subtils, faux-amis, idées reçues). ` +
+      `2) Chaque affirmation doit être factuellement INDISCUTABLE et vérifiée (zéro ambiguïté). ` +
+      `3) Varie les thèmes : science, logique pure, pièges de lecture, histoire, géographie, Afrique/Cameroun, sport, nature, espace, grammaire, maths. ` +
+      `4) Retourne STRICTEMENT un tableau JSON valide au format : ` +
+      `[{"q":"Affirmation piège en 1 phrase claire.","answer":"vrai","explain":"Explication courte et percutante (max 140 caractères)."}] ` +
+      `où "answer" vaut UNIQUEMENT "vrai" ou "faux".${avoidBlock}`;
+
+    try {
+      const raw = await this.callGemini({
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: `Génère ${safeCount} nouvelles questions Vrai/Faux ultra-piégeuses (seed ${Date.now()}).` }],
+          },
+        ],
+        systemInstruction: instruction,
+        responseMimeType: 'application/json',
+      });
+
+      const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+      const parsed = JSON.parse(cleaned);
+      if (!Array.isArray(parsed)) return [];
+
+      const valid = [];
+      for (const item of parsed) {
+        const q = String(item?.q || '').trim();
+        const ans = String(item?.answer || '').trim().toLowerCase();
+        const explain = String(item?.explain || '').trim();
+        if (q.length < 15 || !['vrai', 'faux'].includes(ans) || explain.length < 6) continue;
+        valid.push({ q, answer: ans, explain });
+      }
+      return valid.slice(0, safeCount);
+    } catch (err) {
+      console.error('Erreur YuriBrain.generateQuitteQuestions:', err.message);
+      return [];
+    }
+  }
+
+  /**
    * Génère des devinettes inédites en français sur n'importe quel thème (!devinette mangas 5).
    */
   async generateRiddles({ topic, count = 3 }) {

@@ -9,6 +9,7 @@ import {
   QUITTE_QUESTIONS,
   THERMO_SCENARIOS,
 } from '../data/extraTenGames.js';
+import { yuriBrain } from '../ai/yuriBrain.js';
 import { scoreRepository } from '../db/repository.js';
 import { isAnswerMatch, normalizeText, shuffle } from '../utils/normalize.js';
 
@@ -1281,7 +1282,29 @@ export class ExtraTenGamesController {
 
     // Paliers exigeants : Palier 1 = mise sécurisée (×1), Palier 2 = ×1.5, Palier 3 = ×2, Palier 4 = ×3, Palier 5 = ×5
     const multipliers = [1, 1.5, 2, 3, 5];
-    const items = this.gm.pickFreshItems(groupJid, QUITTE_QUESTIONS, 5, (q, i) => `qd:${i}:${q.q}`);
+
+    // Génération infinie de questions pièges inédites via Gemini (complétées par la banque locale de 95 pièges si besoin)
+    if (!this.recentQuitteAi) this.recentQuitteAi = new Map();
+    const recentList = this.recentQuitteAi.get(groupJid) || [];
+    let items = [];
+
+    if (yuriBrain.isEnabled() && !process.env.NODE_TEST_CONTEXT) {
+      const aiItems = await yuriBrain.generateQuitteQuestions({
+        count: 5,
+        avoidQuestions: recentList,
+      });
+      if (aiItems.length > 0) {
+        items.push(...aiItems);
+        const updatedRecent = [...recentList, ...aiItems.map((x) => x.q)].slice(-40);
+        this.recentQuitteAi.set(groupJid, updatedRecent);
+      }
+    }
+
+    if (items.length < 5) {
+      const needed = 5 - items.length;
+      const localItems = this.gm.pickFreshItems(groupJid, QUITTE_QUESTIONS, needed, (q, i) => `qd:${i}:${q.q}`);
+      items.push(...localItems);
+    }
     const session = {
       type: 'quitte',
       status: 'active',

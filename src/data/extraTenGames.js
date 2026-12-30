@@ -54,7 +54,10 @@ export const THERMO_SCENARIOS = [
   'Une série invente un triangle amoureux entre trois personnages fictifs et chacun doit choisir son rebondissement préféré.',
 ];
 
-export const BAC_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'L', 'M', 'P', 'R', 'S', 'T'];
+export const BAC_LETTERS = [
+  'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
+  'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
+];
 
 export const BAC_CATEGORIES = [
   'Pays ou Ville',

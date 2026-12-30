@@ -490,16 +490,23 @@ export class ExtraTenGamesController {
   // =========================================================================
   // 34. BACCALAURÉAT EXPRESS (!bac)
   // =========================================================================
-  async startBac(groupJid, groupName, rounds = 3) {
+  async startBac(groupJid, groupName, rounds = 26) {
     if (!(await this.gm.ensureGameAllowed(groupJid, 'bac'))) return;
     if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
+
+    const totalRounds = Math.min(Math.max(1, rounds), 30);
+    const letterDeck = shuffle([...BAC_LETTERS]);
+    while (letterDeck.length < totalRounds) {
+      letterDeck.push(...shuffle([...BAC_LETTERS]));
+    }
 
     const session = {
       type: 'bac',
       status: 'waiting_ready',
       groupJid,
       groupName,
-      totalRounds: Math.min(Math.max(1, rounds), 30),
+      totalRounds,
+      letterDeck,
       currentRound: 0,
       letter: null,
       categories: [],
@@ -528,7 +535,9 @@ export class ExtraTenGamesController {
 
     session.currentRound += 1;
     session.roundActive = true;
-    const [letter] = this.gm.pickFreshItems(session.groupJid, BAC_LETTERS, 1, (l) => `bac:${l}`);
+    const letter =
+      session.letterDeck?.[session.currentRound - 1] ||
+      this.gm.pickFreshItems(session.groupJid, BAC_LETTERS, 1, (l) => `bac:${l}`)[0];
     session.letter = letter;
     session.categories = shuffle(BAC_CATEGORIES).slice(0, 3);
     this.gm.resetInactivityTimer(session, 180);

@@ -247,7 +247,7 @@ function buildHelpMessages(filterRaw = '') {
     `• \`${p}27\` 😎 *Emoji Mystère* (\`${p}emojimystere\`) — Devine ce que veulent dire les emojis _(ex: \`${p}emojimystere 8\` pour 8 manches)_.\n` +
     `• \`${p}29\` 🧠 *Mémoire* (\`${p}memoire\`) — Retiens les emojis avant suppression _(ex: \`${p}memoire 8\` pour 8 manches)_.\n` +
     `• \`${p}30\` 🎭 *2 Vérités, 1 Mensonge* (\`${p}2verites\`) — Chaque joueur envoie ses 3 phrases en privé, les autres devinent le mensonge.\n` +
-    `• \`${p}34\` 🗺️ *Baccalauréat* (\`${p}bac\`) — Trouve 3 mots par la même lettre _(ex: \`${p}bac 5\` pour 5 manches)_.\n` +
+    `• \`${p}34\` 🗺️ *Baccalauréat* (\`${p}bac\`) — 26 lettres de l'alphabet, 3 mots par manche _(ex: \`${p}bac 10\` pour 10 manches)_.\n` +
     `• \`${p}35\` 🔗 *Chaîne de Mots* (\`${p}chaine\`) — Ton mot commence par la dernière lettre du précédent.\n` +
     `• \`${p}36\` 💣 *La Bombe* (\`${p}bombe\`) — Donne vite un mot avec la syllabe avant que ça explose.\n` +
     `• \`${p}37\` 🎤 *Finis les Paroles* (\`${p}paroles\`) — Complète la chanson _(ex: \`${p}paroles 5\` pour 5 refrains)_.`;
@@ -1881,7 +1881,7 @@ export async function handleIncomingMessage({
       case 'bac':
       case 'baccalaureat':
       case 'baccalauréat': {
-        const rounds = Number.parseInt(args[0], 10) || 3;
+        const rounds = Number.parseInt(args[0], 10) || 26;
         await gameManager.extraGames.startBac(chatJid, groupName, rounds);
         return;
       }

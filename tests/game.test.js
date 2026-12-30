@@ -1867,11 +1867,11 @@ test('Dix nouveaux jeux (#31-#40) démarrent, jouent et se terminent proprement'
   const beforeProfile = await scoreRepository.getPlayerProfile(groupJid, p1);
   const startBalance = beforeProfile.points;
 
-  // 3a. Refus si mise > solde
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!quitte 9999', gameManager, sendMessage });
+  // 3a. Refus si mise > 5 pts (plafond max 5 pts)
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!quitte 6', gameManager, sendMessage });
   assert.equal(gameManager.sessions.get(groupJid), undefined);
 
-  // 3b. Retrait avant de jouer = remboursement exact
+  // 3b. Retrait avant palier 2 = remboursement exact sans bénéfice
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!quitte 3', gameManager, sendMessage });
   assert.equal(gameManager.sessions.get(groupJid)?.type, 'quitte');
   assert.equal((await scoreRepository.getPlayerProfile(groupJid, p1)).points, startBalance - 3);
@@ -1879,13 +1879,13 @@ test('Dix nouveaux jeux (#31-#40) démarrent, jouent et se terminent proprement'
   assert.equal(gameManager.sessions.get(groupJid), undefined);
   assert.equal((await scoreRepository.getPlayerProfile(groupJid, p1)).points, startBalance);
 
-  // 3c. Bonne réponse + encaisser = gain net +mise
+  // 3c. 2 bonnes réponses + encaisser = gain net ×1.5 (mise 4 -> pot 6 -> +2 net)
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!quitte 4', gameManager, sendMessage });
   const qSessionWin = gameManager.sessions.get(groupJid);
-  const rightAns = qSessionWin.items[0].answer;
-  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: rightAns, gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: qSessionWin.items[0].answer, gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: qSessionWin.items[1].answer, gameManager, sendMessage });
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: 'encaisser', gameManager, sendMessage });
-  assert.equal((await scoreRepository.getPlayerProfile(groupJid, p1)).points, startBalance + 4);
+  assert.equal((await scoreRepository.getPlayerProfile(groupJid, p1)).points, startBalance + 2);
 
   // 3d. Mauvaise réponse = perte réelle de la mise
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!quitte 5', gameManager, sendMessage });
@@ -1893,7 +1893,7 @@ test('Dix nouveaux jeux (#31-#40) démarrent, jouent et se terminent proprement'
   const wrongAns = qSessionLose.items[0].answer === 'vrai' ? 'faux' : 'vrai';
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: wrongAns, gameManager, sendMessage });
   assert.equal(gameManager.sessions.get(groupJid), undefined);
-  assert.equal((await scoreRepository.getPlayerProfile(groupJid, p1)).points, startBalance + 4 - 5);
+  assert.equal((await scoreRepository.getPlayerProfile(groupJid, p1)).points, startBalance + 2 - 5);
 
   // 4. Test complet PFC vs Yuri (!pfc)
   await handleIncomingMessage({ chatJid: groupJid, groupName: 'Test40', senderJid: p1, senderName: 'Alice', text: '!pfc', gameManager, sendMessage });

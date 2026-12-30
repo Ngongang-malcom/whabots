@@ -264,7 +264,7 @@ function buildHelpMessages(filterRaw = '') {
     `• \`${p}28\` 📖 *Cadavre Exquis* (\`${p}cadavre\`) — Inventez une histoire drôle phrase par phrase.\n` +
     `• \`${p}38\` 🎲 *Dés Menteurs* (\`${p}des\`) — Bluffe sur les dés cachés des joueurs.\n` +
     `• \`${p}39\` 🥊 *Pierre-Feuille-Ciseaux* (\`${p}pfc\`) — Contre Yuri ou un ami _(ex: \`${p}pfc @ami\`)_.\n` +
-    `• \`${p}40\` 🪙 *Quitte ou Double* (\`${p}quitte\`) — Mise tes vrais points _(ex: \`${p}quitte 5\` ou \`${p}quitte tout\`)_.\n` +
+    `• \`${p}40\` 🪙 *Quitte ou Double* (\`${p}quitte\`) — Mise 1 à 5 vrais points max sur des questions hardcore _(ex: \`${p}quitte 5\`)_.\n` +
     `• \`${p}41\` 🎰 *Pari & Duel* (\`${p}pari\`) — Mise tes points :\n` +
     `   _\`${p}pari 5\` (roulette) • \`${p}pari 5 des\` (dés) • \`${p}pari 5 @A @B\` (vrai duel) • \`${p}duel 5 @ami\` (1v1)_.`;
 

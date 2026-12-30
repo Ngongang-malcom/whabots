@@ -1204,12 +1204,13 @@ export class ExtraTenGamesController {
   }
 
   // =========================================================================
-  // 40. QUITTE OU DOUBLE (!quitte [mise|tout]) — VRAIS POINTS EN JEU
+  // 40. QUITTE OU DOUBLE (!quitte [1-5]) — VRAIS POINTS (MAX 5 PTS, HARDCORE)
   // =========================================================================
   async startQuitte(groupJid, groupName, hostJid, hostName, stakeArg = '') {
     if (!(await this.gm.ensureGameAllowed(groupJid, 'quitte'))) return;
     if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
 
+    const MAX_STAKE = 5;
     const cleanHost = cleanJid(hostJid);
     const profile = await scoreRepository.getPlayerProfile(groupJid, cleanHost);
     const balance = Math.max(0, Number(profile?.points) || 0);
@@ -1228,14 +1229,23 @@ export class ExtraTenGamesController {
     let stake = 1;
     if (rawStake) {
       if (['tout', 'all', 'tapis', 'max'].includes(rawStake)) {
-        stake = balance;
+        stake = Math.min(MAX_STAKE, balance);
       } else {
         const parsed = Number.parseInt(rawStake, 10);
         if (!Number.isFinite(parsed) || parsed < 1) {
           await this.gm.sendMessage(
             groupJid,
-            `🪙 Mise invalide ! Utilisation : \`!quitte <mise>\` (ex. \`!quitte 5\` ou \`!quitte tout\`).\n` +
+            `🪙 Mise invalide ! Utilisation : \`!quitte <1 à ${MAX_STAKE}>\` (ex. \`!quitte 3\` ou \`!quitte max\`).\n` +
               `💰 Ton solde actuel : *${balance} pt${balance > 1 ? 's' : ''}*.`,
+            [cleanHost]
+          );
+          return;
+        }
+        if (parsed > MAX_STAKE) {
+          await this.gm.sendMessage(
+            groupJid,
+            `🪙 ${mentionTag(cleanHost)}, la mise maximale au *Quitte ou Double* est de *${MAX_STAKE} pts* !\n` +
+              `👉 Essaie \`!quitte ${Math.min(MAX_STAKE, balance)}\`.`,
             [cleanHost]
           );
           return;
@@ -1269,6 +1279,8 @@ export class ExtraTenGamesController {
       return;
     }
 
+    // Paliers exigeants : Palier 1 = mise sécurisée (×1), Palier 2 = ×1.5, Palier 3 = ×2, Palier 4 = ×3, Palier 5 = ×5
+    const multipliers = [1, 1.5, 2, 3, 5];
     const items = this.gm.pickFreshItems(groupJid, QUITTE_QUESTIONS, 5, (q, i) => `qd:${i}:${q.q}`);
     const session = {
       type: 'quitte',
@@ -1277,6 +1289,7 @@ export class ExtraTenGamesController {
       groupName,
       player: { jid: cleanHost, name: hostName },
       items,
+      multipliers,
       step: 0,
       stake,
       pot: stake,
@@ -1292,6 +1305,14 @@ export class ExtraTenGamesController {
     await this.promptQuitteStep(session);
   }
 
+  getQuittePotForStep(stake, step) {
+    if (step <= 0) return stake;
+    const multipliers = [1, 1.5, 2, 3, 5];
+    const mult = multipliers[Math.min(step - 1, multipliers.length - 1)];
+    if (step === 1) return stake;
+    return Math.max(stake + 1, Math.floor(stake * mult));
+  }
+
   async promptQuitteStep(session) {
     if (!this.gm.sessions.has(session.groupJid)) return;
     this.gm.clearTimers(session);
@@ -1301,7 +1322,7 @@ export class ExtraTenGamesController {
       const netGain = session.pot - session.stake;
       await this.gm.sendMessage(
         session.groupJid,
-        `🪙🏆 *JACKPOT MAX (×32) !* ${mentionTag(session.player.jid)} encaisse *${session.pot} pts* ` +
+        `🪙🏆 *JACKPOT MAX (×5) !* ${mentionTag(session.player.jid)} réussit les 5 questions hardcore et encaisse *${session.pot} pts* ` +
           `(*+${netGain} pts* nets sur sa mise de ${session.stake} pt${session.stake > 1 ? 's' : ''}) !`,
         [session.player.jid]
       );
@@ -1310,19 +1331,26 @@ export class ExtraTenGamesController {
     }
 
     const q = session.items[session.step];
-    this.gm.resetInactivityTimer(session, 120);
+    const nextPot = this.getQuittePotForStep(session.stake, session.step + 1);
+    this.gm.resetInactivityTimer(session, 480);
+
     const cashoutHint =
-      session.step === 0
-        ? `ou *encaisser* pour reprendre ta mise (*${session.stake} pt${session.stake > 1 ? 's' : ''}*)`
+      session.step < 2
+        ? `_(il faut réussir au moins *2 paliers d’affilée* pour encaisser un bénéfice — \`encaisser\` te rend seulement ta mise)_`
         : `ou *encaisser* pour sécuriser *${session.pot} pts* (*+${session.pot - session.stake}* net)`;
+    const nextGoalText =
+      session.step === 0
+        ? `valider le palier 1/5`
+        : `monter à *${nextPot} pts*`;
+
     await this.gm.sendMessage(
       session.groupJid,
-      `🪙 *QUITTE OU DOUBLE — PALIER ${session.step + 1}/5*\n` +
-        `💵 Mise engagée : *${session.stake} pt${session.stake > 1 ? 's' : ''}* • Cagnotte : *${session.pot} pt${session.pot > 1 ? 's' : ''}*\n\n` +
+      `🪙 *QUITTE OU DOUBLE (HARDCORE) — PALIER ${session.step + 1}/5*\n` +
+        `💵 Mise : *${session.stake} pt${session.stake > 1 ? 's' : ''}* (max 5) • Cagnotte : *${session.pot} pt${session.pot > 1 ? 's' : ''}*\n\n` +
         `👤 Joueur : ${mentionTag(session.player.jid)}\n` +
         `❓ *Vrai ou Faux :* _${q.q}_\n\n` +
-        `👉 Réponds *vrai* / *faux* pour doubler (*${session.pot * 2} pts*) ${cashoutHint} !\n` +
-        `⚠️ _Une mauvaise réponse et tu perds ta mise de ${session.stake} pt${session.stake > 1 ? 's' : ''} !_`,
+        `👉 Réponds *vrai* / *faux* pour ${nextGoalText} ${cashoutHint}\n` +
+        `⚠️ _Une seule erreur et tu perds ta mise de ${session.stake} pt${session.stake > 1 ? 's' : ''} !_`,
       [session.player.jid]
     );
   }
@@ -1335,7 +1363,7 @@ export class ExtraTenGamesController {
     const norm = normalizeText(text);
     if (norm === 'encaisser' || norm === 'stop' || norm === 'quitter' || norm === 'cashout') {
       await this.gm.reactMessage(session.groupJid, messageKey, '💰');
-      if (session.step === 0) {
+      if (session.step < 2) {
         await scoreRepository.adjustPlayerPoints({
           groupJid: session.groupJid,
           groupName: session.groupName,
@@ -1345,7 +1373,7 @@ export class ExtraTenGamesController {
         });
         await this.gm.sendMessage(
           session.groupJid,
-          `🪙💰 ${mentionTag(session.player.jid)} retire sa mise de *${session.stake} pt${session.stake > 1 ? 's' : ''}* avant de jouer.`,
+          `🪙💰 ${mentionTag(session.player.jid)} s’arrête avant le palier 2 et récupère simplement sa mise (*${session.stake} pt${session.stake > 1 ? 's' : ''}*, 0 gain).`,
           [session.player.jid]
         );
       } else {
@@ -1367,11 +1395,15 @@ export class ExtraTenGamesController {
     const current = session.items[session.step];
     if (choice === current.answer) {
       await this.gm.reactMessage(session.groupJid, messageKey, '✅');
-      session.pot *= 2;
       session.step += 1;
+      session.pot = this.getQuittePotForStep(session.stake, session.step);
+      const stepMsg =
+        session.step === 1
+          ? `🔒 Palier 1 validé ! Encore 1 bonne réponse pour débloquer ton premier bénéfice !`
+          : `🔥 Cagnotte : *${session.pot} pts* (*+${session.pot - session.stake}* net) !`;
       await this.gm.sendMessage(
         session.groupJid,
-        `✅ *EXACT !* ${current.explain}\n🔥 Cagnotte doublée : *${session.pot} pts* !`
+        `✅ *EXACT !* ${current.explain}\n${stepMsg}`
       );
       await this.promptQuitteStep(session);
     } else {

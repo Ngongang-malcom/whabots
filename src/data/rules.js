@@ -347,11 +347,11 @@ export const GAME_RULES = {
     ],
   },
   quitte: {
-    title: '🪙 QUITTE OU DOUBLE',
+    title: '🪙 QUITTE OU DOUBLE (HARDCORE)',
     rules: [
-      'Mise tes VRAIS points du groupe : `!quitte 5`, `!quitte 20` ou `!quitte tout` (par défaut : 1 pt).',
-      '5 paliers Vrai/Faux : chaque bonne réponse double ta cagnotte (jusqu’à ×32) !',
-      'Écris *encaisser* pour sécuriser ta cagnotte ; une erreur et tu perds réellement ta mise.',
+      'Mise entre *1 et 5 vrais points* maximum : `!quitte 3`, `!quitte 5` ou `!quitte max`.',
+      '5 paliers de questions Vrai/Faux très difficiles : il faut réussir *au moins 2 paliers d’affilée* pour commencer à gagner (`×1.5`, `×2`, `×3`, jusqu’à `×5` !).',
+      'Écris *encaisser* pour sécuriser ta cagnotte ; une seule erreur et tu perds réellement ta mise.',
     ],
   },
   pari: {

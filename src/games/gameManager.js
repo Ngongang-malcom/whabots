@@ -102,6 +102,7 @@ const LOBBY_GAME_TYPES = new Set([
   'infiltre',
   'cadavre',
   'motsinterdits',
+  '2verites',
   'confession',
   'bouteille',
   'compatibilite',
@@ -1868,7 +1869,7 @@ export class GameManager {
       } else if (session.type === 'confession' || session.type === 'compatibilite') {
         const handled = await this.spicy.handlePrivateMessage(session, senderJid, senderAltJid, text);
         if (handled) return true;
-      } else if (session.type === 'bluff') {
+      } else if (session.type === 'bluff' || session.type === '2verites') {
         const handled = await this.newGames.handlePrivateMessage(session, senderJid, senderAltJid, text);
         if (handled) return true;
       } else if (session.type === 'thermo') {
@@ -2240,7 +2241,7 @@ export class GameManager {
     // 1. Jeux ouverts à tout le groupe (pas besoin d'inscription)
     const openGames = new Set([
       'quiz', 'devinette', 'pendu', 'anagramme', 'calcul', 'blindtest', 'justeprix',
-      'motus', 'emojimystere', 'memoire', '2verites', 'bac', 'paroles',
+      'motus', 'emojimystere', 'memoire', 'bac', 'paroles',
       'tupreferes', 'flag',
     ]);
     if (openGames.has(session.type)) {
@@ -4247,6 +4248,18 @@ export class GameManager {
       return;
     }
 
+    if (session.type === '2verites') {
+      if (session.phase === 'voting') {
+        await this.newGames.resolveTwoTruthsRound(session);
+      } else {
+        this.clearTimers(session);
+        session.speakerIndex += 1;
+        await this.sendMessage(groupJid, `⏭️ Tour passé ! On passe au joueur suivant.`);
+        await this.newGames.sendTwoTruthsRound(session);
+      }
+      return;
+    }
+
     if (session.type === 'morpion') {
       await this.stopGame(groupJid);
       return;
@@ -4330,7 +4343,7 @@ export class GameManager {
     // 1. Jeux ouverts à tout le groupe (sans liste fixe de participants)
     const openGames = new Set([
       'quiz', 'devinette', 'pendu', 'anagramme', 'calcul', 'blindtest', 'justeprix',
-      'motus', 'emojimystere', 'memoire', '2verites', 'bac', 'paroles',
+      'motus', 'emojimystere', 'memoire', 'bac', 'paroles',
       'jenaijamais', 'quiest', 'tupreferes', 'flag',
     ]);
     if (openGames.has(session.type)) {

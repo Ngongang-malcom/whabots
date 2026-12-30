@@ -34,7 +34,7 @@ export const GAMES_CATALOG = [
   { num: 26, category: 'culture', ruleKey: 'motsinterdits', name: 'Mots Interdits', cmd: 'motsinterdits', desc: 'Fais deviner un mot au groupe sans jamais prononcer les mots interdits.' },
   { num: 27, category: 'culture', ruleKey: 'emojimystere', name: 'Emoji Mystère', cmd: 'emojimystere', desc: 'Regarde la suite d’emojis et devine le film, le lieu ou l’expression.' },
   { num: 29, category: 'culture', ruleKey: 'memoire', name: 'Mémoire Express', cmd: 'memoire', desc: 'Regarde bien les emojis pendant 12 secondes puis réécris-les dans l’ordre.' },
-  { num: 30, category: 'culture', ruleKey: '2verites', name: '2 Vérités, 1 Mensonge', cmd: '2verites', desc: 'Yuri donne 3 phrases : trouve la seule qui est fausse.' },
+  { num: 30, category: 'culture', ruleKey: '2verites', name: '2 Vérités, 1 Mensonge', cmd: '2verites', desc: 'Chaque joueur envoie ses 2 vérités et son mensonge en privé à Yuri, les autres votent pour démasquer le mensonge.' },
   { num: 34, category: 'culture', ruleKey: 'bac', name: 'Baccalauréat', cmd: 'bac', desc: 'Écris vite 3 mots qui commencent par la lettre tirée. Ajoute un nombre de manches (ex : !bac 5).' },
   { num: 35, category: 'culture', ruleKey: 'chaine', name: 'Chaîne de Mots', cmd: 'chaine', desc: 'Écris un mot qui commence par la dernière lettre du mot précédent.' },
   { num: 36, category: 'culture', ruleKey: 'bombe', name: 'La Bombe', cmd: 'bombe', desc: 'Donne vite un mot contenant la syllabe affichée avant que la bombe n’explose.' },

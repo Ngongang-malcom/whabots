@@ -270,9 +270,9 @@ export const GAME_RULES = {
   '2verites': {
     title: '🎭 DEUX VÉRITÉS, UN MENSONGE',
     rules: [
-      'Yuri affiche trois affirmations.',
-      'Une seule est fausse : réponds avec *1*, *2* ou *3*.',
-      'Le premier joueur qui trouve le mensonge gagne *+2 pts*.',
+      'Il faut *au moins 2 joueurs* inscrits (`moi`) avant de taper `prêt`. Tout le monde passe à tour de rôle !',
+      'Le joueur du tour envoie ses *2 vérités + 1 mensonge en MP* à Yuri (avec `M:` devant le mensonge).',
+      'Yuri mélange les 3 phrases dans le groupe et les autres votent `1`, `2` ou `3` : *+2 pts* pour ceux qui démasquent le mensonge, *+1 pt* à l’auteur par joueur piégé !',
     ],
   },
   proces: {

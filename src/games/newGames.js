@@ -807,6 +807,9 @@ export class NewGamesController {
   }
 
   async handlePrivateMessage(session, senderJid, senderAltJid, text) {
+    if (session.type === '2verites') {
+      return this.handleTwoTruthsDM(session, senderJid, senderAltJid, text);
+    }
     if (session.type !== 'bluff' || session.phase !== 'waiting_dm') return false;
     const speaker = session.participants[session.speakerIndex];
     if (!speaker) return false;
@@ -1450,26 +1453,29 @@ export class NewGamesController {
   }
 
   // =========================================================================
-  // 30. DEUX VERITES, UN MENSONGE (!2verites)
+  // 30. DEUX VERITES, UN MENSONGE (!2verites) — JOUEURS EN MP + VOTE GROUPE
   // =========================================================================
-  async startTwoTruths(groupJid, groupName) {
+  async startTwoTruths(groupJid, groupName, hostJid = '', hostName = 'Hôte', hostAltJid = '') {
     if (!(await this.gm.ensureGameAllowed(groupJid, '2verites'))) return;
     if (!(await this.gm.ensureNoActiveGame(groupJid))) return;
-    const [item] = this.gm.pickFreshItems(
-      groupJid,
-      TRUTH_LIE_STATEMENTS,
-      1,
-      (x) => x.id
-    );
-    const lieIndex = Math.floor(Math.random() * item.statements.length);
+
+    const cleanHost = cleanJid(hostJid);
+    const dmHost = cleanJid(hostAltJid || cleanHost);
+    const participants = cleanHost ? [{ jid: cleanHost, dmJid: dmHost, name: hostName }] : [];
+
     const session = {
       type: '2verites',
       status: 'waiting_ready',
       groupJid,
       groupName,
-      item,
-      lieIndex,
-      items: [item],
+      minPlayers: 2,
+      participants,
+      speakerIndex: 0,
+      phase: 'waiting_dm',
+      pendingStatements: null,
+      currentRound: null,
+      votes: new Map(),
+      items: [],
       scores: new Map(),
       roundActive: false,
       startedAt: new Date(),
@@ -1477,56 +1483,251 @@ export class NewGamesController {
       hintTimer: null,
       nextRoundTimer: null,
     };
-    await this.gm.enterReadyLobby(session, `🎭 *DEUX VÉRITÉS, UN MENSONGE PRÉPARÉ !*`);
+    await this.gm.enterReadyLobby(
+      session,
+      `🎭 *2 VÉRITÉS, 1 MENSONGE PRÉPARÉ !* _(min 2 joueurs)_\n` +
+        `À tour de rôle, chaque joueur envoie ses *2 vérités + 1 mensonge en MP* à Yuri, et les autres devinent le mensonge !\n\n` +
+        `👥 *Inscrit (1/2 min) :* ${cleanHost ? mentionTag(cleanHost) : ''}\n` +
+        `👉 Tapez *\`moi\`* pour rejoindre, puis *\`prêt\`* pour démarrer !`,
+      cleanHost ? [cleanHost] : []
+    );
   }
 
   async sendTwoTruthsRound(session) {
+    if (!this.gm.sessions.has(session.groupJid)) return;
+    this.gm.clearTimers(session);
+
+    if (session.speakerIndex >= session.participants.length || session.participants.length < 2) {
+      await this.gm.finishGame(session.groupJid);
+      return;
+    }
+
+    const speaker = session.participants[session.speakerIndex];
+    session.phase = 'waiting_dm';
+    session.pendingStatements = null;
+    session.currentRound = null;
+    session.votes = new Map();
     session.roundActive = true;
+
+    const roundNum = session.speakerIndex + 1;
+    const total = session.participants.length;
+
     await this.gm.sendMessage(
       session.groupJid,
-      `🎭 *DEUX VÉRITÉS, UN MENSONGE*\n\n` +
-        session.item.statements.map((s, i) => `*${i + 1}.* ${s}`).join('\n') +
-        `\n\nRépondez avec *1*, *2* ou *3* : laquelle est le mensonge ? (⏳ 45s)`
+      `🎭 *2 VÉRITÉS, 1 MENSONGE — Manche ${roundNum}/${total}*\n\n` +
+        `🎙️ C'est au tour de ${mentionTag(speaker.jid)} !\n` +
+        `📩 Envoie tes *2 vérités et 1 mensonge* en *MP* à Yuri (⏳ 90s).`,
+      [speaker.jid]
     );
+
+    await this.sendDM(
+      speaker,
+      `🎭 *2 VÉRITÉS, 1 MENSONGE (${session.groupName}) — À TOI !* (Manche ${roundNum}/${total})\n\n` +
+        `Envoie-moi ici tes *3 phrases* dans UN seul message (1 par ligne, ou séparées par \`|\`), en mettant *M:* devant ton *MENSONGE* !\n\n` +
+        `Exemple :\n` +
+        `J'ai déjà mangé du crocodile\n` +
+        `Je sais nager\n` +
+        `M: J'ai déjà rencontré Beyoncé\n\n` +
+        `⏳ _Tu as 90 secondes ! (Sinon tu peux aussi envoyer 3 lignes puis répondre 1, 2 ou 3)_`
+    );
+
     session.roundTimer = setTimeout(async () => {
-      if (!session.roundActive) return;
-      session.roundActive = false;
+      if (session.phase !== 'waiting_dm') return;
       await this.gm.sendMessage(
         session.groupJid,
-        `⏰ Temps écoulé ! Le mensonge était : *${session.lieIndex + 1}. ${session.item.statements[session.lieIndex]}*`
+        `⏰ ${mentionTag(speaker.jid)} n'a pas envoyé ses 3 phrases à temps — on passe au suivant !`,
+        [speaker.jid]
       );
-      await this.gm.finishGame(session.groupJid);
+      session.speakerIndex += 1;
+      await this.sendTwoTruthsRound(session);
+    }, 90 * 1000);
+  }
+
+  async handleTwoTruthsDM(session, senderJid, senderAltJid, text) {
+    if (session.phase !== 'waiting_dm') return false;
+    const speaker = session.participants[session.speakerIndex];
+    if (!speaker) return false;
+
+    const matched = matchWerewolfPlayer([speaker], senderJid, senderAltJid);
+    if (!matched) return false;
+
+    const trimmed = String(text || '').trim();
+    if (!trimmed) return false;
+
+    // Cas B : le joueur avait déjà envoyé 3 phrases sans marqueur M:, et indique maintenant 1 / 2 / 3
+    if (session.pendingStatements && /^[123]$/.test(trimmed)) {
+      const lieIdx = Number(trimmed) - 1;
+      await this.launchTwoTruthsVoting(session, speaker, session.pendingStatements, lieIdx);
+      return true;
+    }
+
+    // Découpe en 3 phrases (par saut de ligne ou par |)
+    const rawLines = (trimmed.includes('\n') ? trimmed.split(/\r?\n/) : trimmed.split('|'))
+      .map((l) => l.trim().replace(/^[\d]+[.)\-\s]+/, '').trim())
+      .filter((l) => l.length >= 2);
+
+    if (rawLines.length !== 3) {
+      await this.sendDM(
+        speaker,
+        `⚠️ Envoie exactement *3 phrases* (une par ligne ou séparées par \`|\`), en mettant *M:* devant ton mensonge !\n\n` +
+          `Exemple :\nJ'adore le poulet DG\nJ'ai déjà voyagé en avion\nM: Je parle 6 langues`
+      );
+      return true;
+    }
+
+    const lieMarkerRe = /^(?:m\s*[:\-]|mensonge\s*[:\-]|faux\s*[:\-]|\(m\)|\(mensonge\)|\*)\s*/i;
+    const lieEndMarkerRe = /\s*(?:\(m\)|\(mensonge\)|\(faux\))$/i;
+    let lieIdx = -1;
+    const cleaned = rawLines.map((line, i) => {
+      if (lieMarkerRe.test(line) || lieEndMarkerRe.test(line)) {
+        lieIdx = i;
+        return line.replace(lieMarkerRe, '').replace(lieEndMarkerRe, '').trim();
+      }
+      return line;
+    });
+
+    if (lieIdx === -1) {
+      session.pendingStatements = cleaned;
+      await this.sendDM(
+        speaker,
+        `👍 Bien reçu tes 3 phrases !\n` +
+          cleaned.map((s, i) => `*${i + 1}.* ${s}`).join('\n') +
+          `\n\n👉 Réponds juste *1*, *2* ou *3* pour me dire laquelle est ton *MENSONGE* !`
+      );
+      return true;
+    }
+
+    await this.launchTwoTruthsVoting(session, speaker, cleaned, lieIdx);
+    return true;
+  }
+
+  async launchTwoTruthsVoting(session, speaker, statements, lieIdx) {
+    this.gm.clearTimers(session);
+    session.pendingStatements = null;
+
+    // Mélange les 3 phrases pour que le mensonge ne soit pas toujours en #3
+    const tagged = statements.map((text, idx) => ({ text, isLie: idx === lieIdx }));
+    const shuffled = shuffle(tagged);
+    const shuffledLieIndex = shuffled.findIndex((x) => x.isLie);
+
+    session.currentRound = {
+      speaker,
+      statements: shuffled.map((x) => x.text),
+      lieIndex: shuffledLieIndex,
+    };
+    session.phase = 'voting';
+    session.votes = new Map();
+
+    await this.sendDM(
+      speaker,
+      `✅ C'est noté ! Tes 3 phrases ont été mélangées et publiées dans *${session.groupName}*. Voyons qui tu vas piéger 😈`
+    );
+
+    const roundNum = session.speakerIndex + 1;
+    const total = session.participants.length;
+
+    await this.gm.sendMessage(
+      session.groupJid,
+      `🎭 *2 VÉRITÉS, 1 MENSONGE — ${mentionTag(speaker.jid)}* (Manche ${roundNum}/${total})\n\n` +
+        session.currentRound.statements.map((s, i) => `*${i + 1}.* ${s}`).join('\n') +
+        `\n\n👉 Les autres joueurs, votez *1*, *2* ou *3* pour trouver le *MENSONGE* ! (⏳ 45s)`,
+      [speaker.jid]
+    );
+
+    session.roundTimer = setTimeout(() => {
+      this.resolveTwoTruthsRound(session);
     }, 45 * 1000);
   }
 
   async handleTwoTruthsGuess(session, playerJid, playerName, text, messageKey) {
+    if (session.phase !== 'voting' || !session.currentRound) return false;
+    const clean = cleanJid(playerJid);
+    if (clean === session.currentRound.speaker.jid) return false;
+
     const match = text.trim().match(/^([123])$/);
     if (!match) return false;
-    if (Number(match[1]) - 1 !== session.lieIndex) {
-      await this.gm.reactMessage(session.groupJid, messageKey, '❌');
-      return true;
+
+    session.votes.set(clean, { name: playerName, choice: Number(match[1]) - 1 });
+    await this.gm.reactMessage(session.groupJid, messageKey, '🗳️');
+
+    const expectedVoters = Math.max(1, session.participants.length - 1);
+    if (session.votes.size >= expectedVoters) {
+      this.gm.clearTimers(session);
+      await this.resolveTwoTruthsRound(session);
     }
-    session.roundActive = false;
+    return true;
+  }
+
+  async resolveTwoTruthsRound(session) {
+    if (session.phase !== 'voting' || !session.currentRound) return;
     this.gm.clearTimers(session);
-    await this.gm.reactMessage(session.groupJid, messageKey, '✅');
-    const prev = session.scores.get(playerJid) || { name: playerName, points: 0, correct: 0 };
-    prev.points += 2;
-    prev.correct += 1;
-    session.scores.set(playerJid, prev);
-    await scoreRepository.recordCorrectAnswer({
-      groupJid: session.groupJid,
-      groupName: session.groupName,
-      playerJid,
-      playerName,
-      gameType: '2verites',
-      points: 2,
-    });
+    session.phase = 'resolving';
+
+    const { speaker, statements, lieIndex } = session.currentRound;
+    const winners = [];
+    const fooled = [];
+
+    for (const [voterJid, entry] of session.votes.entries()) {
+      if (entry.choice === lieIndex) {
+        winners.push({ jid: voterJid, name: entry.name });
+      } else {
+        fooled.push({ jid: voterJid, name: entry.name });
+      }
+    }
+
+    for (const w of winners) {
+      const prev = session.scores.get(w.jid) || { name: w.name, points: 0, correct: 0 };
+      prev.points += 2;
+      prev.correct += 1;
+      session.scores.set(w.jid, prev);
+      await scoreRepository.recordCorrectAnswer({
+        groupJid: session.groupJid,
+        groupName: session.groupName,
+        playerJid: w.jid,
+        playerName: w.name,
+        gameType: '2verites',
+        points: 2,
+      });
+    }
+
+    const speakerPts = fooled.length > 0 ? fooled.length : 0;
+    if (speakerPts > 0) {
+      const prevS = session.scores.get(speaker.jid) || { name: speaker.name, points: 0, correct: 0 };
+      prevS.points += speakerPts;
+      prevS.correct += 1;
+      session.scores.set(speaker.jid, prevS);
+      await scoreRepository.recordCorrectAnswer({
+        groupJid: session.groupJid,
+        groupName: session.groupName,
+        playerJid: speaker.jid,
+        playerName: speaker.name,
+        gameType: '2verites',
+        points: speakerPts,
+      });
+    }
+
+    const winnerTags = winners.length > 0
+      ? winners.map((w) => mentionTag(w.jid)).join(', ')
+      : '_Personne n’a trouvé !_';
+    const speakerLine = speakerPts > 0
+      ? `😈 ${mentionTag(speaker.jid)} a piégé *${fooled.length}* joueur${fooled.length > 1 ? 's' : ''} (*+${speakerPts} pt${speakerPts > 1 ? 's' : ''}*) !`
+      : `😂 ${mentionTag(speaker.jid)} n'a piégé personne !`;
+
+    const mentions = [speaker.jid, ...winners.map((w) => w.jid), ...fooled.map((f) => f.jid)];
     await this.gm.sendMessage(
       session.groupJid,
-      `🎭✅ *Bien vu ${mentionTag(playerJid)} !* Le mensonge était le *${session.lieIndex + 1}*. (*+2 pts*)`,
-      [playerJid]
+      `🎭 *RÉVÉLATION — ${mentionTag(speaker.jid)}*\n\n` +
+        `❌ Le mensonge était le *${lieIndex + 1}* : _${statements[lieIndex]}_\n\n` +
+        `✅ *Ont démasqué (+2 pts) :* ${winnerTags}\n` +
+        `${speakerLine}`,
+      [...new Set(mentions)]
     );
-    await this.gm.finishGame(session.groupJid);
-    return true;
+
+    session.speakerIndex += 1;
+    if (session.speakerIndex >= session.participants.length) {
+      session.nextRoundTimer = setTimeout(() => this.gm.finishGame(session.groupJid), 2000);
+    } else {
+      session.nextRoundTimer = setTimeout(() => this.sendTwoTruthsRound(session), 2500);
+    }
   }
 }

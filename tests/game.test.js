@@ -2183,4 +2183,24 @@ test('Commande !quitter : un joueur quitte une partie en cours sans arrêter le 
   assert.equal(tabooSession.scores.get(p2)?.points, 2);
   assert.equal(tabooSession.scores.get(p1)?.points, 1);
   await gameManager.stopGame(groupJid);
+
+  // 5. Deux Vérités, un Mensonge (#30) : Alice envoie ses 2 vérités + 1 mensonge en MP, Bob vote dans le groupe
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p1, senderName: 'Alice', text: '!2verites', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p2, senderName: 'Bob', text: 'moi', gameManager, sendMessage });
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p1, senderName: 'Alice', text: 'pret', gameManager, sendMessage });
+  const twoSession = gameManager.sessions.get(groupJid);
+  assert.equal(twoSession?.type, '2verites');
+  assert.equal(twoSession.phase, 'waiting_dm');
+
+  // Alice envoie ses 3 phrases en MP (avec M: devant le mensonge)
+  await gameManager.handlePrivateGameMessage({
+    senderJid: p1,
+    senderAltJid: p1,
+    text: "J'aime le ndolè\nJ'ai un chien\nM: Je suis allée sur la Lune",
+  });
+  assert.equal(twoSession.phase, 'voting');
+  const rightLieVote = String(twoSession.currentRound.lieIndex + 1);
+  await handleIncomingMessage({ chatJid: groupJid, groupName: 'LeaveTest', senderJid: p2, senderName: 'Bob', text: rightLieVote, gameManager, sendMessage });
+  assert.equal(twoSession.scores.get(p2)?.points, 2);
+  await gameManager.stopGame(groupJid);
 });

@@ -824,6 +824,10 @@ export class GameManager {
       clearTimeout(session.nextRoundTimer);
       session.nextRoundTimer = null;
     }
+    if (session.inactivityTimer) {
+      clearTimeout(session.inactivityTimer);
+      session.inactivityTimer = null;
+    }
   }
 
   async ensureNoActiveGame(groupJid) {
@@ -3088,11 +3092,14 @@ export class GameManager {
   }
 
   resetInactivityTimer(session, seconds) {
-    this.clearTimers(session);
+    if (session.inactivityTimer) {
+      clearTimeout(session.inactivityTimer);
+      session.inactivityTimer = null;
+    }
     const safeSeconds = Math.max(480, Number(seconds) || 480);
     const label = `${Math.round(safeSeconds / 60)} min`;
-    session.roundTimer = setTimeout(async () => {
-      if (!this.sessions.has(session.groupJid)) return;
+    session.inactivityTimer = setTimeout(async () => {
+      if (this.sessions.get(session.groupJid) !== session) return;
       await this.sendMessage(
         session.groupJid,
         `⏰ Partie terminée pour inactivité (${label} sans coup).`

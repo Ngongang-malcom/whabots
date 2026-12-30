@@ -1369,13 +1369,25 @@ export class ExtraTenGamesController {
     await this.gm.sendMessage(
       session.groupJid,
       `🪙 *QUITTE OU DOUBLE (HARDCORE) — PALIER ${session.step + 1}/5*\n` +
-        `💵 Mise : *${session.stake} pt${session.stake > 1 ? 's' : ''}* (max 5) • Cagnotte : *${session.pot} pt${session.pot > 1 ? 's' : ''}*\n\n` +
+        `💵 Mise : *${session.stake} pt${session.stake > 1 ? 's' : ''}* (max 5) • Cagnotte : *${session.pot} pt${session.pot > 1 ? 's' : ''}* • ⏳ *20s*\n\n` +
         `👤 Joueur : ${mentionTag(session.player.jid)}\n` +
         `❓ *Vrai ou Faux :* _${q.q}_\n\n` +
-        `👉 Réponds *vrai* / *faux* pour ${nextGoalText} ${cashoutHint}\n` +
-        `⚠️ _Une seule erreur et tu perds ta mise de ${session.stake} pt${session.stake > 1 ? 's' : ''} !_`,
+        `👉 Réponds *vrai* / *faux* en *20 secondes* pour ${nextGoalText} ${cashoutHint}\n` +
+        `⚠️ _Une erreur ou temps écoulé = perte de ta mise de ${session.stake} pt${session.stake > 1 ? 's' : ''} !_`,
       [session.player.jid]
     );
+
+    session.roundTimer = setTimeout(async () => {
+      if (!session.roundActive || this.gm.sessions.get(session.groupJid) !== session) return;
+      session.roundActive = false;
+      await this.gm.sendMessage(
+        session.groupJid,
+        `⏰💥 *TEMPS ÉCOULÉ (20s) !* ${q.explain}\n` +
+          `${mentionTag(session.player.jid)} perd sa mise de *${session.stake} pt${session.stake > 1 ? 's' : ''}* !`,
+        [session.player.jid]
+      );
+      await this.gm.finishGame(session.groupJid);
+    }, 20_000);
   }
 
   async handleQuitteMessage(session, playerJid, text, messageKey) {
